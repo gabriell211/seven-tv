@@ -4,6 +4,7 @@ const {planFor}=require('../payments/infinitepay.cjs');
 const {pageNumber}=require('../admin/read-model.cjs');
 const {kinds}=require('../catalog/read-model.cjs');
 const {UUID}=require('../playback/store.cjs');
+const {deviceKind}=require('../auth/devices.cjs');
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 function send(res,status,body,headers={}){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});
@@ -27,7 +28,7 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,tracks=null,streamSubtitle=null,parental=null,profiles=null,parentalLimit=createLimiter({limit:5,windowMs:300000}),checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,tracks=null,streamSubtitle=null,parental=null,profiles=null,devices=null,parentalLimit=createLimiter({limit:5,windowMs:300000}),checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
   const ready=()=>Boolean(payments&&checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
@@ -35,6 +36,27 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
   return async function(req,res){
     try{
       const path=new URL(req.url,origin).pathname,method=req.method;
+      if(path==='/api/devices'||path==='/api/devices/revoke'){
+        const account=await sessions.find(req.headers.cookie);
+        if(!account)return send(res,401,{error:'Não autenticado'});
+        if(account.kids)return send(res,403,{error:'Acesso restrito'});
+        if(!devices)return send(res,503,{error:'Dispositivos indisponíveis'});
+        if(method==='GET'&&path==='/api/devices'){
+          const page=pageNumber(new URL(req.url,origin).searchParams.get('page')??'1');
+          if(page===null)return send(res,422,{error:'Página inválida'});
+          return send(res,200,await devices.list(account.id,req.headers.cookie,page));
+        }
+        if(method==='POST'&&path==='/api/devices/revoke'){
+          sameOrigin(req);const b=await readJson(req);
+          if(!(b.allOthers===true&&b.id===undefined)&&!(b.allOthers===undefined&&typeof b.id==='string'&&UUID.test(b.id)))return send(res,422,{error:'Sessão inválida'});
+          if(!parentalLimit('account:'+account.id)||!parentalLimit('ip:'+(req.socket.remoteAddress||'unknown')))return send(res,429,{error:'Muitas tentativas'},{'Retry-After':'300'});
+          const owner=await accounts.authenticate(account.username,b.password);
+          if(!owner||owner.id!==account.id)return send(res,403,{error:'Senha inválida'});
+          if(b.allOthers===true)return send(res,200,{revoked:await devices.revokeOthers(account.id,req.headers.cookie)});
+          return await devices.revoke(account.id,req.headers.cookie,b.id)?send(res,200,{revoked:1}):send(res,404,{error:'Sessão indisponível'});
+        }
+        return send(res,404,{error:'Não encontrado'});
+      }
       if(path==='/api/profiles'||path==='/api/profiles/select'){
         const account=await sessions.find(req.headers.cookie);
         if(!account)return send(res,401,{error:'Não autenticado'});
@@ -180,7 +202,7 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
         const account=await accounts.authenticate(b.username,b.password);
         if(!account)return send(res,401,{error:'Usuário ou senha inválidos'});
         if(req.headers.cookie)await sessions.revoke(req.headers.cookie);
-        return send(res,200,{account,streamingEnabled:false},{'Set-Cookie':await sessions.issue(account.id)});
+        return send(res,200,{account,streamingEnabled:false},{'Set-Cookie':await sessions.issue(account.id,deviceKind(req.headers['user-agent']))});
       }
       if(method==='POST'&&path==='/api/auth/logout'){
         sameOrigin(req);return send(res,200,{ok:true},{'Set-Cookie':await sessions.revoke(req.headers.cookie)});
@@ -194,7 +216,7 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
           try{account=await accounts.register(username,b.password)}catch(e){if(e?.code==='23505')throw new HttpError(409,'Não foi possível utilizar esta conta');throw e}
         }
         const result=await payments.checkout({accountId:account.id,plan:b.plan});
-        return send(res,201,result,{'Set-Cookie':await sessions.issue(account.id)});
+        return send(res,201,result,{'Set-Cookie':await sessions.issue(account.id,deviceKind(req.headers['user-agent']))});
       }
       if(method==='POST'&&path==='/api/infinitepay-webhook'){
         if(!payments)return send(res,503,{error:'Pagamento indisponível'});
