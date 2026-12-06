@@ -42,7 +42,7 @@ async function createSubtitleServer(root){
    const stat=await file.stat();
    if(!stat.isFile()||stat.size<6||stat.size>1048576){res.writeHead(404);return res.end()}
    const data=Buffer.alloc(stat.size),{bytesRead}=await file.read(data,0,stat.size,0);
-   if(bytesRead!==stat.size||!/^\uFEFF?WEBVTT(?:[ \t][^\r\n]*)?\r?\n/.test(data.toString('utf8').replace(/^WEBVTT/,'\uFEFFWEBVTT'))){res.writeHead(404);return res.end()}
+   if(bytesRead!==stat.size||!/^(?:\uFEFF)?WEBVTT(?:[ \t][^\r\n]*)?\r?\n/.test(data.toString('utf8'))){res.writeHead(404);return res.end()}
    res.writeHead(200,{'Content-Type':'text/vtt; charset=utf-8','Content-Length':data.length,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'});
    res.end(req.method==='HEAD'?undefined:data);
   }catch(e){if(!res.headersSent){res.writeHead(['ENOENT','ELOOP','ENOTDIR'].includes(e.code)?404:503,{'Cache-Control':'no-store'});res.end()}else if(!res.destroyed)res.destroy()}
