@@ -1,7 +1,7 @@
 'use strict';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const eligible="EXISTS(SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes')";
-const available="c.published AND c.kind IN ('movies','series') AND c.rights_from<=now() AND c.rights_until>now() AND m.enabled";
+const available="c.published AND c.kind IN ('movies','series') AND c.rights_from<=now() AND c.rights_until>now() AND m.enabled AND NOT EXISTS(SELECT 1 FROM seven_tv_episodes e JOIN seven_tv_seasons s ON s.id=e.season_id JOIN seven_tv_catalog p ON p.id=s.series_id WHERE e.catalog_id=c.id AND (p.kind<>'series' OR NOT p.published OR p.rights_from>now() OR p.rights_until<=now()))";
 function createPlaybackStore(pool){
  return {
   async item(account,id){
