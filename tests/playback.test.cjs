@@ -27,7 +27,7 @@ test('private media uses session and entitlement, rejects symlinks, handles Rang
 });
 test('watch progress is isolated by account, checks rights and duration',async()=>{
  let captured;const store=createPlaybackStore({query:async(sql,args)=>{captured={sql,args};return {rowCount:1,rows:[]}}});
- assert.equal(await store.save('account',id,10),true);assert.deepEqual(captured.args,['account',id,10]);assert.match(captured.sql,/rights_until>now/);assert.match(captured.sql,/remote_status='ACTIVE'/);assert.match(captured.sql,/\$3<=m.duration_seconds/);
+ assert.equal(await store.save('account',id,10),true);assert.deepEqual(captured.args,['account',id,10,'account']);assert.match(captured.sql,/rights_until>now/);assert.match(captured.sql,/remote_status='ACTIVE'/);assert.match(captured.sql,/\$3<=m.duration_seconds/);
  assert.equal(await store.save('account',id,-1),false);assert.equal(await store.save('account','bad',10),false);
  await store.recent('account');assert.match(captured.sql,/p.account_id=\$1/);
 });
