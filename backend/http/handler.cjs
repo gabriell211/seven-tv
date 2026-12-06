@@ -27,7 +27,7 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
   const ready=()=>Boolean(payments&&checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
@@ -35,6 +35,28 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
   return async function(req,res){
     try{
       const path=new URL(req.url,origin).pathname,method=req.method;
+      if(path==='/api/favorites'||path.startsWith('/api/favorites/')||path.startsWith('/api/series/')){
+        const account=await sessions.find(req.headers.cookie);
+        if(!account)return send(res,401,{error:'Não autenticado'});
+        if(!library)return send(res,503,{error:'Biblioteca indisponível'});
+        if(method==='GET'&&path==='/api/favorites'){
+          const page=pageNumber(new URL(req.url,origin).searchParams.get('page')??'1');
+          if(page===null)return send(res,422,{error:'Página inválida'});
+          return send(res,200,await library.favorites(account.id,page));
+        }
+        const parts=path.split('/'),id=parts[3];
+        if(parts.length!==4||!UUID.test(id))return send(res,404,{error:'Não encontrado'});
+        if(parts[2]==='series'&&method==='GET'){
+          const result=await library.series(account.id,id);
+          return result?send(res,200,result):send(res,404,{error:'Série indisponível'});
+        }
+        if(parts[2]==='favorites'&&['PUT','DELETE'].includes(method)){
+          sameOrigin(req);attempt(req,'favorites');
+          if(method==='DELETE'){await library.remove(account.id,id);return send(res,200,{ok:true})}
+          return await library.add(account.id,id)?send(res,200,{ok:true}):send(res,404,{error:'Título indisponível'});
+        }
+        return send(res,404,{error:'Não encontrado'});
+      }
       if(path.startsWith('/api/live/')){
         const account=await sessions.find(req.headers.cookie);
         if(!account)return send(res,401,{error:'Não autenticado'});
