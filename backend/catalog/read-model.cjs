@@ -1,4 +1,5 @@
 'use strict';
+const {ageGate}=require('../parental/policy.cjs');
 const kinds=new Set(['live','movies','series']);
 function createCatalog(pool){
  return {
@@ -17,8 +18,8 @@ function createCatalog(pool){
    )
    SELECT EXISTS(SELECT 1 FROM allowed) AS eligible,coalesce((
     SELECT json_agg(i ORDER BY i.title,i.id) FROM (
-     SELECT id,kind,title,description,category, (kind IN ('movies','series') AND EXISTS(SELECT 1 FROM seven_tv_media m WHERE m.catalog_id=seven_tv_catalog.id AND m.enabled) OR kind='live' AND EXISTS(SELECT 1 FROM seven_tv_live_channels l WHERE l.catalog_id=seven_tv_catalog.id AND l.enabled)) AS playable, EXISTS(SELECT 1 FROM seven_tv_seasons s WHERE s.series_id=seven_tv_catalog.id) AS has_seasons, EXISTS(SELECT 1 FROM seven_tv_favorites f WHERE f.catalog_id=seven_tv_catalog.id AND f.account_id=$1) AS favorite FROM seven_tv_catalog
-     WHERE published AND rights_from<=now() AND rights_until>now() AND NOT EXISTS(SELECT 1 FROM seven_tv_episodes e WHERE e.catalog_id=seven_tv_catalog.id)
+     SELECT id,kind,title,description,category,age_rating, (kind IN ('movies','series') AND EXISTS(SELECT 1 FROM seven_tv_media m WHERE m.catalog_id=seven_tv_catalog.id AND m.enabled) OR kind='live' AND EXISTS(SELECT 1 FROM seven_tv_live_channels l WHERE l.catalog_id=seven_tv_catalog.id AND l.enabled)) AS playable, EXISTS(SELECT 1 FROM seven_tv_seasons s WHERE s.series_id=seven_tv_catalog.id) AS has_seasons, EXISTS(SELECT 1 FROM seven_tv_favorites f WHERE f.catalog_id=seven_tv_catalog.id AND f.account_id=$1) AS favorite FROM seven_tv_catalog
+     WHERE published AND rights_from<=now() AND rights_until>now() AND ${ageGate('seven_tv_catalog')} AND NOT EXISTS(SELECT 1 FROM seven_tv_episodes e WHERE e.catalog_id=seven_tv_catalog.id)
        AND ($2='' OR kind=$2) AND ($3='' OR strpos(lower(title),lower($3))>0)
        AND EXISTS(SELECT 1 FROM allowed)
      ORDER BY title,id LIMIT 26 OFFSET $4
