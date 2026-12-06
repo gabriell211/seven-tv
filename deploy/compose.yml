@@ -1,0 +1,52 @@
+services:
+  db:
+    image: postgres:17.12-alpine3.24
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: seventv
+      POSTGRES_USER: seventv
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "seventv", "-d", "seventv"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    networks: [private]
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SEVEN_TV_SITE_URL: "${SEVEN_TV_SITE_URL:?Set canonical HTTPS origin}"
+    secrets:
+      - db_password
+    ports:
+      - "127.0.0.1:3187:8080"
+    networks: [private]
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/auth/readiness').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+secrets:
+  db_password:
+    file: /srv/seven-tv/secrets/db_password
+volumes:
+  db_data:
+networks:
+  private:
+    internal: true
