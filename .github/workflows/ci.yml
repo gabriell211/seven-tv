@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check apps/web/app.js
+      - run: find apps/web backend -type f \\( -name '*.js' -o -name '*.cjs' \\) -print0 | xargs -0 -n1 node --check
       - run: node --test tests/*.test.cjs
       - run: python3 scripts/prepare_tv.py
 
@@ -25,7 +25,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: sdkmanager "platforms;android-35"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+      - run: sdkmanager --list_installed
       - run: gradle -p platforms/android assembleDebug
       - uses: actions/upload-artifact@v4
         with:
