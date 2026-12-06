@@ -1,0 +1,6 @@
+# Ativação Roku
+O cliente solicita um código público de 10 caracteres hexadecimais e um segredo aleatório de 256 bits. O segredo permanece na memória do aparelho, é transmitido exclusivamente por HTTPS no corpo JSON e não é exibido. O servidor armazena apenas o hash do segredo. O titular abre /ativar.html no domínio oficial, entra na conta e confirma a senha e o código exibido na TV. A aprovação mantém o perfil atual, inclusive infantil. A troca por sessão de 24 horas é atômica e de uso único. Códigos expiram em dez minutos. O dispositivo consulta a cada cinco segundos. Não reutilizar códigos, não registrar corpos de requisição nem segredos. Rate limiting atual é local ao processo; antes de produção, usar limites distribuídos e proteção contra abuso. O proxy deve aceitar somente a origem HTTPS oficial.
+
+O Roku usa a sessão somente em memória; será necessário ativar novamente após fechar o aplicativo. O fluxo não libera assinatura automaticamente nem contorna o controle parental. A aprovação requer senha; não enviar credenciais ao aparelho. A tela deve informar ao titular para confirmar apenas códigos exibidos em sua própria TV.
+
+O lançamento Roku necessita SEVEN_TV_SITE_URL configurado, testes SceneGraph em aparelho real e revisão das exigências de publicação. Empacotamento ZIP não equivale a compilação ou certificação Roku.
