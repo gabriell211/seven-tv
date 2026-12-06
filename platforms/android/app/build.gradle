@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.seven.tv'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.seven.tv'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    sourceSets { main { assets.srcDirs = ['../../../apps/web'] } }
+}
