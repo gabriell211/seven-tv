@@ -4,12 +4,12 @@ const {createHandler}=require('../backend/http/handler.cjs');
 const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 test('series query authorizes parent and episodes and preserves episode order',async()=>{
  let q;const store=createLibraryStore({query:async(sql,args)=>{q={sql,args};return {rows:[{id,seasons:[]}]}}});
- assert.deepEqual(await store.series('a',id),{id,seasons:[]});assert.deepEqual(q.args,['a',id]);assert.match(q.sql,/ec.rights_until>now/);assert.match(q.sql,/c.rights_until>now/);assert.match(q.sql,/remote_status='ACTIVE'/);assert.match(q.sql,/ORDER BY episode.number/);
+ assert.deepEqual(await store.series('a',id),{id,seasons:[]});assert.deepEqual(q.args,['a',id,'a']);assert.match(q.sql,/ec.rights_until>now/);assert.match(q.sql,/c.rights_until>now/);assert.match(q.sql,/remote_status='ACTIVE'/);assert.match(q.sql,/ORDER BY episode.number/);
 });
 test('favorites are scoped to account and idempotent',async()=>{
  const queries=[];const store=createLibraryStore({query:async(sql,args)=>{queries.push({sql,args});return {rows:[{allowed:true}]}}});
  assert.equal(await store.add('a',id),true);await store.remove('b',id);await store.favorites('a',2);
- assert.match(queries[0].sql,/ON CONFLICT\(account_id,catalog_id\) DO NOTHING/);assert.deepEqual(queries[1].args,['b',id]);assert.match(queries[1].sql,/account_id=\$1 AND catalog_id=\$2/);assert.deepEqual(queries[2].args,['a',25]);
+ assert.match(queries[0].sql,/ON CONFLICT\(account_id,profile_id,catalog_id\) DO NOTHING/);assert.deepEqual(queries[1].args,['b',id,'b']);assert.match(queries[1].sql,/account_id=\$1 AND catalog_id=\$2/);assert.deepEqual(queries[2].args,['a',25,'a']);
 });
 test('library routes require session, exact origin on writes and valid identifiers',async t=>{
  let account=null,allowed=false;const calls=[];
