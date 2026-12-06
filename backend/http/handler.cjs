@@ -3,6 +3,7 @@ const {usernameFor,validPassword}=require('../auth/accounts.cjs');
 const {planFor}=require('../payments/infinitepay.cjs');
 const {pageNumber}=require('../admin/read-model.cjs');
 const {kinds}=require('../catalog/read-model.cjs');
+const {UUID}=require('../playback/store.cjs');
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 function send(res,status,body,headers={}){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});
@@ -26,7 +27,7 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
   const ready=()=>Boolean(payments&&checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
@@ -34,6 +35,27 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
   return async function(req,res){
     try{
       const path=new URL(req.url,origin).pathname,method=req.method;
+      if(path.startsWith('/api/playback/')){
+        const account=await sessions.find(req.headers.cookie);
+        if(!account)return send(res,401,{error:'Não autenticado'});
+        if(!playback||!streamMedia)return send(res,503,{error:'Reprodução indisponível'});
+        if(method==='GET'&&path==='/api/playback/recent')return send(res,200,{items:await playback.recent(account.id)});
+        const parts=path.split('/');
+        const id=parts[3],operation=parts[4];
+        if(parts.length!==5||!UUID.test(id))return send(res,404,{error:'Não encontrado'});
+        if(method==='POST'&&operation==='progress'){
+          sameOrigin(req);const b=await readJson(req);
+          if(!Number.isSafeInteger(b.position)||b.position<0||b.position>86400)return send(res,422,{error:'Posição inválida'});
+          return await playback.save(account.id,id,b.position)?send(res,200,{ok:true}):send(res,403,{error:'Reprodução não autorizada'});
+        }
+        if((method==='GET'&&operation==='info')||(['GET','HEAD'].includes(method)&&operation==='media')){
+          const item=await playback.item(account.id,id);
+          if(!item)return send(res,404,{error:'Conteúdo indisponível'});
+          if(operation==='info')return send(res,200,{id:item.id,title:item.title,duration:item.duration,position:item.position});
+          return await streamMedia(req,res,id);
+        }
+        return send(res,404,{error:'Não encontrado'});
+      }
       if(method==='GET'&&(path==='/api/catalog'||path==='/api/subscriptions/me')){
         const account=await sessions.find(req.headers.cookie);
         if(!account)return send(res,401,{error:'Não autenticado'});
