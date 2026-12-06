@@ -1,0 +1,9 @@
+{
+  "id": "com.seven.tv",
+  "version": "0.1.0",
+  "vendor": "Seven",
+  "type": "web",
+  "main": "index.html",
+  "title": "Seven TV",
+  "icon": "icon.png"
+}

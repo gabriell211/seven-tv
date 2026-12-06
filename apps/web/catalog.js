@@ -1,0 +1,11 @@
+(function(root){'use strict';
+var items=[
+{id:'live-1',title:'Notícias',type:'live',group:'news'},{id:'live-2',title:'Esportes',type:'live',group:'sports'},{id:'live-3',title:'Cinema',type:'live'},{id:'live-4',title:'Cultura',type:'live'},{id:'live-5',title:'Música',type:'live'},{id:'live-6',title:'Infantil',type:'live',group:'kids'},
+{id:'movie-1',title:'Horizonte',type:'movies'},{id:'movie-2',title:'Além do Tempo',type:'movies'},{id:'movie-3',title:'Mundo das Cores',type:'movies',group:'kids'},{id:'movie-4',title:'Última Missão',type:'movies'},{id:'movie-5',title:'Um Novo Dia',type:'movies'},{id:'demo-video',title:'Vídeo de demonstração',type:'movies',description:'Vídeo de teste CC0, disponibilizado pela MDN.',url:'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4'},
+{id:'series-1',title:'A 7ª Casa',type:'series',description:'Sete desconhecidos, uma casa e um segredo. Conceito fictício da interface.'},{id:'series-2',title:'Cidade Perdida',type:'series'},{id:'series-3',title:'Noite Eterna',type:'series'},{id:'series-4',title:'Reinos',type:'series'},{id:'series-5',title:'Entre Nós',type:'series'}];
+function normalize(v){return String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim()}
+function filter(list,view,query,favorites){var q=normalize(query);return list.filter(function(i){var match=view==='home'||view==='search'||view==='favorites'&&favorites.indexOf(i.id)!==-1||view==='kids'&&i.group==='kids'||view==='sports'&&i.group==='sports'||i.type===view;return match&&(!q||normalize(i.title).indexOf(q)!==-1)})}
+function toggle(list,id){return list.indexOf(id)===-1?list.concat(id):list.filter(function(x){return x!==id})}
+function readFavorites(raw){try{var value=JSON.parse(raw);return Array.isArray(value)?value.filter(function(x){return typeof x==='string'&&items.some(function(i){return i.id===x})}):[]}catch(e){return []}}
+var api={items:items,filter:filter,toggle:toggle,readFavorites:readFavorites};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SevenCatalog=api;
+})(this);
