@@ -1,0 +1,6 @@
+# Reprodução VOD e histórico
+A migração 006 adiciona mídia MP4 local autorizada e progresso por conta/título. O arquivo autorizado deve ser disponibilizado por um operador em uma pasta dedicada, de leitura exclusiva do serviço, fora da raiz web, nomeado pelo UUID do catálogo + .mp4. Configurar SEVEN_TV_MEDIA_ROOT somente após verificar direitos de distribuição, incluindo território, janela de direitos e permissões de reprodução. Não importar conteúdo de origem desconhecida. O serviço não faz proxy de URLs arbitrárias nem usa URLs privadas do Sigma.
+
+As rotas autenticadas verificam direitos vigentes e assinatura ativa, não vencida e recentemente validada, inclusive nas requisições de mídia com Range. O arquivo não é público. O controle de acesso vale no início de cada requisição; não é DRM e não revoga instantaneamente uma transferência já iniciada. É suporte inicial VOD MP4, não HLS/DASH, não TV ao vivo e não modelagem de temporadas/episódios. Para produção, adotar CDN/DRM e políticas de sessão compatíveis com os contratos de licença e capacidade de entrega.
+
+O histórico guarda a última posição reportada pelo player, isolada por conta. Continuar assistindo omite títulos com progresso a partir de 95%, indisponíveis ou vencidos. Nenhum conteúdo comercial é incluído pelo repositório.
