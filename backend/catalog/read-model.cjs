@@ -17,7 +17,7 @@ function createCatalog(pool){
    )
    SELECT EXISTS(SELECT 1 FROM allowed) AS eligible,coalesce((
     SELECT json_agg(i ORDER BY i.title,i.id) FROM (
-     SELECT id,kind,title,description,category FROM seven_tv_catalog
+     SELECT id,kind,title,description,category, (kind IN ('movies','series') AND EXISTS(SELECT 1 FROM seven_tv_media m WHERE m.catalog_id=seven_tv_catalog.id AND m.enabled)) AS playable FROM seven_tv_catalog
      WHERE published AND rights_from<=now() AND rights_until>now()
        AND ($2='' OR kind=$2) AND ($3='' OR strpos(lower(title),lower($3))>0)
        AND EXISTS(SELECT 1 FROM allowed)
