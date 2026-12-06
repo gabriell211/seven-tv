@@ -18,7 +18,7 @@ test('parental settings require existing PIN and never expose PIN hash',async()=
  const policy=createParental(pool);
  assert.deepEqual(await policy.settings('a'),{enabled:false,maxAge:12,hasPin:false});
  assert.equal((await policy.configure('a',{enabled:true,maxAge:12,pin:'001234'})).status,'ok');
- assert.notEqual(row.pin_hash,'001234');assert.equal(row.pin_hash.includes('001234'),false);
+ assert.notEqual(row.pin_hash,'001234');assert.match(row.pin_hash,/^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/);
  assert.equal((await policy.configure('a',{enabled:false,maxAge:18,pin:'111111'})).status,'denied');
  assert.equal((await policy.configure('a',{enabled:false,maxAge:18,pin:'001234'})).status,'ok');
  assert.deepEqual(await policy.settings('a'),{enabled:false,maxAge:18,hasPin:true});
