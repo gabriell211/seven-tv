@@ -40,7 +40,7 @@ public final class MainActivity extends Activity {
     }
     private boolean navigate(Uri uri, boolean mainFrame) {
         if (allowed(uri)) return false;
-        if (mainFrame && !television && checkout(uri)) {
+        if (mainFrame && !television && (checkout(uri) || ("https".equals(uri.getScheme()) && "seven-tv-two.vercel.app".equals(uri.getHost()) && uri.getUserInfo() == null && uri.getPort() == -1 && "/assinar.html".equals(uri.getPath()) && uri.getQuery() == null && uri.getFragment() == null))) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
             catch (android.content.ActivityNotFoundException ex) { showError("Abra a assinatura pelo QR Code em outro dispositivo."); }
         }
