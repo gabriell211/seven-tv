@@ -12,7 +12,9 @@ jobs:
           node-version: '22'
       - run: find apps/web backend -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
       - run: node --test tests/*.test.cjs
+      - run: python3 tests/tv_package_test.py
       - run: python3 scripts/prepare_tv.py
+      - run: SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_tv.py
 
   android:
     runs-on: ubuntu-latest
@@ -29,7 +31,7 @@ jobs:
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
       - run: sdkmanager --list_installed
-      - run: gradle -p platforms/android assembleDebug
+      - run: gradle -p platforms/android assembleDebug -PsevenTvOrigin=https://tv.example.test
       - uses: actions/upload-artifact@v4
         with:
           name: seven-tv-android-debug
