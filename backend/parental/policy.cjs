@@ -29,7 +29,7 @@ function createParental(pool){
 }
 function profileQuery(pool,profile,sql,args){
  if(!sql.includes('$PROFILE'))throw Error('Missing profile scope');
- return pool.query(sql.replaceAll('$PROFILE','
-+(args.length+1)),[...args,profile]);
+ const placeholder = `$${args.length+1}`;
+ return pool.query(sql.replaceAll('$PROFILE',()=>placeholder),[...args,profile]);
 }
 module.exports={createParental,ageGate,validPin,ages,profileQuery};
