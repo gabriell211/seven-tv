@@ -1,6 +1,7 @@
 'use strict';
+const {ageGate}=require('../parental/policy.cjs');
 const eligible="EXISTS(SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes')";
-const published=alias=>alias+".published AND "+alias+".rights_from<=now() AND "+alias+".rights_until>now()";
+const published=alias=>alias+".published AND "+alias+".rights_from<=now() AND "+alias+".rights_until>now() AND "+ageGate(alias);
 function createLibraryStore(pool){
  return {
   async series(account,id){
@@ -23,7 +24,7 @@ function createLibraryStore(pool){
    return rows[0]||null;
   },
   async favorites(account,page=1){
-   const {rows}=await pool.query(`SELECT c.id,c.title,c.kind,c.description,c.category,
+   const {rows}=await pool.query(`SELECT c.id,c.title,c.kind,c.description,c.category,c.age_rating,
      (c.kind IN ('movies','series') AND EXISTS(SELECT 1 FROM seven_tv_media m WHERE m.catalog_id=c.id AND m.enabled)
       OR c.kind='live' AND EXISTS(SELECT 1 FROM seven_tv_live_channels l WHERE l.catalog_id=c.id AND l.enabled)) AS playable,
      EXISTS(SELECT 1 FROM seven_tv_seasons s WHERE s.series_id=c.id) AS has_seasons
