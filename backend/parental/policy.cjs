@@ -4,9 +4,9 @@ const ages=new Set([0,10,12,14,16,18]);
 const validPin=v=>typeof v==='string'&&/^[0-9]{6}$/.test(v);
 // All protected read models use $1 for the authenticated account.
 // An unrated title is blocked whenever parental restriction is enabled.
-function ageGate(alias){
+function ageGate(alias,profile=false){
  if(!/^[a-z][a-z0-9_]*$/.test(alias))throw Error('Invalid SQL alias');
- return "NOT EXISTS(SELECT 1 FROM seven_tv_parental_settings ps WHERE ps.account_id=$1 AND ps.enabled AND ("+alias+".age_rating IS NULL OR "+alias+".age_rating>ps.max_age))";
+ return "NOT EXISTS(SELECT 1 FROM seven_tv_parental_settings ps WHERE ps.account_id=$1 AND ps.enabled AND ("+alias+".age_rating IS NULL OR "+alias+".age_rating>ps.max_age))"+(profile?" AND EXISTS(SELECT 1 FROM seven_tv_profiles vp WHERE vp.account_id=$1 AND vp.id=$PROFILE AND (NOT vp.kids OR ("+alias+".age_rating IS NOT NULL AND "+alias+".age_rating<=12)))":"");
 }
 function createParental(pool){
  return {
@@ -27,4 +27,9 @@ function createParental(pool){
   }
  };
 }
-module.exports={createParental,ageGate,validPin,ages};
+function profileQuery(pool,profile,sql,args){
+ if(!sql.includes('$PROFILE'))throw Error('Missing profile scope');
+ return pool.query(sql.replaceAll('$PROFILE','
++(args.length+1)),[...args,profile]);
+}
+module.exports={createParental,ageGate,validPin,ages,profileQuery};
