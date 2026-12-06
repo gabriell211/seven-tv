@@ -1,15 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <component name="SevenScene" extends="Scene">
     <script type="text/brightscript" uri="pkg:/components/SevenScene.brs"/>
     <children>
         <Rectangle width="1280" height="720" color="0x100D18FF"/>
-        <Rectangle width="240" height="720" color="0x211433FF"/>
-        <Label translation="[24,24]" text="7  Seven TV" color="0xC44BFFFF" width="210" height="52"/>
-        <LabelList id="menu" translation="[18,100]" itemSize="[205,58]" numRows="9"/>
-        <Rectangle translation="[256,55]" width="1000" height="250" color="0x292044FF"/>
-        <Label id="heading" translation="[288,90]" width="910" height="60" text="A 7ª CASA"/>
-        <Label id="description" translation="[288,160]" width="890" height="100" wrap="true" text="Catálogo demonstrativo do Seven TV"/>
-        <Label id="status" translation="[288,350]" width="890" height="80" wrap="true" text="Selecione uma categoria no menu"/>
+        <Label translation="[55,32]" text="7  Seven TV" color="0xC44BFFFF" width="300" height="52"/>
+        <Label id="heading" translation="[55,100]" width="1170" height="75" text="Ativar televisão"/>
+        <Label id="description" translation="[55,185]" width="1170" height="105" wrap="true"/>
+        <Label id="status" translation="[55,300]" width="1170" height="75" wrap="true"/>
+        <LabelList id="menu" translation="[55,390]" itemSize="[1150,48]" numRows="6"/>
+        <Timer id="pollTimer" duration="5" repeat="false"/>
         <Video id="video" width="1280" height="720" visible="false"/>
     </children>
 </component>
