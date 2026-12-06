@@ -1,7 +1,8 @@
 'use strict';
 const {ageGate}=require('../parental/policy.cjs');
 const eligible="EXISTS(SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes')";
-const published=alias=>alias+".published AND "+alias+".rights_from<=now() AND "+alias+".rights_until>now() AND "+ageGate(alias);
+const parentGate=alias=>"NOT EXISTS(SELECT 1 FROM seven_tv_episodes e JOIN seven_tv_seasons s ON s.id=e.season_id JOIN seven_tv_catalog p ON p.id=s.series_id WHERE e.catalog_id="+alias+".id AND (p.kind<>'series' OR NOT p.published OR p.rights_from>now() OR p.rights_until<=now() OR NOT ("+ageGate('p')+")))";
+const published=alias=>alias+".published AND "+alias+".rights_from<=now() AND "+alias+".rights_until>now() AND "+ageGate(alias)+" AND "+parentGate(alias);
 function createLibraryStore(pool){
  return {
   async series(account,id){
