@@ -1,0 +1,77 @@
+'use strict';
+const {usernameFor,validPassword}=require('../auth/accounts.cjs');
+const {planFor}=require('../payments/infinitepay.cjs');
+class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
+function send(res,status,body,headers={}){
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});
+  res.end(JSON.stringify(body));
+}
+async function readJson(req){
+  if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw new HttpError(415,'Formato inválido');
+  const chunks=[];let size=0;
+  for await(const chunk of req){
+    size+=chunk.length;if(size>8192)throw new HttpError(413,'Solicitação muito grande');chunks.push(chunk);
+  }
+  try{const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!body||typeof body!=='object'||Array.isArray(body))throw Error();return body}catch{throw new HttpError(400,'JSON inválido')}
+}
+function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={}){
+  const buckets=new Map();
+  return key=>{
+    const now=clock();
+    for(const [k,v] of buckets)if(v.until<=now)buckets.delete(k);
+    let bucket=buckets.get(key);
+    if(!bucket){if(buckets.size>=maxKeys)return false;bucket={until:now+windowMs,count:0};buckets.set(key,bucket)}
+    if(bucket.count>=limit)return false;bucket.count++;return true;
+  };
+}
+function createHandler({origin,accounts,sessions,payments=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+  const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
+  const ready=()=>Boolean(payments&&checkoutReady()===true);
+  function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
+  function attempt(req,route,limiter=limit){if(!limiter(route+':'+(req.socket.remoteAddress||'unknown')))throw new HttpError(429,'Muitas tentativas')}
+  return async function(req,res){
+    try{
+      const path=new URL(req.url,origin).pathname,method=req.method;
+      if(method==='GET'&&path==='/api/subscriptions/readiness')return send(res,200,{checkoutEnabled:ready()});
+      if(method==='GET'&&path==='/api/auth/readiness')return send(res,200,{loginEnabled:true});
+      if(method==='GET'&&path==='/api/auth/me'){
+        const account=await sessions.find(req.headers.cookie);
+        return account?send(res,200,{account,streamingEnabled:false}):send(res,401,{error:'Não autenticado'});
+      }
+      if(method==='POST'&&path==='/api/auth/login'){
+        sameOrigin(req);attempt(req,'login');
+        const b=await readJson(req);
+        const account=await accounts.authenticate(b.username,b.password);
+        if(!account)return send(res,401,{error:'Usuário ou senha inválidos'});
+        if(req.headers.cookie)await sessions.revoke(req.headers.cookie);
+        return send(res,200,{account,streamingEnabled:false},{'Set-Cookie':await sessions.issue(account.id)});
+      }
+      if(method==='POST'&&path==='/api/auth/logout'){
+        sameOrigin(req);return send(res,200,{ok:true},{'Set-Cookie':await sessions.revoke(req.headers.cookie)});
+      }
+      if(method==='POST'&&path==='/api/subscriptions/checkout'){
+        sameOrigin(req);if(!ready())return send(res,503,{error:'Assinaturas indisponíveis'});
+        attempt(req,'checkout');const b=await readJson(req);
+        let username;try{username=usernameFor(b.username);planFor(b.plan);if(!validPassword(b.password))throw Error()}catch{throw new HttpError(422,'Dados inválidos')}
+        let account=await accounts.authenticate(username,b.password);
+        if(!account){
+          try{account=await accounts.register(username,b.password)}catch(e){if(e?.code==='23505')throw new HttpError(409,'Não foi possível utilizar esta conta');throw e}
+        }
+        const result=await payments.checkout({accountId:account.id,plan:b.plan});
+        return send(res,201,result,{'Set-Cookie':await sessions.issue(account.id)});
+      }
+      if(method==='POST'&&path==='/api/infinitepay-webhook'){
+        if(!payments)return send(res,503,{error:'Pagamento indisponível'});
+        attempt(req,'webhook',webhookLimit);const b=await readJson(req);
+        if(typeof b.order_nsu!=='string'||!/^seventv_[a-f0-9]{32}$/.test(b.order_nsu)||typeof b.transaction_nsu!=='string'||!b.transaction_nsu.trim()||b.transaction_nsu.length>255||typeof b.invoice_slug!=='string'||!b.invoice_slug.trim()||b.invoice_slug.length>255)throw new HttpError(422,'Evento inválido');
+        const result=await payments.reconcile({orderId:b.order_nsu,transactionId:b.transaction_nsu,slug:b.invoice_slug});
+        return send(res,result.verified?200:409,{verified:result.verified===true});
+      }
+      return send(res,404,{error:'Não encontrado'});
+    }catch(error){
+      if(error instanceof HttpError)return send(res,error.status,{error:error.message},error.status===429?{'Retry-After':'60'}:{});
+      logger('seven_tv_http_error');return send(res,503,{error:'Serviço temporariamente indisponível'});
+    }
+  };
+}
+module.exports={createHandler,createLimiter};
