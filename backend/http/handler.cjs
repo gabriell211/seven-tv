@@ -5,6 +5,7 @@ const {pageNumber}=require('../admin/read-model.cjs');
 const {kinds}=require('../catalog/read-model.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {deviceKind}=require('../auth/devices.cjs');
+const {codeValid,secretValid}=require('../auth/pairing.cjs');
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 function send(res,status,body,headers={}){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});
@@ -28,7 +29,7 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,tracks=null,streamSubtitle=null,parental=null,profiles=null,devices=null,parentalLimit=createLimiter({limit:5,windowMs:300000}),checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,tracks=null,streamSubtitle=null,parental=null,profiles=null,devices=null,pairing=null,pairPollLimit=createLimiter({limit:15}),pairIpLimit=createLimiter({limit:180}),parentalLimit=createLimiter({limit:5,windowMs:300000}),checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
   const ready=()=>Boolean(payments&&checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
@@ -36,6 +37,32 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
   return async function(req,res){
     try{
       const path=new URL(req.url,origin).pathname,method=req.method;
+      if(path.startsWith('/api/pairing/')){
+        if(method!=='POST')return send(res,404,{error:'Não encontrado'});
+        if(!pairing)return send(res,503,{error:'Ativação indisponível'});
+        if(path==='/api/pairing/start'){
+          attempt(req,'pair-start');await readJson(req);
+          return send(res,201,await pairing.start());
+        }
+        if(path==='/api/pairing/poll'){
+          attempt(req,'pair-poll',pairIpLimit);const b=await readJson(req);
+          if(!secretValid(b.secret))return send(res,422,{error:'Ativação inválida'});
+          if(!pairPollLimit(b.secret))return send(res,429,{error:'Aguarde'},{'Retry-After':'60'});
+          return send(res,200,await pairing.poll(b.secret));
+        }
+        if(path==='/api/pairing/approve'){
+          sameOrigin(req);
+          const account=await sessions.find(req.headers.cookie);
+          if(!account)return send(res,401,{error:'Não autenticado'});
+          if(!parentalLimit('account:'+account.id)||!parentalLimit('ip:'+(req.socket.remoteAddress||'unknown')))return send(res,429,{error:'Muitas tentativas'},{'Retry-After':'300'});
+          const b=await readJson(req);
+          if(!codeValid(b.code))return send(res,422,{error:'Código inválido'});
+          const owner=await accounts.authenticate(account.username,b.password);
+          if(!owner||owner.id!==account.id)return send(res,403,{error:'Senha inválida'});
+          return await pairing.approve(account.id,account.profileId,b.code)?send(res,200,{ok:true}):send(res,404,{error:'Código indisponível'});
+        }
+        return send(res,404,{error:'Não encontrado'});
+      }
       if(path==='/api/devices'||path==='/api/devices/revoke'){
         const account=await sessions.find(req.headers.cookie);
         if(!account)return send(res,401,{error:'Não autenticado'});
