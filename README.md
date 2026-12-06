@@ -1,17 +1,16 @@
 # Seven TV
 
-Primeira versão demonstrativa da interface. Android celular/tablet, Android TV/Google TV, Fire TV, LG webOS, Samsung Tizen e Roku são os alvos. Não há iOS.
+Sistema multiplataforma de assinaturas e biblioteca de mídia autorizada. Android celular/tablet, Android TV/Google TV, Fire TV, LG webOS, Samsung Tizen e Roku são os alvos. Não há iOS.
 
-## Executar
-`node --test tests/*.test.cjs`
-`python3 -m http.server 8080 --directory apps/web`
+## Desenvolvimento
 
-Abra http://localhost:8080. Use as setas e Enter para navegar; Escape para voltar. A interface usa HTML, CSS e JavaScript sem dependências para facilitar a portabilidade para TVs.
+Node.js 22 e PostgreSQL. Execute as migrações SQL numeradas uma única vez em ordem, configure DATABASE_URL e SEVEN_TV_SITE_URL como origem HTTPS canônica e instale as dependências em backend. Execute npm start dentro de backend, atrás de proxy HTTPS. Não use as credenciais de produção em testes.
+- node --test tests/*.test.cjs
+- python3 tests/tv_package_test.py
+- SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_tv.py
+- gradle -p platforms/android assembleDebug -PsevenTvOrigin=https://tv.example.test
 
-O catálogo é fictício; somente o vídeo de demonstração CC0 da MDN possui reprodução. Não há canais comerciais ativos. Favoritos são locais, sem conta ou sincronização.
+O endereço de exemplo é apenas para compilação e testes. Não representa serviço publicado. A interface demonstrativa antiga não é um catálogo comercial.
 
-## Distribuição
-`python3 scripts/prepare_tv.py` prepara diretórios LG e Samsung em dist/. Os SDKs, certificados, validação física e publicação ainda são necessários. Android e Roku têm implementação inicial pendente de homologação; consulte docs/platforms.md.
-
-## Sigma
-Nenhuma chamada à API de revenda foi implementada. É necessária documentação oficial e confirmação do framework e fluxos. O token será exclusivamente servidor, por variável SIGMA_API_TOKEN.
+## Status
+Backend de contas, perfis, favoritos, catálogo, reprodução autorizada local, pagamento e provisionamento preliminar. Checkout real permanece desabilitado. A integração Sigma é server-only; consulte docs/sigma.md e docs/provisioning.md. Aplicativos Android e lançadores LG/Samsung são configuráveis; Roku ainda não está conectado. Consulte docs/platforms.md. A publicação, domínio definitivo, mídias licenciadas e homologação física estão pendentes.
