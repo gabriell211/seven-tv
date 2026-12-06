@@ -27,7 +27,7 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,tracks=null,streamSubtitle=null,parental=null,parentalLimit=createLimiter({limit:5,windowMs:300000}),checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,tracks=null,streamSubtitle=null,parental=null,profiles=null,parentalLimit=createLimiter({limit:5,windowMs:300000}),checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
   const ready=()=>Boolean(payments&&checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
@@ -35,6 +35,31 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
   return async function(req,res){
     try{
       const path=new URL(req.url,origin).pathname,method=req.method;
+      if(path==='/api/profiles'||path==='/api/profiles/select'){
+        const account=await sessions.find(req.headers.cookie);
+        if(!account)return send(res,401,{error:'Não autenticado'});
+        if(!profiles)return send(res,503,{error:'Perfis indisponíveis'});
+        if(method==='GET'&&path==='/api/profiles')return send(res,200,{items:await profiles.list(account.id),active:account.profileId});
+        if(method==='POST'){
+          sameOrigin(req);
+          const b=await readJson(req);
+          if(path==='/api/profiles/select'&&!UUID.test(typeof b.id==='string'?b.id:''))return send(res,422,{error:'Perfil inválido'});
+          let owner=false;
+          if(path==='/api/profiles'||b.password!==undefined){
+            if(!parentalLimit('account:'+account.id)||!parentalLimit('ip:'+(req.socket.remoteAddress||'unknown')))return send(res,429,{error:'Muitas tentativas'},{'Retry-After':'300'});
+            const verified=await accounts.authenticate(account.username,b.password);
+            owner=verified?.id===account.id;
+            if(!owner)return send(res,403,{error:'Senha inválida'});
+          }
+          if(path==='/api/profiles/select'){
+            return await profiles.select(account.id,req.headers.cookie,b.id,owner)?send(res,200,{active:b.id}):send(res,403,{error:'Perfil indisponível ou senha necessária'});
+          }
+          if(typeof b.name!=='string'||!b.name.trim()||b.name.trim().length>32||typeof b.kids!=='boolean')return send(res,422,{error:'Perfil inválido'});
+          const result=await profiles.create(account.id,b.name,b.kids);
+          return result?send(res,201,result):send(res,409,{error:'Limite de perfis ou configuração inválida'});
+        }
+        return send(res,404,{error:'Não encontrado'});
+      }
       if(path==='/api/parental'){
         const account=await sessions.find(req.headers.cookie);
         if(!account)return send(res,401,{error:'Não autenticado'});
@@ -61,18 +86,19 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
         if(method==='GET'&&path==='/api/favorites'){
           const page=pageNumber(new URL(req.url,origin).searchParams.get('page')??'1');
           if(page===null)return send(res,422,{error:'Página inválida'});
-          return send(res,200,await library.favorites(account.id,page));
+          return send(res,200,{...await library.favorites(account.id,page,account.profileId),profileId:account.profileId});
         }
         const parts=path.split('/'),id=parts[3];
         if(parts.length!==4||!UUID.test(id))return send(res,404,{error:'Não encontrado'});
         if(parts[2]==='series'&&method==='GET'){
-          const result=await library.series(account.id,id);
+          const result=await library.series(account.id,id,account.profileId);
           return result?send(res,200,result):send(res,404,{error:'Série indisponível'});
         }
         if(parts[2]==='favorites'&&['PUT','DELETE'].includes(method)){
           sameOrigin(req);attempt(req,'favorites');
-          if(method==='DELETE'){await library.remove(account.id,id);return send(res,200,{ok:true})}
-          return await library.add(account.id,id)?send(res,200,{ok:true}):send(res,404,{error:'Título indisponível'});
+          if(account.profileId&&req.headers['x-seven-tv-profile']!==account.profileId)return send(res,409,{error:'Perfil alterado; recarregue a biblioteca'});
+          if(method==='DELETE'){await library.remove(account.id,id,account.profileId);return send(res,200,{ok:true})}
+          return await library.add(account.id,id,account.profileId)?send(res,200,{ok:true}):send(res,404,{error:'Título indisponível'});
         }
         return send(res,404,{error:'Não encontrado'});
       }
@@ -83,37 +109,38 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
         const parts=path.split('/'),id=parts[3],operation=parts[4];
         if(parts.length!==5||!UUID.test(id)||!['GET','HEAD'].includes(method))return send(res,404,{error:'Não encontrado'});
         if(method==='GET'&&operation==='guide'){
-          const guide=await live.guide(account.id,id);return guide?send(res,200,guide):send(res,404,{error:'Canal indisponível'});
+          const guide=await live.guide(account.id,id,account.profileId);return guide?send(res,200,guide):send(res,404,{error:'Canal indisponível'});
         }
         if(!streamHls)return send(res,503,{error:'Transmissão indisponível'});
-        if(!await live.channel(account.id,id))return send(res,404,{error:'Canal indisponível'});
+        if(!await live.channel(account.id,id,account.profileId))return send(res,404,{error:'Canal indisponível'});
         return await streamHls(req,res,id,operation);
       }
       if(path.startsWith('/api/playback/')){
         const account=await sessions.find(req.headers.cookie);
         if(!account)return send(res,401,{error:'Não autenticado'});
         if(!playback||!streamMedia)return send(res,503,{error:'Reprodução indisponível'});
-        if(method==='GET'&&path==='/api/playback/recent')return send(res,200,{items:await playback.recent(account.id)});
+        if(method==='GET'&&path==='/api/playback/recent')return send(res,200,{items:await playback.recent(account.id,account.profileId)});
         const parts=path.split('/');
         const id=parts[3],operation=parts[4];
         if(parts.length===6&&operation==='subtitle'&&UUID.test(id)&&UUID.test(parts[5])&&['GET','HEAD'].includes(method)){
           if(!tracks||!streamSubtitle)return send(res,503,{error:'Legendas indisponíveis'});
-          if(!await tracks.subtitle(account.id,id,parts[5]))return send(res,404,{error:'Legenda indisponível'});
+          if(!await tracks.subtitle(account.id,id,parts[5],account.profileId))return send(res,404,{error:'Legenda indisponível'});
           return await streamSubtitle(req,res,id,parts[5]);
         }
         if(parts.length!==5||!UUID.test(id))return send(res,404,{error:'Não encontrado'});
         if(method==='POST'&&operation==='progress'){
           sameOrigin(req);const b=await readJson(req);
+          if(account.profileId&&req.headers['x-seven-tv-profile']!==account.profileId)return send(res,409,{error:'Perfil alterado; recarregue o player'});
           if(!Number.isSafeInteger(b.position)||b.position<0||b.position>86400)return send(res,422,{error:'Posição inválida'});
-          return await playback.save(account.id,id,b.position)?send(res,200,{ok:true}):send(res,403,{error:'Reprodução não autorizada'});
+          return await playback.save(account.id,id,b.position,account.profileId)?send(res,200,{ok:true}):send(res,403,{error:'Reprodução não autorizada'});
         }
         if((method==='GET'&&operation==='info')||(['GET','HEAD'].includes(method)&&operation==='media')){
-          const item=await playback.item(account.id,id);
+          const item=await playback.item(account.id,id,account.profileId);
           if(!item)return send(res,404,{error:'Conteúdo indisponível'});
           if(operation==='info'){
-            const subtitles=tracks&&streamSubtitle?await tracks.subtitles(account.id,id):[];
-            const next=tracks?await tracks.next(account.id,id):null;
-            return send(res,200,{id:item.id,title:item.title,duration:item.duration,position:item.position,subtitles,next});
+            const subtitles=tracks&&streamSubtitle?await tracks.subtitles(account.id,id,account.profileId):[];
+            const next=tracks?await tracks.next(account.id,id,account.profileId):null;
+            return send(res,200,{id:item.id,title:item.title,duration:item.duration,position:item.position,subtitles,next,profileId:account.profileId});
           }
           return await streamMedia(req,res,id);
         }
@@ -127,13 +154,13 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
         const params=new URL(req.url,origin).searchParams;
         const kind=params.get('kind')??'',query=params.get('q')??'',page=pageNumber(params.get('page')??'1');
         if((kind&&!kinds.has(kind))||query.length>100||page===null)return send(res,422,{error:'Filtro inválido'});
-        const result=await catalog.list(account.id,{kind,query,page});
-        return result.eligible?send(res,200,result):send(res,403,{error:'Assinatura não liberada'});
+        const result=await catalog.list(account.id,{kind,query,page},account.profileId);
+        return result.eligible?send(res,200,{...result,profileId:account.profileId}):send(res,403,{error:'Assinatura não liberada'});
       }
       if(method==='GET'&&path.startsWith('/api/admin/')){
         const account=await sessions.find(req.headers.cookie);
         if(!account)return send(res,401,{error:'Não autenticado'});
-        if(!admin||!await admin.permitted(account.id))return send(res,403,{error:'Acesso administrativo necessário'});
+        if(account.kids||!admin||!await admin.permitted(account.id))return send(res,403,{error:'Acesso administrativo necessário'});
         const kind=path.slice('/api/admin/'.length);
         if(kind==='overview')return send(res,200,await admin.overview());
         if(!['accounts','orders','review'].includes(kind))return send(res,404,{error:'Não encontrado'});
