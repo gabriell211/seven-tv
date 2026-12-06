@@ -18,7 +18,7 @@ function createPaymentService({ orders, credentials, fetchImpl = fetch }) {
       const orderId = 'seventv_' + randomUUID().replace(/-/g, '');
       await orders.insert({ id: orderId, accountId, plan, amount: selected.amount, status: 'pending' });
       // On failure, keep the order for reconciliation. Never retry automatically.
-      const url = await provider.createCheckout({ handle: credentials.handle, orderId, plan, siteUrl: credentials.siteUrl }, options);
+      const url = await provider.createCheckout({ handle: credentials.handle, orderId, plan, siteUrl: credentials.siteUrl, billingSiteUrl: credentials.billingSiteUrl }, options);
       return { orderId, url };
     },
     async reconcile({ orderId, transactionId, slug }) {
