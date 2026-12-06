@@ -30,7 +30,7 @@ services:
       - db_password
     ports:
       - "127.0.0.1:3187:8080"
-    networks: [private]
+    networks: [private, ingress]
     read_only: true
     tmpfs:
       - /tmp
@@ -50,3 +50,4 @@ volumes:
 networks:
   private:
     internal: true
+  ingress: {}
