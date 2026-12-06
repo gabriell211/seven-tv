@@ -22,7 +22,7 @@ test('network failure never extends verification freshness',async()=>{
 test('catalog query binds parameters and enforces current rights and fresh subscription',async()=>{
  let statement;const catalog=createCatalog({query:async(sql,args)=>{statement={sql,args};return {rows:[{eligible:true,items:[{title:'Allowed'}]}]}}});
  assert.equal((await catalog.list('account',{kind:'movies',query:'%_a',page:2})).items[0].title,'Allowed');
- assert.deepEqual(statement.args,['account','movies','%_a',25]);assert.match(statement.sql,/rights_until>now/);assert.match(statement.sql,/remote_status='ACTIVE'/);assert.match(statement.sql,/verified_at>now/);assert.doesNotMatch(statement.sql,/rights_reference|m3u_url|password/);
+ assert.deepEqual(statement.args,['account','movies','%_a',25,'account']);assert.match(statement.sql,/rights_until>now/);assert.match(statement.sql,/remote_status='ACTIVE'/);assert.match(statement.sql,/verified_at>now/);assert.doesNotMatch(statement.sql,/rights_reference|m3u_url|password/);
  await assert.rejects(catalog.list('account',{kind:'invalid'}));
 });
 test('catalog HTTP requires session and current entitlement',async t=>{
