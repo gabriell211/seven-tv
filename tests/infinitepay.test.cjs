@@ -45,3 +45,9 @@ test('checkout persists order before provider call',async()=>{
   assert.equal(result.orderId,saved.id);
   await assert.rejects(svc.checkout({accountId:'',plan:'annual'}));
 });
+test('Vercel payment return and IP webhook are distinct server-controlled origins',()=>{
+ const body=P.checkoutPayload({...credentials,siteUrl:'https://79.176.23.46',billingSiteUrl:'https://seven-tv-two.vercel.app',orderId:id,plan:'monthly'},0);
+ assert.equal(body.redirect_url,'https://seven-tv-two.vercel.app/pagamento-retorno');
+ assert.equal(body.webhook_url,'https://79.176.23.46/api/infinitepay-webhook');
+ for(const url of ['http://example.org','https://example.org/checkout','https://user@example.org','https://example.org:8443','https://example.org?x=1'])assert.throws(()=>P.checkoutPayload({...credentials,billingSiteUrl:url,orderId:id,plan:'monthly'}));
+});
