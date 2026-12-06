@@ -40,8 +40,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cd platforms/roku && zip -r ../../seven-tv-roku.zip manifest source components
+      - run: SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_roku.py
+      - run: unzip -t dist/seven-tv-roku.zip
       - uses: actions/upload-artifact@v4
         with:
           name: seven-tv-roku-development
-          path: seven-tv-roku.zip
+          path: dist/seven-tv-roku.zip
