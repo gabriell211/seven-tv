@@ -2,6 +2,7 @@
 const {usernameFor,validPassword}=require('../auth/accounts.cjs');
 const {planFor}=require('../payments/infinitepay.cjs');
 const {pageNumber}=require('../admin/read-model.cjs');
+const {kinds}=require('../catalog/read-model.cjs');
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 function send(res,status,body,headers={}){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});
@@ -25,7 +26,7 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,admin=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
   const ready=()=>Boolean(payments&&checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
@@ -33,6 +34,17 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,checko
   return async function(req,res){
     try{
       const path=new URL(req.url,origin).pathname,method=req.method;
+      if(method==='GET'&&(path==='/api/catalog'||path==='/api/subscriptions/me')){
+        const account=await sessions.find(req.headers.cookie);
+        if(!account)return send(res,401,{error:'Não autenticado'});
+        if(!catalog)return send(res,503,{error:'Catálogo indisponível'});
+        if(path==='/api/subscriptions/me')return send(res,200,await catalog.membership(account.id));
+        const params=new URL(req.url,origin).searchParams;
+        const kind=params.get('kind')??'',query=params.get('q')??'',page=pageNumber(params.get('page')??'1');
+        if((kind&&!kinds.has(kind))||query.length>100||page===null)return send(res,422,{error:'Filtro inválido'});
+        const result=await catalog.list(account.id,{kind,query,page});
+        return result.eligible?send(res,200,result):send(res,403,{error:'Assinatura não liberada'});
+      }
       if(method==='GET'&&path.startsWith('/api/admin/')){
         const account=await sessions.find(req.headers.cookie);
         if(!account)return send(res,401,{error:'Não autenticado'});
