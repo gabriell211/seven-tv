@@ -6,6 +6,7 @@ const {kinds}=require('../catalog/read-model.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {deviceKind}=require('../auth/devices.cjs');
 const {codeValid,secretValid}=require('../auth/pairing.cjs');
+const {digest}=require('../auth/sessions.cjs');
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 function send(res,status,body,headers={}){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});
@@ -47,7 +48,7 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
         if(path==='/api/pairing/poll'){
           attempt(req,'pair-poll',pairIpLimit);const b=await readJson(req);
           if(!secretValid(b.secret))return send(res,422,{error:'Ativação inválida'});
-          if(!pairPollLimit(b.secret))return send(res,429,{error:'Aguarde'},{'Retry-After':'60'});
+          if(!pairPollLimit(digest(b.secret)))return send(res,429,{error:'Aguarde'},{'Retry-After':'60'});
           return send(res,200,await pairing.poll(b.secret));
         }
         if(path==='/api/pairing/approve'){
