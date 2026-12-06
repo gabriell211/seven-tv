@@ -42,6 +42,7 @@ function createSigmaClient({token=process.env.SIGMA_API_TOKEN,fetchImpl=fetch,cl
       const resetPause=Number.isFinite(reset)?Math.max(0,reset*1000-clock()):0;
       nextAt=Math.max(nextAt,clock()+pause,clock()+resetPause);
     }
+    if(response.status===401)nextAt=Math.max(nextAt,clock()+6500);
     if(!response.ok)throw new SigmaError(response.status,headers,KNOWN_ERRORS.has(payload?.error)?payload.error:null);
     if(headers['x-ratelimit-remaining']==='0')nextAt=Math.max(nextAt,clock()+60000);
     if(!payload||typeof payload!=='object'||Array.isArray(payload))throw Error('Invalid Sigma response');
