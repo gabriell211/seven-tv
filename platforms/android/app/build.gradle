@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' }
+def configuredOrigin = providers.gradleProperty('sevenTvOrigin').orElse(providers.environmentVariable('SEVEN_TV_SITE_URL')).orElse('').get()
+if (configuredOrigin) {
+    def uri = new URI(configuredOrigin)
+    if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.rawQuery != null || uri.rawFragment != null || uri.rawPath != '' || uri.port != -1 || configuredOrigin != "https://${uri.host.toLowerCase(Locale.ROOT)}") {
+        throw new GradleException('SEVEN_TV_SITE_URL must be a canonical HTTPS origin without path, port or credentials')
+    }
+}
+android {
+    namespace 'com.seven.tv'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.seven.tv'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        buildConfigField 'String', 'SITE_ORIGIN', '"' + configuredOrigin + '"'
+    }
+}

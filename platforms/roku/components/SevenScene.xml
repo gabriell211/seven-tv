@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component name="SevenScene" extends="Scene">
+    <script type="text/brightscript" uri="pkg:/components/SevenScene.brs"/>
+    <children>
+        <Rectangle width="1280" height="720" color="0x100D18FF"/>
+        <Label translation="[55,32]" text="7  Seven TV" color="0xC44BFFFF" width="300" height="52"/>
+        <Label id="heading" translation="[55,100]" width="1170" height="75" text="Ativar televisão"/>
+        <Label id="description" translation="[55,185]" width="1170" height="105" wrap="true"/>
+        <Label id="status" translation="[55,300]" width="1170" height="75" wrap="true"/>
+        <LabelList id="menu" translation="[55,390]" itemSize="[1150,48]" numRows="6"/>
+        <Timer id="pollTimer" duration="5" repeat="false"/>
+        <Video id="video" width="1280" height="720" visible="false"/>
+    </children>
+</component>

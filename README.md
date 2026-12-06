@@ -1,3 +1,19 @@
 # Seven TV
 
-Plataforma multiplataforma de vídeo e TV ao vivo.
+Sistema multiplataforma de assinaturas e biblioteca de mídia autorizada. Android celular/tablet, Android TV/Google TV, Fire TV, LG webOS, Samsung Tizen e Roku são os alvos. Não há iOS.
+
+## Desenvolvimento
+
+Node.js 22 e PostgreSQL. Execute as migrações SQL numeradas uma única vez em ordem, configure DATABASE_URL e SEVEN_TV_SITE_URL como origem HTTPS canônica e instale as dependências em backend. Execute npm start dentro de backend, atrás de proxy HTTPS. Não use as credenciais de produção em testes.
+- node --test tests/*.test.cjs
+- python3 tests/tv_package_test.py
+- SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_tv.py
+- gradle -p platforms/android assembleDebug -PsevenTvOrigin=https://tv.example.test
+
+O endereço de exemplo é apenas para compilação e testes. Não representa serviço publicado. A interface demonstrativa antiga não é um catálogo comercial.
+
+## Status
+Backend de contas, perfis, favoritos, catálogo, reprodução autorizada local, pagamento e provisionamento preliminar. Checkout real permanece desabilitado. A integração Sigma é server-only; consulte docs/sigma.md e docs/provisioning.md. Aplicativos Android e lançadores LG/Samsung são configuráveis; Roku possui integração inicial de ativação e biblioteca, pendente de teste físico. Consulte docs/platforms.md. A publicação, domínio definitivo, mídias licenciadas e homologação física estão pendentes.
+
+## Hospedagem
+Site público de planos: https://seven-tv-two.vercel.app/assinar.html. Backend e PostgreSQL isolados na web-01, porta local 3187; publicação externa da API depende de HTTPS válido para o IP público. Nenhum pagamento está habilitado.

@@ -1,0 +1,5 @@
+# Provisionamento
+A fila aceita exclusivamente pedidos pagos. Um lock consultivo PostgreSQL serializa as operações Sigma no processo de provisionamento; use banco dedicado e uma conexão direta (não pooler em modo transação). O módulo não inicia automaticamente. Operações interrompidas ou ambíguas entram em revisão e bloqueiam novas ativações da mesma conta. Não há reexecução automática.
+O login escolhido pelo assinante é local; o Sigma recebe usuário interno determinístico e senha aleatória independente. Nenhuma senha local em texto puro precisa ser recuperada. Apenas metadados da assinatura retornada são persistidos.
+Os campos Customer e CustomerCreate seguem o llms.txt. A renovação exige o mesmo servidor, pacote válido e vencimento maior que o anterior. Nenhuma migração de servidor automática.
+Antes de habilitar: confirmar os pacotes reais, autorização de distribuição, permissões Sigma, domínio HTTPS, forma de revisão manual, integração de mídia, proteção de credenciais, testes de sandbox, infraestrutura e CI. Não ativar vendas antes disso.

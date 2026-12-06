@@ -1,0 +1,4 @@
+# Perfis
+Migração 011 (executar uma única vez): perfil Principal criado para cada conta, com migração do histórico/favoritos e das sessões existentes. Novas contas recebem o Principal por trigger. Até cinco perfis por conta, incluindo Principal. Perfis infantis têm limite máximo fixo de 12 anos e ocultam títulos não classificados, cumulativamente às restrições da conta. Criar perfil ou selecionar um perfil não infantil exige senha da conta; selecionar infantil não exige senha. O perfil é selecionado na sessão, nunca por identificador livre fornecido à API de mídia.
+
+Favoritos e progresso pertencem ao par conta/perfil; chaves estrangeiras compostas impedem associação cruzada. Clientes web enviam o perfil exibido nas mutações para evitar gravação acidental após troca em outra aba. Não há edição/exclusão de perfis, PIN individual, gestão de aparelhos ou teste físico nesta etapa.

@@ -1,0 +1,48 @@
+name: Seven TV CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: find apps/web backend -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
+      - run: node --test tests/*.test.cjs
+      - run: python3 tests/tv_package_test.py
+      - run: python3 scripts/prepare_tv.py
+      - run: SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_tv.py
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+      - run: sdkmanager --list_installed
+      - run: gradle -p platforms/android assembleDebug -PsevenTvOrigin=https://tv.example.test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seven-tv-android-debug
+          path: platforms/android/app/build/outputs/apk/debug/*.apk
+  roku-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_roku.py
+      - run: unzip -t dist/seven-tv-roku.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seven-tv-roku-development
+          path: dist/seven-tv-roku.zip

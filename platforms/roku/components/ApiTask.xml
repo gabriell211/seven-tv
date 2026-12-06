@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component name="ApiTask" extends="Task">
+<script type="text/brightscript" uri="pkg:/components/ApiTask.brs"/>
+<interface>
+<field id="origin" type="string"/>
+<field id="operation" type="string"/>
+<field id="secret" type="string"/>
+<field id="token" type="string"/>
+<field id="result" type="assocarray" alwaysNotify="true"/>
+</interface>
+</component>
