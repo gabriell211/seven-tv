@@ -20,7 +20,7 @@ function paymentCredentials(env = process.env, readFile = fs.readFileSync) {
   if (!env.INFINITEPAY_API_KEY_FILE) throw new Error('Payment credentials not available');
   const apiKey = requiredText(readFile(env.INFINITEPAY_API_KEY_FILE, 'utf8'), 'API key');
   if (apiKey.length < 16) throw new Error('Payment credentials missing');
-  return { apiKey, handle: normalizeHandle(env.INFINITEPAY_HANDLE), siteUrl: env.SEVEN_TV_SITE_URL };
+  return { apiKey, handle: normalizeHandle(env.INFINITEPAY_HANDLE), siteUrl: env.SEVEN_TV_SITE_URL, billingSiteUrl: env.SEVEN_TV_BILLING_SITE_URL || env.SEVEN_TV_SITE_URL };
 }
 function normalizeHandle(handle) {
   return requiredText(requiredText(handle, 'handle').replace(/^\$/, ''), 'handle');
@@ -29,18 +29,23 @@ function orderRef(id) {
   if (typeof id !== 'string' || !/^seventv_[a-f0-9]{32}$/.test(id)) throw new Error('Invalid Seven TV order reference');
   return id;
 }
-function checkoutPayload({ handle, orderId, plan, siteUrl }, now = Date.now()) {
-  const selected = planFor(plan);
-  const origin = new URL(requiredText(siteUrl, 'site URL'));
-  if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) {
+function httpsOrigin(value) {
+  const origin = new URL(requiredText(value, 'site URL'));
+  if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash || origin.port) {
     throw new Error('Invalid site URL');
   }
+  return origin.origin;
+}
+function checkoutPayload({ handle, orderId, plan, siteUrl, billingSiteUrl = siteUrl }, now = Date.now()) {
+  const selected = planFor(plan);
+  const origin = httpsOrigin(siteUrl);
+  const billing = httpsOrigin(billingSiteUrl);
   return {
     handle: normalizeHandle(handle), order_nsu: orderRef(orderId),
     items: [{ quantity: 1, price: selected.amount, description: selected.description }],
     options: { single_payment: true, valid_until: new Date(now + 30 * 60_000).toISOString() },
-    redirect_url: origin.origin + '/pagamento-retorno',
-    webhook_url: origin.origin + '/api/infinitepay-webhook',
+    redirect_url: billing + '/pagamento-retorno',
+    webhook_url: origin + '/api/infinitepay-webhook',
   };
 }
 async function postJson(path, body, { fetchImpl = fetch, apiKey } = {}) {
