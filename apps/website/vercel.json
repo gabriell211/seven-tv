@@ -4,6 +4,10 @@
     {
       "source": "/assinar.html",
       "destination": "/index.html"
+    },
+    {
+      "source": "/pagamento-retorno",
+      "destination": "/pagamento-retorno.html"
     }
   ],
   "headers": [
