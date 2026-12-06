@@ -23,5 +23,5 @@ test('HLS manifest and segments are protected independently',async t=>{
 });
 test('guide is bounded to current and next 24 hours and uses entitled channel',async()=>{
  let query;const store=createLiveStore({query:async(sql,args)=>{query={sql,args};return {rows:[]}}});
- assert.equal(await store.guide('account',id),null);assert.deepEqual(query.args,['account',id]);assert.match(query.sql,/24 hours/);assert.match(query.sql,/rights_until>now/);assert.match(query.sql,/remote_status='ACTIVE'/);
+ assert.equal(await store.guide('account',id),null);assert.deepEqual(query.args,['account',id,'account']);assert.match(query.sql,/24 hours/);assert.match(query.sql,/rights_until>now/);assert.match(query.sql,/remote_status='ACTIVE'/);
 });
