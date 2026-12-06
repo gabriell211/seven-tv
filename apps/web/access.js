@@ -1,7 +1,19 @@
 (function(){'use strict';
-var qr=document.getElementById('subscribe-qr'),status=document.getElementById('qr-status'),form=document.getElementById('login');
+var qr=document.getElementById('subscribe-qr'),status=document.getElementById('qr-status'),form=document.getElementById('login'),submit=document.getElementById('login-submit'),loginStatus=document.getElementById('login-status'),enabled=false;
 function ready(){if(qr.naturalWidth>0){qr.hidden=false;status.textContent='Escaneie com seu celular e escolha sua assinatura.'}}
 qr.addEventListener('load',ready);if(qr.complete)ready();
 qr.addEventListener('error',function(){qr.hidden=true});
-form.addEventListener('submit',function(e){e.preventDefault()});
+function showAccount(data){
+  loginStatus.textContent=data.streamingEnabled?'Conta conectada.':'Conta conectada. A liberação do conteúdo ainda não está disponível.';
+  form.reset();
+}
+fetch('/api/auth/readiness',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(r){if(r&&r.loginEnabled===true){enabled=true;submit.disabled=false;loginStatus.textContent='Informe seu usuário e senha.';return fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'}).then(function(m){return m.ok?m.json():null}).then(function(m){if(m)showAccount(m)})}}).catch(function(){});
+form.addEventListener('submit',function(e){
+  e.preventDefault();if(!enabled||submit.disabled)return;
+  submit.disabled=true;loginStatus.textContent='Verificando...';
+  var username=document.getElementById('username').value,password=document.getElementById('password').value;
+  fetch('/api/auth/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:username,password:password})}).then(function(r){
+    if(!r.ok){loginStatus.textContent=r.status===401?'Usuário ou senha inválidos.':r.status===429?'Muitas tentativas. Aguarde um minuto.':'Acesso temporariamente indisponível.';return null}return r.json()
+  }).then(function(r){if(r)showAccount(r)}).catch(function(){loginStatus.textContent='Não foi possível conectar.'}).then(function(){submit.disabled=false});
+});
 })();
