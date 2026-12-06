@@ -1,6 +1,7 @@
 'use strict';
 const {usernameFor,validPassword}=require('../auth/accounts.cjs');
 const {planFor}=require('../payments/infinitepay.cjs');
+const {pageNumber}=require('../admin/read-model.cjs');
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 function send(res,status,body,headers={}){
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers});
@@ -24,7 +25,7 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,admin=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
   const ready=()=>Boolean(payments&&checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
@@ -32,6 +33,17 @@ function createHandler({origin,accounts,sessions,payments=null,checkoutReady=()=
   return async function(req,res){
     try{
       const path=new URL(req.url,origin).pathname,method=req.method;
+      if(method==='GET'&&path.startsWith('/api/admin/')){
+        const account=await sessions.find(req.headers.cookie);
+        if(!account)return send(res,401,{error:'Não autenticado'});
+        if(!admin||!await admin.permitted(account.id))return send(res,403,{error:'Acesso administrativo necessário'});
+        const kind=path.slice('/api/admin/'.length);
+        if(kind==='overview')return send(res,200,await admin.overview());
+        if(!['accounts','orders','review'].includes(kind))return send(res,404,{error:'Não encontrado'});
+        const page=pageNumber(new URL(req.url,origin).searchParams.get('page')??'1');
+        if(page===null)return send(res,422,{error:'Página inválida'});
+        return send(res,200,await admin.list(kind,page));
+      }
       if(method==='GET'&&path==='/api/subscriptions/readiness')return send(res,200,{checkoutEnabled:ready()});
       if(method==='GET'&&path==='/api/auth/readiness')return send(res,200,{loginEnabled:true});
       if(method==='GET'&&path==='/api/auth/me'){
