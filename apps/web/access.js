@@ -6,7 +6,7 @@ qr.addEventListener('error',function(){qr.hidden=true});
 function showAccount(data){
   loginStatus.textContent=data.streamingEnabled?'Conta conectada.':'Conta conectada. A liberação do conteúdo ainda não está disponível.';
   form.reset();
-  fetch('/api/subscriptions/me',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(m){if(m&&m.eligible===true){var a=document.createElement('a');a.href='biblioteca.html';a.textContent='Abrir biblioteca';loginStatus.textContent='Assinatura verificada. ';loginStatus.appendChild(a)}else if(m){loginStatus.textContent='Conta conectada. Assinatura ainda não liberada.'}}).catch(function(){});
+  fetch('/api/subscriptions/me',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(m){if(m&&m.eligible===true){var a=document.createElement('a');a.href='profiles.html';a.textContent='Escolher perfil';loginStatus.textContent='Assinatura verificada. ';loginStatus.appendChild(a)}else if(m){loginStatus.textContent='Conta conectada. Assinatura ainda não liberada.'}}).catch(function(){});
 }
 fetch('/api/auth/readiness',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(r){if(r&&r.loginEnabled===true){enabled=true;submit.disabled=false;loginStatus.textContent='Informe seu usuário e senha.';return fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'}).then(function(m){return m.ok?m.json():null}).then(function(m){if(m)showAccount(m)})}}).catch(function(){});
 form.addEventListener('submit',function(e){
