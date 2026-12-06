@@ -13,9 +13,9 @@ function tokenFrom(header){
 }
 function createSessions(pool){
   return {
-    async issue(accountId){
+    async issue(accountId,deviceKind='unknown'){
       const token=randomBytes(32).toString('hex');
-      await pool.query("INSERT INTO seven_tv_sessions(token_hash,account_id,profile_id,expires_at) VALUES($1,$2,$2,now()+interval '24 hours')",[digest(token),accountId]);
+      await pool.query("INSERT INTO seven_tv_sessions(token_hash,account_id,profile_id,expires_at,device_kind) VALUES($1,$2,$2,now()+interval '24 hours',$3)",[digest(token),accountId,deviceKind]);
       return cookie(token);
     },
     async find(header){
