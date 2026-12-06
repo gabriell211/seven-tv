@@ -15,12 +15,12 @@ function createSessions(pool){
   return {
     async issue(accountId){
       const token=randomBytes(32).toString('hex');
-      await pool.query("INSERT INTO seven_tv_sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '24 hours')",[digest(token),accountId]);
+      await pool.query("INSERT INTO seven_tv_sessions(token_hash,account_id,profile_id,expires_at) VALUES($1,$2,$2,now()+interval '24 hours')",[digest(token),accountId]);
       return cookie(token);
     },
     async find(header){
       const token=tokenFrom(header);if(!token)return null;
-      const {rows}=await pool.query('SELECT a.id,a.username FROM seven_tv_sessions s JOIN seven_tv_accounts a ON a.id=s.account_id WHERE s.token_hash=$1 AND s.expires_at>now()',[digest(token)]);
+      const {rows}=await pool.query('SELECT a.id,a.username,s.profile_id AS "profileId",p.kids FROM seven_tv_sessions s JOIN seven_tv_accounts a ON a.id=s.account_id JOIN seven_tv_profiles p ON p.account_id=s.account_id AND p.id=s.profile_id WHERE s.token_hash=$1 AND s.expires_at>now()',[digest(token)]);
       return rows[0]||null;
     },
     async revoke(header){
