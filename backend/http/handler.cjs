@@ -27,7 +27,7 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
   const ready=()=>Boolean(payments&&checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
@@ -35,6 +35,19 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
   return async function(req,res){
     try{
       const path=new URL(req.url,origin).pathname,method=req.method;
+      if(path.startsWith('/api/live/')){
+        const account=await sessions.find(req.headers.cookie);
+        if(!account)return send(res,401,{error:'Não autenticado'});
+        if(!live)return send(res,503,{error:'TV ao vivo indisponível'});
+        const parts=path.split('/'),id=parts[3],operation=parts[4];
+        if(parts.length!==5||!UUID.test(id)||!['GET','HEAD'].includes(method))return send(res,404,{error:'Não encontrado'});
+        if(method==='GET'&&operation==='guide'){
+          const guide=await live.guide(account.id,id);return guide?send(res,200,guide):send(res,404,{error:'Canal indisponível'});
+        }
+        if(!streamHls)return send(res,503,{error:'Transmissão indisponível'});
+        if(!await live.channel(account.id,id))return send(res,404,{error:'Canal indisponível'});
+        return await streamHls(req,res,id,operation);
+      }
       if(path.startsWith('/api/playback/')){
         const account=await sessions.find(req.headers.cookie);
         if(!account)return send(res,401,{error:'Não autenticado'});
