@@ -32,7 +32,9 @@ public final class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
     @Override public void onBackPressed() {
-        web.evaluateJavascript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))", null);
+        web.evaluateJavascript("typeof window.sevenBack === 'function' && window.sevenBack()", result -> {
+            if ("false".equals(result)) finish();
+        });
     }
     @Override protected void onPause() { web.onPause(); super.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
