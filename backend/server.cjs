@@ -10,6 +10,8 @@ const {createAdminReadModel}=require('./admin/read-model.cjs');
 const {createCatalog}=require('./catalog/read-model.cjs');
 const {createPlaybackStore}=require('./playback/store.cjs');
 const {createMediaServer}=require('./playback/media.cjs');
+const {createLiveStore}=require('./live/store.cjs');
+const {createHlsServer}=require('./live/hls.cjs');
 const {createPostgresOrders}=require('./payments/postgres-orders.cjs');
 const {createPaymentService}=require('./payments/payment-service.cjs');
 const {paymentCredentials}=require('./payments/infinitepay.cjs');
@@ -19,9 +21,9 @@ const pool=new Pool({connectionString:process.env.DATABASE_URL,max:10,connection
 const payments=process.env.INFINITEPAY_API_KEY_FILE?createPaymentService({orders:createPostgresOrders(pool),credentials:paymentCredentials()}):null;
 // Hard safety gate: never enable new paid checkouts without Sigma provisioning.
 let handler;
-const handlerOptions=({origin,accounts:createAccounts(pool),sessions:createSessions(pool),payments,admin:createAdminReadModel(pool),catalog:createCatalog(pool),playback:createPlaybackStore(pool),checkoutReady:()=>false,logger:message=>console.error(message)});
+const handlerOptions=({origin,accounts:createAccounts(pool),sessions:createSessions(pool),payments,admin:createAdminReadModel(pool),catalog:createCatalog(pool),playback:createPlaybackStore(pool),live:createLiveStore(pool),checkoutReady:()=>false,logger:message=>console.error(message)});
 const web=path.resolve(__dirname,'../apps/web');
-const allowed=new Set(['index.html','acesso.html','assinar.html','pagamento-retorno.html','app.js','catalog.js','style.css','access.js','access.css','subscription.js','subscription.css','subscription-qr.svg','admin.html','admin.css','admin.js','biblioteca.html','library.js','player.html','player.js','player.css']);
+const allowed=new Set(['index.html','acesso.html','assinar.html','pagamento-retorno.html','app.js','catalog.js','style.css','access.js','access.css','subscription.js','subscription.css','subscription-qr.svg','admin.html','admin.css','admin.js','biblioteca.html','library.js','player.html','player.js','player.css','live.html','live.js']);
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 const server=http.createServer(async(req,res)=>{
   let pathname;try{pathname=new URL(req.url,origin).pathname}catch{res.writeHead(400);return res.end()}
@@ -32,6 +34,6 @@ const server=http.createServer(async(req,res)=>{
   try{const data=await fs.readFile(path.join(web,filename));res.writeHead(200,{'Content-Type':types[path.extname(filename)],'Content-Length':data.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' https://interactive-examples.mdn.mozilla.net; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});res.end(req.method==='HEAD'?undefined:data)}catch{res.writeHead(404);res.end()}
 });
 server.requestTimeout=20000;server.headersTimeout=10000;
-async function start(){await pool.query('SELECT 1 FROM seven_tv_sessions LIMIT 1');await pool.query('SELECT 1 FROM seven_tv_admins LIMIT 1');await pool.query('SELECT verified_at FROM seven_tv_sigma_memberships LIMIT 1');await pool.query('SELECT 1 FROM seven_tv_catalog LIMIT 1');await pool.query('SELECT 1 FROM seven_tv_watch_progress LIMIT 1');const streamMedia=process.env.SEVEN_TV_MEDIA_ROOT?await createMediaServer(process.env.SEVEN_TV_MEDIA_ROOT):null;handler=createHandler({...handlerOptions,streamMedia});server.listen(Number(process.env.PORT||8080),'127.0.0.1')}
+async function start(){await pool.query('SELECT 1 FROM seven_tv_sessions LIMIT 1');await pool.query('SELECT 1 FROM seven_tv_admins LIMIT 1');await pool.query('SELECT verified_at FROM seven_tv_sigma_memberships LIMIT 1');await pool.query('SELECT 1 FROM seven_tv_catalog LIMIT 1');await pool.query('SELECT 1 FROM seven_tv_watch_progress LIMIT 1');const streamMedia=process.env.SEVEN_TV_MEDIA_ROOT?await createMediaServer(process.env.SEVEN_TV_MEDIA_ROOT):null;await pool.query('SELECT 1 FROM seven_tv_live_channels LIMIT 1');await pool.query('SELECT 1 FROM seven_tv_programmes LIMIT 1');const streamHls=process.env.SEVEN_TV_HLS_ROOT?await createHlsServer(process.env.SEVEN_TV_HLS_ROOT):null;handler=createHandler({...handlerOptions,streamMedia,streamHls});server.listen(Number(process.env.PORT||8080),'127.0.0.1')}
 start().catch(()=>{console.error('Seven TV startup failed');pool.end();process.exitCode=1});
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>server.close(()=>pool.end()));
