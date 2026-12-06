@@ -29,7 +29,7 @@ function createPairing(pool){
     SELECT $2,account_id,profile_id,now()+interval '24 hours','roku' FROM claimed RETURNING profile_id
    ) SELECT profile_id AS "profileId" FROM issued`,[digest(secret),digest(token)]);
    if(rows[0])return {state:'authorized',token,profileId:rows[0].profileId};
-   const result=await pool.query('SELECT 1 FROM seven_tv_pairing WHERE secret_hash=$1 AND expires_at>now() AND account_id IS NULL',[digest(secret)]);
+   const result=await pool.query('SELECT 1 FROM seven_tv_pairing WHERE secret_hash=$1 AND expires_at>now()',[digest(secret)]);
    return {state:result.rows.length?'pending':'expired'};
   }
  };
