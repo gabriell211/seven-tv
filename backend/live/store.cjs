@@ -1,5 +1,6 @@
 'use strict';
-const allowed="c.kind='live' AND c.published AND c.rights_from<=now() AND c.rights_until>now() AND l.enabled AND EXISTS(SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes')";
+const {ageGate}=require('../parental/policy.cjs');
+const allowed="c.kind='live' AND c.published AND c.rights_from<=now() AND c.rights_until>now() AND l.enabled AND EXISTS(SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes') AND "+ageGate('c');
 function createLiveStore(pool){
  return {
   async channel(account,id){
