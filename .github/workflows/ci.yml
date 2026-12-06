@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: find apps/web backend -type f \\( -name '*.js' -o -name '*.cjs' \\) -print0 | xargs -0 -n1 node --check
+      - run: find apps/web backend -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
       - run: node --test tests/*.test.cjs
       - run: python3 scripts/prepare_tv.py
 
