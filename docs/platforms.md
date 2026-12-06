@@ -1,8 +1,14 @@
 # Plataformas
-A versão 0.1.0 é uma interface de demonstração, não um produto de streaming.
-- WebOS: preparar dist/webos e empacotar com SDK oficial. Testar player, memória e navegação.
-- Tizen: preparar dist/tizen, importar no SDK, ajustar ID definitivo e assinar com certificado Samsung. Validar AVPlay/DRM conforme conteúdo autorizado.
-- Android e Fire TV: cliente Android deve ser empacotado, assinado e homologado. Android móvel sem iOS.
-- Roku: implementação SceneGraph independente, sem reutilizar WebView. Validar no dispositivo.
-- Backend: contas, autorização de reprodução, sessões, catálogo real, EPG e integração Sigma ainda pendentes. Não confundir API de revenda com API de mídia. Não presumir endpoints ou direitos de distribuição.
-- Arte: logo vetorial simplificado e cartazes provisórios; imagens enviadas são referência visual, não catálogo disponível.
+Seven TV possui backend de autenticação, catálogo, perfis, favoritos, reprodução MP4 e HLS local autorizada e integração preliminar Sigma/InfinitePay. A demonstração antiga não representa uma biblioteca comercial.
+
+## Android / Android TV / Google TV / Fire TV
+A compilação aceita o endereço canônico HTTPS por SEVEN_TV_SITE_URL ou -PsevenTvOrigin. Sem endereço configurado, o APK exibe mensagem de configuração. O WebView navega no mesmo domínio e inicia em /acesso.html; cookies de sessão são aceitos apenas na origem, conteúdo misto é bloqueado e erros TLS não são ignorados. No celular, o checkout InfinitePay de domínio conhecido abre no navegador; TV usa o QR Code. Não é um player nativo Media3; requer homologação da WebView, codecs, foco, controle remoto e sessões em aparelhos reais.
+
+## LG webOS e Samsung Tizen
+SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_tv.py gera lançadores hosted em dist/webos e dist/tizen. O domínio de exemplo é apenas um valor de teste, não um serviço publicado. Sem configuração, não há redirecionamento. LG usa o modelo hosted documentado em https://webostv.developer.lge.com/develop/getting-started/web-app-types. Samsung requer permissão de rede e origem externa; aplicações hosted dependem de aprovação do Seller Office conforme https://developer.samsung.com/smarttv/develop/faq/hosted-applications.html?device=htv. Ainda são necessários SDKs oficiais, certificados e homologação física. Não há garantia de compatibilidade com todos os modelos.
+
+## Roku
+SceneGraph independente; o pacote de desenvolvimento compila/empacota no CI, mas o fluxo de login, catálogo e vídeo ainda não está integrado ao backend. Não anunciar como versão pronta.
+
+## Produção
+O domínio oficial, fontes licenciadas, configuração Sigma e pagamentos reais ainda estão pendentes. Android móvel apenas; não há iOS.
