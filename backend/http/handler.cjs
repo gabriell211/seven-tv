@@ -27,7 +27,7 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,tracks=null,streamSubtitle=null,checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
   const ready=()=>Boolean(payments&&checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
@@ -77,6 +77,11 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
         if(method==='GET'&&path==='/api/playback/recent')return send(res,200,{items:await playback.recent(account.id)});
         const parts=path.split('/');
         const id=parts[3],operation=parts[4];
+        if(parts.length===6&&operation==='subtitle'&&UUID.test(id)&&UUID.test(parts[5])&&['GET','HEAD'].includes(method)){
+          if(!tracks||!streamSubtitle)return send(res,503,{error:'Legendas indisponíveis'});
+          if(!await tracks.subtitle(account.id,id,parts[5]))return send(res,404,{error:'Legenda indisponível'});
+          return await streamSubtitle(req,res,id,parts[5]);
+        }
         if(parts.length!==5||!UUID.test(id))return send(res,404,{error:'Não encontrado'});
         if(method==='POST'&&operation==='progress'){
           sameOrigin(req);const b=await readJson(req);
@@ -86,7 +91,11 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
         if((method==='GET'&&operation==='info')||(['GET','HEAD'].includes(method)&&operation==='media')){
           const item=await playback.item(account.id,id);
           if(!item)return send(res,404,{error:'Conteúdo indisponível'});
-          if(operation==='info')return send(res,200,{id:item.id,title:item.title,duration:item.duration,position:item.position});
+          if(operation==='info'){
+            const subtitles=tracks&&streamSubtitle?await tracks.subtitles(account.id,id):[];
+            const next=tracks?await tracks.next(account.id,id):null;
+            return send(res,200,{id:item.id,title:item.title,duration:item.duration,position:item.position,subtitles,next});
+          }
           return await streamMedia(req,res,id);
         }
         return send(res,404,{error:'Não encontrado'});
