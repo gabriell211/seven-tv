@@ -14,3 +14,6 @@ O endereço de exemplo é apenas para compilação e testes. Não representa ser
 
 ## Status
 Backend de contas, perfis, favoritos, catálogo, reprodução autorizada local, pagamento e provisionamento preliminar. Checkout real permanece desabilitado. A integração Sigma é server-only; consulte docs/sigma.md e docs/provisioning.md. Aplicativos Android e lançadores LG/Samsung são configuráveis; Roku possui integração inicial de ativação e biblioteca, pendente de teste físico. Consulte docs/platforms.md. A publicação, domínio definitivo, mídias licenciadas e homologação física estão pendentes.
+
+## Hospedagem
+Site público de planos: https://seven-tv-two.vercel.app/assinar.html. Backend e PostgreSQL isolados na web-01, porta local 3187; publicação externa da API depende de HTTPS válido para o IP público. Nenhum pagamento está habilitado.
