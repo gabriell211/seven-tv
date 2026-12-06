@@ -1,0 +1,32 @@
+'use strict';
+const kinds=new Set(['live','movies','series']);
+function createCatalog(pool){
+ return {
+  async membership(accountId){
+   const {rows}=await pool.query(`SELECT expires_at,remote_status,
+    (remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes') AS eligible
+    FROM seven_tv_sigma_memberships WHERE account_id=$1`,[accountId]);
+   const m=rows[0];return {eligible:m?.eligible===true,expiresAt:m?.expires_at||null,status:m?.remote_status||'UNKNOWN'};
+  },
+  async list(accountId,{kind='',query='',page=1}={}){
+   if(kind&&!kinds.has(kind)||typeof query!=='string'||query.length>100||!Number.isSafeInteger(page)||page<1||page>1000)throw Error('Invalid catalog query');
+   // The entitlement is checked in the same SQL statement as the catalog read.
+   // Only metadata is exposed; media locations, credentials and rights records stay private.
+   const {rows}=await pool.query(`WITH allowed AS (
+    SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes'
+   )
+   SELECT EXISTS(SELECT 1 FROM allowed) AS eligible,coalesce((
+    SELECT json_agg(i ORDER BY i.title,i.id) FROM (
+     SELECT id,kind,title,description,category FROM seven_tv_catalog
+     WHERE published AND rights_from<=now() AND rights_until>now()
+       AND ($2='' OR kind=$2) AND ($3='' OR strpos(lower(title),lower($3))>0)
+       AND EXISTS(SELECT 1 FROM allowed)
+     ORDER BY title,id LIMIT 26 OFFSET $4
+    ) i
+   ),'[]'::json) AS items`,[accountId,kind,query,(page-1)*25]);
+   const result=rows[0];if(result?.eligible!==true)return {eligible:false,items:[],page,hasNext:false};
+   return {eligible:true,items:result.items.slice(0,25),page,hasNext:result.items.length>25};
+  }
+ };
+}
+module.exports={createCatalog,kinds};
