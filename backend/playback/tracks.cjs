@@ -1,21 +1,21 @@
 'use strict';
-const {ageGate}=require('../parental/policy.cjs');
+const {ageGate,profileQuery}=require('../parental/policy.cjs');
 const fs=require('node:fs/promises'),{constants}=require('node:fs'),path=require('node:path');
 const {UUID}=require('./store.cjs');
-const allowed="c.published AND c.kind IN ('movies','series') AND c.rights_from<=now() AND c.rights_until>now() AND m.enabled AND EXISTS(SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes') AND "+ageGate('c');
-const parentRights="NOT EXISTS(SELECT 1 FROM seven_tv_episodes e JOIN seven_tv_seasons s ON s.id=e.season_id JOIN seven_tv_catalog p ON p.id=s.series_id WHERE e.catalog_id=c.id AND (p.kind<>'series' OR NOT p.published OR p.rights_from>now() OR p.rights_until<=now() OR NOT ("+ageGate('p')+")))";
+const allowed="c.published AND c.kind IN ('movies','series') AND c.rights_from<=now() AND c.rights_until>now() AND m.enabled AND EXISTS(SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes') AND "+ageGate('c',true);
+const parentRights="NOT EXISTS(SELECT 1 FROM seven_tv_episodes e JOIN seven_tv_seasons s ON s.id=e.season_id JOIN seven_tv_catalog p ON p.id=s.series_id WHERE e.catalog_id=c.id AND (p.kind<>'series' OR NOT p.published OR p.rights_from>now() OR p.rights_until<=now() OR NOT ("+ageGate('p',true)+")))";
 function createTrackStore(pool){
  return {
-  async subtitles(account,id){
-   const {rows}=await pool.query(`SELECT t.id,t.language,t.label,t.kind FROM seven_tv_subtitles t JOIN seven_tv_catalog c ON c.id=t.catalog_id JOIN seven_tv_media m ON m.catalog_id=c.id WHERE c.id=$2 AND t.enabled AND ${allowed} AND ${parentRights} ORDER BY t.language,t.id LIMIT 32`,[account,id]);return rows;
+  async subtitles(account,id,profile=account){
+   const {rows}=await profileQuery(pool,profile,`SELECT t.id,t.language,t.label,t.kind FROM seven_tv_subtitles t JOIN seven_tv_catalog c ON c.id=t.catalog_id JOIN seven_tv_media m ON m.catalog_id=c.id WHERE c.id=$2 AND t.enabled AND ${allowed} AND ${parentRights} ORDER BY t.language,t.id LIMIT 32`,[account,id]);return rows;
   },
-  async subtitle(account,id,track){
-   const {rows}=await pool.query(`SELECT t.id FROM seven_tv_subtitles t JOIN seven_tv_catalog c ON c.id=t.catalog_id JOIN seven_tv_media m ON m.catalog_id=c.id WHERE c.id=$2 AND t.id=$3 AND t.enabled AND ${allowed} AND ${parentRights}`,[account,id,track]);return rows[0]||null;
+  async subtitle(account,id,track,profile=account){
+   const {rows}=await profileQuery(pool,profile,`SELECT t.id FROM seven_tv_subtitles t JOIN seven_tv_catalog c ON c.id=t.catalog_id JOIN seven_tv_media m ON m.catalog_id=c.id WHERE c.id=$2 AND t.id=$3 AND t.enabled AND ${allowed} AND ${parentRights}`,[account,id,track]);return rows[0]||null;
   },
-  async next(account,id){
+  async next(account,id,profile=account){
    // Select the immediately following episode before checking its availability.
    // Do not silently skip episodes that are not licensed or not ready.
-   const {rows}=await pool.query(`WITH current_episode AS (
+   const {rows}=await profileQuery(pool,profile,`WITH current_episode AS (
     SELECT s.series_id,s.number AS season_number,e.number AS episode_number
     FROM seven_tv_episodes e JOIN seven_tv_seasons s ON s.id=e.season_id
     JOIN seven_tv_catalog c ON c.id=e.catalog_id JOIN seven_tv_media m ON m.catalog_id=c.id
