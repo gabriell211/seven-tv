@@ -1,8 +1,9 @@
 'use strict';
+const {ageGate}=require('../parental/policy.cjs');
 const fs=require('node:fs/promises'),{constants}=require('node:fs'),path=require('node:path');
 const {UUID}=require('./store.cjs');
-const allowed="c.published AND c.kind IN ('movies','series') AND c.rights_from<=now() AND c.rights_until>now() AND m.enabled AND EXISTS(SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes')";
-const parentRights="NOT EXISTS(SELECT 1 FROM seven_tv_episodes e JOIN seven_tv_seasons s ON s.id=e.season_id JOIN seven_tv_catalog p ON p.id=s.series_id WHERE e.catalog_id=c.id AND (p.kind<>'series' OR NOT p.published OR p.rights_from>now() OR p.rights_until<=now()))";
+const allowed="c.published AND c.kind IN ('movies','series') AND c.rights_from<=now() AND c.rights_until>now() AND m.enabled AND EXISTS(SELECT 1 FROM seven_tv_sigma_memberships WHERE account_id=$1 AND remote_status='ACTIVE' AND expires_at>now() AND verified_at>now()-interval '5 minutes') AND "+ageGate('c');
+const parentRights="NOT EXISTS(SELECT 1 FROM seven_tv_episodes e JOIN seven_tv_seasons s ON s.id=e.season_id JOIN seven_tv_catalog p ON p.id=s.series_id WHERE e.catalog_id=c.id AND (p.kind<>'series' OR NOT p.published OR p.rights_from>now() OR p.rights_until<=now() OR NOT ("+ageGate('p')+")))";
 function createTrackStore(pool){
  return {
   async subtitles(account,id){
