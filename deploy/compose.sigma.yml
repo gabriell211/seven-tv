@@ -1,0 +1,7 @@
+# Optional Sigma backend configuration. Keep the secret outside the repository.
+services:
+  app:
+    env_file:
+      - path: /srv/seven-tv/secrets/sigma.env
+        required: true
+        format: raw
