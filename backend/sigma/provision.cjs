@@ -2,6 +2,7 @@
 const {randomBytes}=require('node:crypto');
 const {verifyMappings}=require('./plans.cjs');
 const {SigmaError}=require('./client.cjs');
+const {createServerDnsResolver}=require('./dns.cjs');
 
 function remoteMembership(result,expected,now){
   const c=result?.data;
@@ -13,7 +14,7 @@ function remoteMembership(result,expected,now){
       (expected.previousExpiry&&Date.parse(c.expires_at)<=Date.parse(expected.previousExpiry)))throw Error('Unexpected Sigma membership');
   return {customerId:c.id,username:c.username,serverId:c.server_id,packageId:c.package_id,expiresAt:c.expires_at};
 }
-function createProvisioner({client,store,plans,clock=Date.now,generatePassword=()=>randomBytes(24).toString('hex')}){
+function createProvisioner({client,store,plans,clock=Date.now,generatePassword=()=>randomBytes(24).toString('hex'),dnsResolver=createServerDnsResolver({client})}){
   return {
     async runOnce(){
       // Database session lock is held by the store across the external request.
@@ -24,6 +25,7 @@ function createProvisioner({client,store,plans,clock=Date.now,generatePassword=(
           await verifyMappings(client,plans);
           const plan=plans[job.plan];
           if(!plan)throw Error('Missing plan');
+          await dnsResolver.resolve(plan.serverId); // fail before any paid provider mutation
           const linked=await db.membership(job.accountId);
           let result,expected;
           if(linked){
