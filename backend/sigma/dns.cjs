@@ -34,9 +34,13 @@ function createServerDnsResolver({client,approvedOrigins=readApprovedOrigins(pro
       const rows=response.data.filter(row=>row?.server_id===serverId);
       if(rows.length!==1)throw Error('Sigma server DNS missing or ambiguous');
       const approved=approvedOrigins.get(serverId);
-      if(approved!==undefined)return normalizeOrigin(approved);
-      if(rows[0].dns===null||rows[0].dns===undefined)throw Error('Specific Sigma DNS not configured');
-      return normalizeOrigin(rows[0].dns);
+      const candidate=approved??rows[0].dns;
+      if(candidate===null||candidate===undefined)throw Error('Specific Sigma DNS not configured');
+      const origin=normalizeOrigin(candidate);
+      let inheritedOrigin;
+      try{inheritedOrigin=normalizeOrigin(rows[0].inherited_dns)}catch{/* Invalid inherited values are never selected. */}
+      if(origin===inheritedOrigin)throw Error('Specific Sigma DNS matches inherited DNS');
+      return origin;
     }
   };
 }
