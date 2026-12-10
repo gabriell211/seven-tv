@@ -23,3 +23,11 @@ test('rejects ambiguous rows, malformed response and unsafe origin values',async
  assert.throws(()=>readApprovedOrigins('[]'));
  assert.throws(()=>readApprovedOrigins('{"a":"http://one.example.com"}'));
 });
+
+test('rejects specific or approved DNS equal to normalized inherited origin',async()=>{
+ const same=[{server_id:'a',dns:'https://GENERAL.example.com:443/',inherited_dns:'https://general.example.com'}];
+ await assert.rejects(resolver(same).resolve('a'),/matches inherited DNS/);
+ const approved=new Map([['a','https://general.example.com/']]);
+ await assert.rejects(resolver(rows,approved).resolve('a'),/matches inherited DNS/);
+ assert.equal(await resolver([{...same[0],dns:'https://specific.example.com'}]).resolve('a'),'https://specific.example.com');
+});
