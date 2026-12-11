@@ -1,6 +1,6 @@
 # Acesso com usuário e senha do cliente
 
-O acesso opcional usa o DNS próprio configurado em `SEVEN_TV_PROVIDER_ORIGIN`. A pessoa informa somente usuário e senha em `/acesso.html`; a configuração do servidor e dos destinos de mídia fica no backend. Esse fluxo valida a playlist do cliente e abre `/tv.html`. Não consulta a API administrativa de revenda, não cria clientes Sigma, não renova assinaturas e não habilita pagamentos.
+O acesso em navegador, Android/TV, webOS/Tizen e o fluxo de desenvolvimento Roku usa o DNS próprio configurado em `SEVEN_TV_PROVIDER_ORIGIN`. A pessoa informa somente usuário e senha em `/acesso.html`; a configuração do servidor e dos destinos de mídia fica no backend. Esse fluxo valida a playlist do cliente e abre `/tv.html`. Não consulta a API administrativa de revenda, não cria clientes Sigma, não renova assinaturas e não habilita pagamentos.
 
 O contrato de entrada utilizado é o `get.php` com `username`, `password`, `type=m3u_plus` e `output=mpegts`, fornecido pelo proprietário. O cliente HTTP identifica-se como `SevenTV/0.1`. A autenticação só emite sessão depois de receber um cabeçalho M3U válido e uma entrada que corresponda às credenciais informadas. Erros, páginas HTML, catálogo vazio e falhas de acesso não autenticam a pessoa.
 
@@ -10,7 +10,9 @@ A playlist é lida como stream, com limite de 100 MiB, 500 mil entradas e 16 KiB
 
 Credenciais e URLs de mídia são cifradas com AES-256-GCM e contexto vinculado à conta. A chave fica em um segredo do servidor, fora do Git, com cópia de segurança restrita: perdê-la torna os dados cifrados ilegíveis. Os cookies têm HttpOnly, Secure e SameSite=Strict; o banco armazena apenas o digest do token. Mudar a senha do cliente ao entrar invalida sessões da versão anterior. As credenciais não vão para localStorage, HTML, respostas de catálogo ou URLs do navegador.
 
-O catálogo é atualizado em cada login. Uma interrupção da importação mantém a geração anterior, e o próximo login pode tentar atualizar novamente. O serviço usa uma réplica de backend, duas importações simultâneas e quatro remuxes simultâneos por padrão. Uma playlist de centenas de milhares de títulos por cliente exige planejamento de disco, índices e capacidade PostgreSQL. Não carregar o arquivo inteiro no navegador.
+No Roku, o modo é detectado pela prontidão do backend e apresenta os teclados de usuário e senha; o token fica somente na memória da TV. O ZIP é validado com BrighterScript, mas a execução em aparelho e a certificação continuam exigindo homologação.
+
+O catálogo é atualizado em cada login. Uma interrupção da importação mantém a geração anterior, e o próximo login pode tentar atualizar novamente. O serviço usa uma réplica de backend, duas importações simultâneas e quatro remuxes simultâneos por padrão. SEVEN_TV_PROVIDER_MAX_IMPORTS e SEVEN_TV_PROVIDER_MAX_STREAMS permitem reduzir esses limites conforme a VPS. Uma playlist de centenas de milhares de títulos por cliente exige planejamento de disco, índices e capacidade PostgreSQL. Não carregar o arquivo inteiro no navegador.
 
 ## Rede e reprodução
 

@@ -13,8 +13,10 @@ async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}
  const raw=(await fs.readFile(env.SEVEN_TV_PROVIDER_KEY_FILE,'utf8')).trim();if(!/^[a-f0-9]{64}$/.test(raw))throw Error('Invalid provider key');
  const vault=createVault(Buffer.from(raw,'hex'));
  const network=createProviderNetwork({sourceOrigin:env.SEVEN_TV_PROVIDER_ORIGIN,playlistHosts:hostList(env.SEVEN_TV_PROVIDER_PLAYLIST_HOSTS),mediaHosts:hostList(env.SEVEN_TV_PROVIDER_MEDIA_HOSTS),redirectHosts:hostList(env.SEVEN_TV_PROVIDER_REDIRECT_HOSTS),allowHttp:env.SEVEN_TV_PROVIDER_ALLOW_HTTP==='true'});
- const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger});
- const hls=createProviderHls({network,maxJobs:Number(env.SEVEN_TV_PROVIDER_MAX_STREAMS||4)});
+ const maxImports=Number(env.SEVEN_TV_PROVIDER_MAX_IMPORTS||2),maxJobs=Number(env.SEVEN_TV_PROVIDER_MAX_STREAMS||4);
+ if(!Number.isInteger(maxImports)||maxImports<1||maxImports>4||!Number.isInteger(maxJobs)||maxJobs<1||maxJobs>16)throw Error('Invalid provider capacity');
+ const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger,maxImports});
+ const hls=createProviderHls({network,maxJobs});
  await pool.query("UPDATE seven_tv_provider_accounts SET state='error' WHERE state='loading'");
  return {handle:createProviderHandler({origin,service,store,network,hls,logger}),async close(){await service.close();await hls.close()}};
 }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component name="SevenScene" extends="Scene">
     <script type="text/brightscript" uri="pkg:/components/SevenScene.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderAccess.brs"/>
     <children>
         <Rectangle width="1280" height="720" color="0x100D18FF"/>
         <Label translation="[55,32]" text="7  Seven TV" color="0xC44BFFFF" width="300" height="52"/>

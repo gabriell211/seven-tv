@@ -9,6 +9,7 @@ sub init()
     m.menu.ObserveField("itemSelected", "selectItem")
     m.video.ObserveField("state", "videoState")
     m.token = ""
+    m.provider = false
     m.secret = ""
     m.busy = false
     m.polls = 0
@@ -29,7 +30,7 @@ sub init()
     end if
     m.description.text = "Abra " + m.origin + "/ativar.html no celular e confirme o código da sua TV."
     showActions()
-    startRequest("start")
+    startRequest("readiness")
 end sub
 
 sub showActions()
@@ -50,11 +51,25 @@ sub startRequest(operation as String)
     m.task.operation = operation
     m.task.secret = m.secret
     m.task.token = m.token
+    if m.provider
+        m.task.username = m.username
+        m.task.password = m.password
+        m.task.kind = m.kind
+        m.task.query = m.query
+        m.task.series = m.series
+        m.task.cursor = m.cursor
+        m.task.selectedId = m.selectedId
+        m.task.stopPath = m.stopPath
+    end if
     m.task.ObserveField("result", "requestFinished")
     m.task.control = "RUN"
 end sub
 
 sub poll()
+    if m.provider
+        if not m.busy then startRequest("provider-catalog")
+        return
+    end if
     if m.secret = "" or m.busy then return
     if m.polls >= 120
         m.secret = ""
@@ -71,6 +86,21 @@ sub requestFinished()
     m.busy = false
     m.task.UnobserveField("result")
     m.task = invalid
+    if operation = "readiness"
+        if result.data <> invalid
+            if result.data.providerLoginEnabled = true
+                m.provider = true
+                providerInit()
+                return
+            end if
+        end if
+        startRequest("start")
+        return
+    end if
+    if m.provider
+        providerResult(result, operation)
+        return
+    end if
     if operation = "start"
         if result.status = 201 and result.data <> invalid
             m.secret = result.data.secret
@@ -139,6 +169,10 @@ end sub
 
 sub selectItem()
     if m.busy then return
+    if m.provider
+        providerSelect()
+        return
+    end if
     if m.token = ""
         m.timer.control = "stop"
         m.secret = ""
@@ -177,6 +211,7 @@ sub videoState()
 end sub
 
 sub stopVideo()
+    if m.provider and m.stopPath <> "" and not m.busy then startRequest("provider-stop")
     m.video.control = "stop"
     m.video.visible = false
     m.video.content = invalid
