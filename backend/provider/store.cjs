@@ -115,11 +115,6 @@ function createProviderStore(pool,vault){
    const [data,continueWatching]=await Promise.all([entry.promise,this.continueWatching(account)]);
    return {...data,state:account.state,total:account.total,continueWatching};
   },
-  async exclude(account,id){
-   if(!UUID.test(id))throw Error('Invalid provider item');
-   await pool.query('INSERT INTO seven_tv_provider_exclusions(account_id,item_id,status) VALUES($1,$2,403) ON CONFLICT(account_id,item_id) DO NOTHING',[account.id,id]);
-   invalidateHome(account.id);
-  },
   async item(account,id){
    if(!UUID.test(id))return null;
    const {rows}=await pool.query(`SELECT id,title,kind,extension,url_cipher,artwork_cipher,series_title AS "seriesTitle",EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='favorites') AS favorite,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='watchlist') AS listed,coalesce((SELECT p.position_seconds FROM seven_tv_provider_progress p WHERE p.account_id=$1 AND p.item_id=$3 AND NOT p.completed),0) AS "resumeAt" FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)`,[account.id,account.generation,id]);
