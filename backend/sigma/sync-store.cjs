@@ -10,9 +10,14 @@ function createSyncStore(pool){
     if(!locked)return {state:'busy'};
     return await work({
      async nextMembership(){
-      const {rows}=await conn.query(`SELECT account_id AS "accountId",sigma_customer_id AS "customerId",sigma_username AS username,server_id AS "serverId",package_id AS "packageId"
-       FROM seven_tv_sigma_memberships WHERE verified_at IS NULL OR verified_at<now()-interval '2 minutes'
-       ORDER BY verified_at NULLS FIRST,account_id LIMIT 1`);
+      const {rows}=await conn.query(`WITH candidate AS (
+       SELECT account_id FROM seven_tv_sigma_memberships
+       WHERE (verified_at IS NULL OR verified_at<now()-interval '2 minutes')
+        AND (sync_attempted_at IS NULL OR sync_attempted_at<now()-interval '10 seconds')
+       ORDER BY sync_attempted_at NULLS FIRST,account_id LIMIT 1
+      ) UPDATE seven_tv_sigma_memberships m SET sync_attempted_at=now() FROM candidate c
+       WHERE m.account_id=c.account_id RETURNING m.account_id AS "accountId",m.sigma_customer_id AS "customerId",
+       m.sigma_username AS username,m.server_id AS "serverId",m.package_id AS "packageId"`);
       return rows[0]||null;
      },
      async save(link,m){

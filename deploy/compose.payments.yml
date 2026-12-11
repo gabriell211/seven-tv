@@ -1,0 +1,10 @@
+# Apply only after provider homologation. No secret values belong in this file.
+services:
+  app:
+    environment:
+      INFINITEPAY_HANDLE: "${INFINITEPAY_HANDLE:?Set the verified merchant handle}"
+      INFINITEPAY_API_KEY_FILE: /run/secrets/infinitepay_api_key
+    secrets: [infinitepay_api_key]
+secrets:
+  infinitepay_api_key:
+    file: /srv/seven-tv/secrets/infinitepay_api_key

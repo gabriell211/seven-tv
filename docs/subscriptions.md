@@ -1,16 +1,15 @@
 # Assinaturas
-Valores confirmados: mensal R$25, semestral R$130, anual R$240.
-O site apps/web/assinar.html apresenta os três planos e cadastro. Por padrão não aceita pagamentos: só habilita após readiness positiva do servidor.
 
-## Persistência
-backend/db/001_billing.sql é a migração proposta PostgreSQL (não aplicada). O adapter usa queries parametrizadas e transição atômica, com unicidade da transação e da fila de provisionamento. Não há worker Sigma ativo.
+Valores: mensal R$25, semestral R$130, anual R$240. O servidor determina o valor e confirma o pagamento na InfinitePay antes de registrar um pedido como pago. O webhook é apenas uma notificação. A transação e a fila têm unicidade no banco para impedir ativação duplicada por callback repetido.
 
-## Contrato interno Seven TV (não confundir com API Sigma)
-GET /api/subscriptions/readiness -> {checkoutEnabled:false} até que todas as dependências estejam prontas.
-POST /api/subscriptions/checkout -> valida plano, conta, origem, limites e cria pedido persistido; responde {url}. Ainda precisa de implementação HTTP e proteção contra abuso.
-POST /api/infinitepay-webhook -> confirmação independente com payment_check; nunca confiar apenas no webhook.
-O retorno é informativo; não ativa conta ou assinatura diretamente.
-Credenciais devem ser provisionadas no servidor, nunca no GitHub.
+O formulário em `/assinar.html` valida os dados, verifica a prontidão e bloqueia novo envio durante a solicitação ou depois de uma resposta ambígua. Não interpreta falha de rede como cancelamento de pagamento. O checkout permanece desabilitado por padrão.
 
-## Pendências de produção
-Framework definitivo, domínio HTTPS, QR Code com domínio real, sessões/revogação, limitação de tentativas, recuperação de conta, política de privacidade, mapeamento de pacotes Sigma, autorização de mídia, integração HTTP, homologação real e CI.
+## Fluxo
+
+`POST /api/subscriptions/checkout` valida origem, plano, conta e limite de tentativas, persiste o pedido antes da chamada ao provedor e emite sessão segura. `POST /api/infinitepay-webhook` confirma o pagamento com `payment_check`, valida o valor e enfileira uma única ativação. O worker opcional processa a fila e atualiza a assinatura. Consulte [worker.md](worker.md).
+
+`GET /api/subscriptions/readiness` responde `{checkoutEnabled:false}` até haver habilitação explícita, pagamentos configurados e worker com heartbeat válido. `/assinatura.html` acompanha o último pedido da conta autenticada. O retorno do navegador não confirma pagamento e não executa provisionamento.
+
+## Produção
+
+Ainda é necessário homologar as credenciais reais, os pacotes Sigma, o HTTPS, o pagamento, a ativação e a fonte autorizada de mídia. O site público no Vercel é informativo; o formulário e o status precisam estar na origem HTTPS do backend. Mantenha credenciais no servidor e use providers fictícios na suíte de testes. A reconciliação de operações ambíguas é manual e deve preceder qualquer repetição.

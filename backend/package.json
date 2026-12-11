@@ -6,7 +6,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node server.cjs"
+    "start": "node server.cjs",
+    "worker": "node sigma/worker-main.cjs",
+    "migrate": "node db/migrate.cjs"
   },
   "dependencies": {
     "pg": "8.16.3"

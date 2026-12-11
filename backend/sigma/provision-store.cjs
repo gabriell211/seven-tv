@@ -31,8 +31,8 @@ function createProvisionStore(pool){
           async complete(job,m){
             await conn.query('BEGIN');
             try{
-              const r=await conn.query(`INSERT INTO seven_tv_sigma_memberships(account_id,sigma_customer_id,sigma_username,server_id,package_id,expires_at)
-              VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(account_id) DO UPDATE SET package_id=EXCLUDED.package_id,expires_at=EXCLUDED.expires_at,updated_at=now()
+              const r=await conn.query(`INSERT INTO seven_tv_sigma_memberships(account_id,sigma_customer_id,sigma_username,server_id,package_id,expires_at,remote_status,verified_at)
+              VALUES($1,$2,$3,$4,$5,$6,'ACTIVE',now()) ON CONFLICT(account_id) DO UPDATE SET package_id=EXCLUDED.package_id,expires_at=EXCLUDED.expires_at,remote_status='ACTIVE',verified_at=now(),updated_at=now()
               WHERE seven_tv_sigma_memberships.sigma_customer_id=EXCLUDED.sigma_customer_id AND seven_tv_sigma_memberships.sigma_username=EXCLUDED.sigma_username AND seven_tv_sigma_memberships.server_id=EXCLUDED.server_id AND EXCLUDED.expires_at>seven_tv_sigma_memberships.expires_at`,[job.accountId,m.customerId,m.username,m.serverId,m.packageId,m.expiresAt]);
               if(r.rowCount!==1)throw Error('Membership conflict');
               const q=await conn.query("UPDATE seven_tv_provisioning_queue SET state='completed',completed_at=now() WHERE order_id=$1 AND state='processing'",[job.id]);

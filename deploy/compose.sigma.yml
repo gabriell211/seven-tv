@@ -5,3 +5,31 @@ services:
       - path: /srv/seven-tv/secrets/sigma.env
         required: true
         format: raw
+  worker:
+    profiles: [sigma]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: [/app/backend/sigma/worker-main.cjs]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SEVEN_TV_PROVISIONING_ENABLED: "${SEVEN_TV_PROVISIONING_ENABLED:-false}"
+    env_file:
+      - path: /srv/seven-tv/secrets/sigma.env
+        required: true
+        format: raw
+    secrets: [db_password]
+    networks: [private, ingress]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      # The entrypoint constructs DATABASE_URL without printing the secret.
+      test: [CMD, ./start.sh, --health]
+      interval: 10s
+      timeout: 8s
+      retries: 3
