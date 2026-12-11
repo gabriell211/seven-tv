@@ -16,6 +16,7 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  const entries=Array.from({length:45},(_,i)=>({title:'Movie '+String(i).padStart(2,'0'),kind:'movies',category:'Drama',extension:'mp4',url:'https://media.test/test-user/private-test-password/'+i+'.mp4',seriesTitle:null,season:null,episode:null}));
  entries.push({title:'Série A S01 E01',kind:'series',category:'Series',extension:'mp4',url:'https://media.test/series/test-user/private-test-password/episode1.mp4',seriesTitle:'Série A',season:1,episode:1});
  entries.push({title:'Série A S01 E02',kind:'series',category:'Series',extension:'mp4',url:'https://media.test/series/test-user/private-test-password/episode2.mp4',seriesTitle:'Série A',season:1,episode:2});
+ entries[0].artworkUrl='https://images.test/movie.png';entries[45].artworkUrl='https://images.test/series.png';
  const result=await store.import(a,entries);assert.equal(result.total,47);account=await store.find(cookie);
  const first=await store.list(account,{kind:'movies'});assert.equal(first.items.length,40);assert.ok(first.next);assert.doesNotMatch(JSON.stringify(first),/private-test-password|url_cipher|https:/);
  const second=await store.list(account,{kind:'movies',cursor:first.next});assert.equal(second.items.length,5);assert.equal(second.next,null);
@@ -23,7 +24,11 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  const folders=await store.list(account,{kind:'series'});assert.equal(folders.items.length,1);assert.equal(folders.items[0].episodeCount,2);
  const episodes=await store.list(account,{kind:'series',series:'Série A'});assert.equal(episodes.items.length,2);
  assert.deepEqual(await store.groups(account),['Drama','Series']);
- const item=await store.item(account,first.items[0].id);assert.equal(item.url,entries[0].url);
+ const item=await store.item(account,first.items[0].id);assert.equal(item.url,entries[0].url);assert.equal(item.artworkUrl,entries[0].artworkUrl);assert.equal(first.items[0].artwork,'/api/provider/items/'+item.id+'/art');
+ assert.doesNotMatch(JSON.stringify(first),/images.test|artwork_cipher/);
+ assert.ok(folders.items[0].artwork);assert.equal(episodes.items[0].artwork,episodes.items[1].artwork);
+ assert.deepEqual(await store.groups(account,'movies'),['Drama']);assert.deepEqual(await store.groups(account,'series'),['Series']);
+ const cipher=(await pool.query('SELECT artwork_cipher FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3',[a,account.generation,item.id])).rows[0].artwork_cipher;assert.equal(cipher.includes('images.test'),false);
  const other=await store.find(otherCookie);assert.equal(await store.item({...other,generation:account.generation},item.id),null);
  const raw=(await pool.query('SELECT credentials_cipher FROM seven_tv_provider_accounts WHERE id=$1',[a])).rows[0];assert.equal(raw.credentials_cipher.includes(credentials.password),false);
  const generation=account.generation;

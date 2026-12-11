@@ -4,7 +4,7 @@ const {send,readJson,HttpError,createLimiter}=require('../http/handler.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {ProviderError}=require('./network.cjs');
 const {HEADERS}=require('./hls.cjs');
-function createProviderHandler({origin,service,store,network,hls,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
+function createProviderHandler({origin,service,store,network,hls,artwork,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
  function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
   let upstream,activeAccount,activeItem;
@@ -27,7 +27,7 @@ function createProviderHandler({origin,service,store,network,hls,limit=createLim
     if(!['','live','movies','series'].includes(filters.kind)||filters.query.length>100||filters.category.length>120||filters.series.length>300||filters.cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
     if(!account.generation)return send(res,200,{state:account.state,total:account.total,items:[],next:null,groups:[]});
     let page;try{page=await store.list(account,filters)}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
-    return send(res,200,{...page,state:account.state,total:account.total,groups:url.searchParams.get('groups')==='1'?await store.groups(account):undefined});
+    return send(res,200,{...page,state:account.state,total:account.total,groups:url.searchParams.get('groups')==='1'?await store.groups(account,filters.kind):undefined});
    }
    const parts=route.split('/');
    if(parts.length===6&&parts[3]==='streams'&&UUID.test(parts[4])){
@@ -37,6 +37,10 @@ function createProviderHandler({origin,service,store,network,hls,limit=createLim
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
     const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
+    if(parts[5]==='art'&&['GET','HEAD'].includes(req.method)){
+     if(!item.artworkUrl||!artwork)return send(res,404,{error:'Imagem indisponível'});
+     try{const art=await artwork.get(item.artworkUrl);res.writeHead(200,{...HEADERS,'Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)}catch{return send(res,404,{error:'Imagem indisponível'})}
+    }
     activeItem=item;
     if(parts[5]==='play'&&req.method==='POST'){
      sameOrigin(req);if(!playLimit(account.id))return send(res,429,{error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'});

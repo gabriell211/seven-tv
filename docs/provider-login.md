@@ -57,3 +57,11 @@ MP4 usa o buffer nativo com preload automático e Range. Uma falha de rede pode 
 Para HLS de VOD, Hls.js busca uma reserva de 30 segundos, limita a frente a 45 segundos e mantém 15 segundos anteriores, com alvo de memória de 32 MiB. A janela disponível depende do remux e da origem; esses valores não garantem que o fornecedor entregue dados nessa velocidade. O remux de MKV/AVI mantém a limitação de janela móvel já descrita. HLS recupera rede e mídia no motor, com duas tentativas por reprodução. Fechar ou trocar o título elimina temporizadores e callbacks anteriores. O Roku continua utilizando o buffer nativo do aparelho.
 
 Referência da API utilizada: https://raw.githubusercontent.com/video-dev/hls.js/v1.7.5/docs/API.md
+
+## Capas, logos e navegação
+
+O parser lê tvg-logo sem invalidar a mídia quando a imagem está ausente ou fora dos hosts autorizados. As URLs das imagens ficam cifradas por conta e título. O catálogo entrega somente caminhos autenticados de imagem da própria aplicação. Episódios sem imagem usam uma capa disponível da mesma série; uma série agrupada recebe a capa de um episódio visível.
+
+Configure SEVEN_TV_PROVIDER_ARTWORK_HOSTS com os hosts de imagens usados pelo fornecedor. A política é separada da política de mídia: portas 80/443, DNS público fixado e redirecionamentos apenas entre hosts de imagem autorizados. O proxy valida assinatura raster, rejeita SVG/HTML e limita cada imagem a 5 MiB. Reúne buscas simultâneas da mesma URL, mantém cache em memória de até 32 MiB/512 entradas e seis buscas concorrentes. Imagens indisponíveis exibem a identidade visual do aplicativo. Um erro da capa não exclui o vídeo.
+
+A interface web/Android usa categorias laterais e grade de capas para filmes e séries. TV ao vivo usa lista com logos e prévia no mesmo painel; em telas pequenas, categorias ficam no seletor e a prévia aparece acima da lista. O foco remoto fica livre na lista de canais e restrito ao modal de VOD. As imagens carregam conforme entram na tela.

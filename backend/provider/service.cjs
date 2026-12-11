@@ -13,7 +13,7 @@ function createProviderService({network,store,vault,maxImports=2,logger=()=>{}})
    let response,iterator,handedOff=false;
    try{
     response=await network.open(source.href,{kind:'playlist',signal:controller.signal});
-    iterator=parseM3u(response,{validateUrl:url=>network.validate(url,'media')})[Symbol.asyncIterator]();
+    iterator=parseM3u(response,{validateUrl:url=>network.validate(url,'media'),validateArtwork:url=>network.validate(url,'artwork')})[Symbol.asyncIterator]();
     const first=await iterator.next();
     if(first.done||!sameCredentials(first.value.url,username,password))throw new ProviderError('credentials');
     const accountId=vault.id(network.sourceOrigin+':'+username),cookie=await store.issue(accountId,{username,password});

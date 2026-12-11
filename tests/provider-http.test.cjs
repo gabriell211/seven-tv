@@ -39,3 +39,15 @@ test('confirmed upstream 403 hides MP4 and HLS items, while other errors keep th
   if(mode!=='temporary')assert.equal((await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}})).status,404);
  });
 });
+
+
+test('artwork is authenticated and an artwork 403 never excludes playable content',async t=>{
+ let excluded=0;const account={id:'owner',generation:'generation'};
+ const store={find:async h=>h==='owner'?account:null,item:async()=>({id,title:'Movie',extension:'mp4',url:'https://private.test/user/pass/film.mp4',artworkUrl:'https://images.test/cover'}),exclude:async()=>{excluded++}};
+ const request=await fixture(t,{store,artwork:{get:async()=>{throw new ProviderError('denied',403)}}});
+ assert.equal((await request('/api/provider/items/'+id+'/art')).status,401);
+ const missing=await request('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(missing.status,404);assert.equal(excluded,0);
+ const ok=await fixture(t,{store,artwork:{get:async()=>({body:Buffer.from([1,2,3]),type:'image/png'})}});
+ const r=await ok('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'private, no-store');assert.equal((await r.arrayBuffer()).byteLength,3);
+ assert.equal((await ok('/api/provider/items/'+id+'/art',{method:'HEAD',headers:{Cookie:'owner'}})).status,200);
+});
