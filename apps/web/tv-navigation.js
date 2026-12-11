@@ -1,6 +1,14 @@
 (function(){'use strict';
 var ua=navigator.userAgent||'';
 if(!/SevenTV Android TV|Tizen|webOS|web0s|Smart-TV|NetCast|Android TV|Google TV|AFT[A-Z0-9]+/i.test(ua))return;
+if(/webOS|web0s|NetCast/i.test(ua))document.addEventListener('keydown',function(e){
+ if(e.keyCode!==461)return;
+ if(window.SevenTVUI&&window.SevenTVUI.dismissDetails&&window.SevenTVUI.dismissDetails()){e.preventDefault();return}
+ if(window.SevenTVClosePlayer&&window.SevenTVClosePlayer()){e.preventDefault();return}
+ var home=document.querySelector('[data-nav="home"]');
+ if(home&&document.body.getAttribute('data-view')!=='home'){e.preventDefault();home.click();home.focus();return}
+ e.preventDefault();window.close();
+},true);
 function nodes(){var scope=document.querySelector('[data-focus-scope]:not([hidden])')||document;return Array.prototype.filter.call(scope.querySelectorAll('a[href],button,input,select,textarea,video[controls],[tabindex="0"]'),function(el){return !el.disabled&&!el.closest('[hidden]')&&el.getClientRects().length>0&&el.tabIndex>=0})}
 function center(el){var r=el.getBoundingClientRect();return {x:(r.left+r.right)/2,y:(r.top+r.bottom)/2}}
 document.addEventListener('keydown',function(e){
