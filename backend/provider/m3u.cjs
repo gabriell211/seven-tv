@@ -1,0 +1,41 @@
+'use strict';
+const {StringDecoder}=require('node:string_decoder');
+const {ProviderError}=require('./network.cjs');
+function normalize(value){return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
+function metadata(line){
+ let quoted=false,comma=-1;
+ for(let i=0;i<line.length;i++){if(line[i]==='"')quoted=!quoted;if(line[i]===','&&!quoted){comma=i;break}}
+ if(comma<0)return null;
+ const group=/\bgroup-title="([^"]*)"/.exec(line.slice(0,comma));
+ const clean=value=>value.replace(/[\u0000-\u001f\u007f]/g,' ').trim();
+ return {title:clean(line.slice(comma+1)).slice(0,300),category:clean(group?.[1]||'Outros').slice(0,120)};
+}
+function sameCredentials(value,username,password){
+ try{const u=new URL(value),parts=u.pathname.split('/').map(decodeURIComponent);return parts.some((part,i)=>part===username&&parts[i+1]===password)||(u.searchParams.get('username')===username&&u.searchParams.get('password')===password)}catch{return false}
+}
+async function* lines(stream,maxBytes){
+ const decoder=new StringDecoder('utf8');let pending='',size=0;
+ for await(const chunk of stream){size+=chunk.length;if(size>maxBytes)throw new ProviderError('size');pending+=decoder.write(chunk);
+  let end;while((end=pending.indexOf('\n'))>=0){if(end>16384)throw new ProviderError('line');yield pending.slice(0,end).replace(/\r$/,'');pending=pending.slice(end+1)}
+  if(pending.length>16384)throw new ProviderError('line');
+ }
+ pending+=decoder.end();if(pending)yield pending;
+}
+async function* parseM3u(stream,{validateUrl,maxBytes=100*1024*1024,maxEntries=500000}={}){
+ let header=false,pending=null,count=0;
+ for await(let line of lines(stream,maxBytes)){
+  line=line.replace(/^\uFEFF/,'').trim();if(!line)continue;
+  if(!header){if(!/^#EXTM3U(?:\s|$)/.test(line))throw new ProviderError('invalid_playlist');header=true;continue}
+  if(line.startsWith('#EXTINF:')){pending=metadata(line);continue}
+  if(line.startsWith('#'))continue;
+  if(!pending?.title)throw new ProviderError('invalid_playlist');
+  let u;try{u=new URL(line);validateUrl?.(u.href)}catch{throw new ProviderError('destination')}
+  const kind=u.pathname.startsWith('/movie/')?'movies':u.pathname.startsWith('/series/')?'series':'live';
+  const extension=(/\.([a-z0-9]{1,6})$/i.exec(u.pathname)?.[1]||'ts').toLowerCase();
+  const episode=kind==='series'?/^(.*?)\s*[-._ ]*S(\d{1,3})\s*E(\d{1,4})(?:\b|[ ._-])/i.exec(pending.title):null;
+  if(++count>maxEntries)throw new ProviderError('size');
+  yield {...pending,kind,extension,url:u.href,seriesTitle:episode?.[1]?.trim()||null,season:episode?Number(episode[2]):null,episode:episode?Number(episode[3]):null};pending=null;
+ }
+ if(!header||!count||pending)throw new ProviderError('invalid_playlist');
+}
+module.exports={parseM3u,metadata,sameCredentials,normalize};

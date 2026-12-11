@@ -1,0 +1,34 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),{randomBytes,randomUUID}=require('node:crypto');
+const connectionString=process.env.SEVEN_TV_TEST_DATABASE_URL;
+test('PostgreSQL provider access: encrypted credentials, account isolation, paging and atomic import',{skip:!connectionString},async t=>{
+ assert.match(new URL(connectionString).pathname,/^\/seven_tv_test(?:_[a-z0-9]+)?$/);
+ const {Pool}=require('../../backend/node_modules/pg');
+ const {migrate}=require('../../backend/db/migrate.cjs');
+ const {createVault}=require('../../backend/provider/vault.cjs');
+ const {createProviderStore}=require('../../backend/provider/store.cjs');
+ const previous=process.env.DATABASE_URL;process.env.DATABASE_URL=connectionString;
+ try{await migrate()}finally{if(previous===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=previous}
+ const pool=new Pool({connectionString,max:4});t.after(()=>pool.end());const vault=createVault(randomBytes(32)),store=createProviderStore(pool,vault);
+ const a=randomUUID(),b=randomUUID(),credentials={username:'test-user',password:'private-test-password'};
+ const cookie=await store.issue(a,credentials),otherCookie=await store.issue(b,{username:'other',password:'other-private-password'});
+ let account=await store.find(cookie);assert.equal(account.id,a);
+ const entries=Array.from({length:45},(_,i)=>({title:'Movie '+String(i).padStart(2,'0'),kind:'movies',category:'Drama',extension:'mp4',url:'https://media.test/test-user/private-test-password/'+i+'.mp4',seriesTitle:null,season:null,episode:null}));
+ entries.push({title:'Série A S01 E01',kind:'series',category:'Series',extension:'mp4',url:'https://media.test/series/test-user/private-test-password/episode1.mp4',seriesTitle:'Série A',season:1,episode:1});
+ entries.push({title:'Série A S01 E02',kind:'series',category:'Series',extension:'mp4',url:'https://media.test/series/test-user/private-test-password/episode2.mp4',seriesTitle:'Série A',season:1,episode:2});
+ const result=await store.import(a,entries);assert.equal(result.total,47);account=await store.find(cookie);
+ const first=await store.list(account,{kind:'movies'});assert.equal(first.items.length,40);assert.ok(first.next);assert.doesNotMatch(JSON.stringify(first),/private-test-password|url_cipher|https:/);
+ const second=await store.list(account,{kind:'movies',cursor:first.next});assert.equal(second.items.length,5);assert.equal(second.next,null);
+ assert.equal((await store.list(account,{query:'Movie 42'})).items.length,1);
+ const folders=await store.list(account,{kind:'series'});assert.equal(folders.items.length,1);assert.equal(folders.items[0].episodeCount,2);
+ const episodes=await store.list(account,{kind:'series',series:'Série A'});assert.equal(episodes.items.length,2);
+ assert.deepEqual(await store.groups(account),['Drama','Series']);
+ const item=await store.item(account,first.items[0].id);assert.equal(item.url,entries[0].url);
+ const other=await store.find(otherCookie);assert.equal(await store.item({...other,generation:account.generation},item.id),null);
+ const raw=(await pool.query('SELECT credentials_cipher FROM seven_tv_provider_accounts WHERE id=$1',[a])).rows[0];assert.equal(raw.credentials_cipher.includes(credentials.password),false);
+ const generation=account.generation;
+ await assert.rejects(store.import(a,(async function*(){yield entries[0];throw Error('upstream interrupted')})()));
+ account=await store.find(cookie);assert.equal(account.generation,generation);assert.equal(account.state,'error');assert.equal((await store.list(account,{kind:'movies'})).items.length,40);
+ const replacement=await store.issue(a,{...credentials,password:'changed-private-password'});assert.equal(await store.find(cookie),null);assert.ok(await store.find(replacement));
+ await store.revoke(replacement);assert.equal(await store.find(replacement),null);
+});

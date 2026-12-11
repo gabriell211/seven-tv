@@ -1,5 +1,16 @@
 name: Seven TV CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      site_origin:
+        description: Canonical HTTPS origin for development packages
+        required: true
+        default: https://tv.example.test
+        type: string
+env:
+  SEVEN_TV_SITE_URL: ${{ inputs.site_origin || 'https://tv.example.test' }}
 permissions:
   contents: read
 jobs:
@@ -10,6 +21,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
       - run: find apps/web backend -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
       - run: node --test tests/*.test.cjs
       - run: python3 tests/tv_package_test.py
@@ -55,7 +71,7 @@ jobs:
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
       - run: sdkmanager --list_installed
-      - run: gradle -p platforms/android assembleDebug -PsevenTvOrigin=https://tv.example.test
+      - run: gradle -p platforms/android assembleDebug -PsevenTvOrigin="$SEVEN_TV_SITE_URL"
       - uses: actions/upload-artifact@v4
         with:
           name: seven-tv-android-debug
@@ -64,7 +80,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_roku.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npx --yes brighterscript@0.73.8 --root-dir platforms/roku --create-package false --copy-to-staging false
+      - run: python3 scripts/prepare_roku.py
       - run: unzip -t dist/seven-tv-roku.zip
       - uses: actions/upload-artifact@v4
         with:

@@ -1,7 +1,7 @@
 (function(){'use strict';
 var ua=navigator.userAgent||'';
 if(!/SevenTV Android TV|Tizen|webOS|web0s|Smart-TV|NetCast|Android TV|Google TV|AFT[A-Z0-9]+/i.test(ua))return;
-function nodes(){return Array.prototype.filter.call(document.querySelectorAll('a[href],button,input,select,textarea,video[controls],[tabindex="0"]'),function(el){return !el.disabled&&!el.closest('[hidden]')&&el.getClientRects().length>0&&el.tabIndex>=0})}
+function nodes(){var scope=document.querySelector('[data-focus-scope]:not([hidden])')||document;return Array.prototype.filter.call(scope.querySelectorAll('a[href],button,input,select,textarea,video[controls],[tabindex="0"]'),function(el){return !el.disabled&&!el.closest('[hidden]')&&el.getClientRects().length>0&&el.tabIndex>=0})}
 function center(el){var r=el.getBoundingClientRect();return {x:(r.left+r.right)/2,y:(r.top+r.bottom)/2}}
 document.addEventListener('keydown',function(e){
  if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey)return;

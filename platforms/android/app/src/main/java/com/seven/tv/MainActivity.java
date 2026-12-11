@@ -129,8 +129,13 @@ public final class MainActivity extends Activity {
         web.loadUrl(BuildConfig.SITE_ORIGIN + "/acesso.html");
     }
     @Override public void onBackPressed() {
-        if (!error && web != null && web.canGoBack()) web.goBack();
-        else finish();
+        if (!error && web != null) {
+            web.evaluateJavascript("(function(){return typeof window.SevenTVClosePlayer==='function' && window.SevenTVClosePlayer();})()", closed -> {
+                if (!"true".equals(closed)) {
+                    if (web != null && web.canGoBack()) web.goBack(); else finish();
+                }
+            });
+        } else finish();
     }
     @Override protected void onPause() { if(web!=null) web.onPause(); super.onPause(); }
     @Override protected void onResume() { super.onResume(); if(web!=null) web.onResume(); }

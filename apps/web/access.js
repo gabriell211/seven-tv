@@ -1,5 +1,5 @@
 (function(){'use strict';
-var qr=document.getElementById('subscribe-qr'),status=document.getElementById('qr-status'),form=document.getElementById('login'),submit=document.getElementById('login-submit'),loginStatus=document.getElementById('login-status'),enabled=false;
+var qr=document.getElementById('subscribe-qr'),status=document.getElementById('qr-status'),form=document.getElementById('login'),submit=document.getElementById('login-submit'),loginStatus=document.getElementById('login-status'),enabled=false,provider=false;
 function ready(){if(qr.naturalWidth>0){qr.hidden=false;status.textContent='Escaneie com seu celular e escolha sua assinatura.'}}
 qr.addEventListener('load',ready);if(qr.complete)ready();
 qr.addEventListener('error',function(){qr.hidden=true});
@@ -8,13 +8,13 @@ function showAccount(data){
   form.reset();
   fetch('/api/subscriptions/me',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(m){if(m&&m.eligible===true){var a=document.createElement('a');a.href='profiles.html';a.textContent='Escolher perfil';loginStatus.textContent='Assinatura verificada. ';loginStatus.appendChild(a)}else if(m){loginStatus.textContent='Conta conectada. Assinatura ainda não liberada.'}}).catch(function(){});
 }
-fetch('/api/auth/readiness',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(r){if(r&&r.loginEnabled===true){enabled=true;submit.disabled=false;loginStatus.textContent='Informe seu usuário e senha.';return fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'}).then(function(m){return m.ok?m.json():null}).then(function(m){if(m)showAccount(m)})}}).catch(function(){});
+fetch('/api/auth/readiness',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(r){if(r&&r.loginEnabled===true){provider=r.providerLoginEnabled===true;enabled=true;submit.disabled=false;loginStatus.textContent='Informe seu usuário e senha.';form.action=provider?'/api/provider/login':'/api/auth/login';return fetch(provider?'/api/provider/me':'/api/auth/me',{credentials:'same-origin',cache:'no-store'}).then(function(m){return m.ok?m.json():null}).then(function(m){if(m){if(provider)location.replace('tv.html');else showAccount(m)}})}}).catch(function(){});
 form.addEventListener('submit',function(e){
   e.preventDefault();if(!enabled||submit.disabled)return;
   submit.disabled=true;loginStatus.textContent='Verificando...';
   var username=document.getElementById('username').value,password=document.getElementById('password').value;
-  fetch('/api/auth/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:username,password:password})}).then(function(r){
+  fetch(provider?'/api/provider/login':'/api/auth/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:username,password:password})}).then(function(r){
     if(!r.ok){loginStatus.textContent=r.status===401?'Usuário ou senha inválidos.':r.status===429?'Muitas tentativas. Aguarde um minuto.':'Acesso temporariamente indisponível.';return null}return r.json()
-  }).then(function(r){if(r)showAccount(r)}).catch(function(){loginStatus.textContent='Não foi possível conectar.'}).then(function(){submit.disabled=false});
+  }).then(function(r){if(r){if(provider){form.reset();location.replace('tv.html')}else showAccount(r)}}).catch(function(){loginStatus.textContent='Não foi possível conectar.'}).then(function(){submit.disabled=false});
 });
 })();

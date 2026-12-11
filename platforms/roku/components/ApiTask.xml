@@ -6,6 +6,14 @@
 <field id="operation" type="string"/>
 <field id="secret" type="string"/>
 <field id="token" type="string"/>
+<field id="username" type="string"/>
+<field id="password" type="string"/>
+<field id="kind" type="string"/>
+<field id="query" type="string"/>
+<field id="series" type="string"/>
+<field id="cursor" type="string"/>
+<field id="selectedId" type="string"/>
+<field id="stopPath" type="string"/>
 <field id="result" type="assocarray" alwaysNotify="true"/>
 </interface>
 </component>
