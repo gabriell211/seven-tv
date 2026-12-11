@@ -1,9 +1,20 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process');
 const {Readable}=require('node:stream'),http=require('node:http');
-const {createProviderHls}=require('../backend/provider/hls.cjs');
+const {createProviderHls,ffmpegArgs}=require('../backend/provider/hls.cjs');
+const {validatePlaylist}=require('../backend/live/hls.cjs');
 const ffmpeg=spawnSync('ffmpeg',['-version'],{stdio:'ignore',windowsHide:true}).status===0;
 const {ProviderError}=require('../backend/provider/network.cjs');
+test('VOD remux reads ahead and retains event segments, while live keeps a small moving window',()=>{
+ const vod=ffmpegArgs({kind:'movies',url:'https://private.test/user/password/movie'},'/tmp/private');
+ const live=ffmpegArgs({kind:'live'},'/tmp/private');
+ assert.equal(vod.includes('-re'),false);assert.deepEqual(vod.slice(vod.indexOf('-readrate'),vod.indexOf('-readrate')+2),['-readrate','2']);
+ assert.deepEqual(vod.slice(vod.indexOf('-hls_playlist_type'),vod.indexOf('-hls_playlist_type')+2),['-hls_playlist_type','event']);
+ assert.equal(vod.includes('delete_segments+temp_file'),false);assert.equal(live.includes('-re'),true);
+ assert.equal(vod.some(arg=>arg.includes('password')),false);
+ assert.match(validatePlaylist('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:4.0,\nseg-0.ts\n'),/#EXT-X-PLAYLIST-TYPE:EVENT/);
+ assert.throws(()=>validatePlaylist('#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:4.0,\nhttps://private.test/seg.ts\n'));
+});
 
 test('HLS preserves provider HTTP 403 and releases capacity after a denied upstream',async t=>{
  const hls=createProviderHls({maxJobs:1,network:{open:async()=>{throw new ProviderError('denied',403)}}});t.after(()=>hls.close());
@@ -22,4 +33,16 @@ test('HLS remux produces protected playlists and segments, owns jobs and cleans 
  assert.equal((await fetch(root+'/'+segment,{headers:{Cookie:'owner'}})).status,200);
  assert.equal((await fetch(root+'/'+segment)).status,404);
  await hls.stop(owner,id);assert.equal((await fetch(root+'/index.m3u8',{headers:{Cookie:'owner'}})).status,404);
+});
+test('VOD remux serves an event playlist with retained segments',{skip:!ffmpeg},async t=>{
+ const fixture=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc=size=160x90:rate=10','-t','9','-pix_fmt','yuv420p','-c:v','libx264','-g','10','-f','mpegts','pipe:1'],{encoding:null,maxBuffer:10*1024*1024,windowsHide:true});assert.equal(fixture.status,0);
+ const hls=createProviderHls({network:{open:async()=>{const stream=Readable.from([fixture.stdout]);stream.statusCode=200;return stream}}});t.after(()=>hls.close());
+ const account={id:'vod-owner',sessionId:'vod-session'},id=await hls.start(account,{id:'vod-item',kind:'movies',url:'https://private.test/movie'});
+ const server=http.createServer(async(req,res)=>{if(!await hls.serve(req,res,account,id,req.url.slice(1))){res.writeHead(404);res.end()}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const root='http://127.0.0.1:'+server.address().port;
+ const manifest=await (await fetch(root+'/index.m3u8')).text();assert.match(manifest,/#EXT-X-PLAYLIST-TYPE:EVENT/);
+ const first=manifest.split('\n').find(line=>/^seg-\d+\.ts$/.test(line));assert.ok(first);
+ await new Promise(resolve=>setTimeout(resolve,2000));
+ assert.equal((await fetch(root+'/'+first)).status,200);
 });

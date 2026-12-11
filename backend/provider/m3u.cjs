@@ -3,12 +3,16 @@ const {StringDecoder}=require('node:string_decoder');
 const {ProviderError}=require('./network.cjs');
 function normalize(value){return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
 function metadata(line){
- let quoted=false,comma=-1;
- for(let i=0;i<line.length;i++){if(line[i]==='"')quoted=!quoted;if(line[i]===','&&!quoted){comma=i;break}}
+ let quote='',comma=-1;
+ for(let i=0;i<line.length;i++){
+  if(line[i]===quote)quote='';else if(!quote&&(line[i]==='"'||line[i]==="'"))quote=line[i];
+  else if(line[i]===','&&!quote){comma=i;break}
+ }
  if(comma<0)return null;
- const group=/\bgroup-title="([^"]*)"/.exec(line.slice(0,comma));
+ const attributes=line.slice(0,comma);
+ function attribute(name){const match=new RegExp('(?:^|\\s)'+name+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s,]*))','i').exec(attributes);return match?.[1]??match?.[2]??match?.[3]??''}
  const clean=value=>value.replace(/[\u0000-\u001f\u007f]/g,' ').trim();
- return {title:clean(line.slice(comma+1)).slice(0,300),category:clean(group?.[1]||'Outros').slice(0,120),logo:/\btvg-logo="([^"]*)"/.exec(line.slice(0,comma))?.[1]||''};
+ return {title:clean(line.slice(comma+1)).slice(0,300),category:clean(attribute('group-title')).slice(0,120),logo:attribute('tvg-logo')};
 }
 function sameCredentials(value,username,password){
  try{const u=new URL(value),parts=u.pathname.split('/').map(decodeURIComponent);return parts.some((part,i)=>part===username&&parts[i+1]===password)||(u.searchParams.get('username')===username&&u.searchParams.get('password')===password)}catch{return false}
@@ -27,6 +31,10 @@ async function* parseM3u(stream,{validateUrl,validateArtwork,maxBytes=100*1024*1
   line=line.replace(/^\uFEFF/,'').trim();if(!line)continue;
   if(!header){if(!/^#EXTM3U(?:\s|$)/.test(line))throw new ProviderError('invalid_playlist');header=true;continue}
   if(line.startsWith('#EXTINF:')){pending=metadata(line);continue}
+  if(line.toUpperCase().startsWith('#EXTGRP:')&&pending){
+   if(!pending.category)pending.category=line.slice(8).replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
+   continue;
+  }
   if(line.startsWith('#'))continue;
   if(!pending?.title)throw new ProviderError('invalid_playlist');
   let u;try{u=new URL(line);validateUrl?.(u.href)}catch{throw new ProviderError('destination')}
@@ -36,7 +44,7 @@ async function* parseM3u(stream,{validateUrl,validateArtwork,maxBytes=100*1024*1
   let artworkUrl=null;
   if(pending.logo&&pending.logo.length<=2048)try{const logo=new URL(pending.logo);if(!['http:','https:'].includes(logo.protocol)||logo.username||logo.password)throw Error();validateArtwork?.(logo.href);artworkUrl=logo.href}catch{}
   if(++count>maxEntries)throw new ProviderError('size');
-  yield {title:pending.title,category:pending.category,kind,extension,url:u.href,artworkUrl,seriesTitle:episode?.[1]?.trim()||null,season:episode?Number(episode[2]):null,episode:episode?Number(episode[3]):null};pending=null;
+  yield {title:pending.title,category:pending.category||'Outros',kind,extension,url:u.href,artworkUrl,seriesTitle:episode?.[1]?.trim()||null,season:episode?Number(episode[2]):null,episode:episode?Number(episode[3]):null};pending=null;
  }
  if(!header||!count||pending)throw new ProviderError('invalid_playlist');
 }

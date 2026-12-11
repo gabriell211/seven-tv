@@ -15,6 +15,12 @@ test('streaming M3U parser handles split UTF-8, commas in attributes and series 
  assert.equal(entries[1].seriesTitle,'Série de teste');assert.equal(entries[1].season,1);assert.equal(entries[1].episode,2);
  assert.equal(sameCredentials(entries[0].url,'demo','pass'),true);assert.equal(sameCredentials(entries[0].url,'demo','other'),false);
 });
+test('channel categories retain group-title and accept EXTGRP when no group-title exists',async()=>{
+ const source='#EXTM3U\n#EXTINF:-1 GROUP-TITLE="Esportes, Brasil",Canal A\n#EXTGRP:Ignorar\nhttps://media.test/live/demo/pass/1.ts\n#EXTINF:-1,Canal B\n#EXTGRP: Notícias locais \nhttps://media.test/live/demo/pass/2.ts\n#EXTINF:-1,Canal C\nhttps://media.test/live/demo/pass/3.ts\n#EXTINF:-1 group-title=Documentários,Canal D\nhttps://media.test/live/demo/pass/4.ts\n#EXTINF:-1 group-title=\'Música, Brasil\',Canal E\nhttps://media.test/live/demo/pass/5.ts\n';
+ const entries=[];for await(const entry of parseM3u(Readable.from([Buffer.from(source)])))entries.push(entry);
+ assert.deepEqual(entries.map(item=>item.category),['Esportes, Brasil','Notícias locais','Outros','Documentários','Música, Brasil']);
+ assert.ok(entries.every(item=>item.kind==='live'));
+});
 test('parser rejects HTML, empty catalogs, trailing metadata and resource or size limits',async()=>{
  for(const text of ['<html>denied</html>','#EXTM3U\n','#EXTM3U\n#EXTINF:-1,Missing\n'])await assert.rejects(async()=>{for await(const entry of parseM3u(Readable.from([Buffer.from(text)])))void entry});
  await assert.rejects(async()=>{for await(const entry of parseM3u(Readable.from([Buffer.from(playlist)]),{maxEntries:1}))void entry});

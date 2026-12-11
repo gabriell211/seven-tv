@@ -7,6 +7,17 @@ const {validatePlaylist}=require('../live/hls.cjs');
 const {parseRange}=require('../playback/media.cjs');
 const {ProviderError}=require('./network.cjs');
 const HEADERS={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'};
+function ffmpegArgs(item,dir){
+ const live=item.kind==='live';
+ const args=['-hide_banner','-loglevel','error','-nostdin','-protocol_whitelist','pipe'];
+ // Live follows the source clock; VOD reads ahead for a seekable event playlist.
+ if(live)args.push('-re','-f','mpegts');else args.push('-readrate','2');
+ args.push('-i','pipe:0','-map','0:v:0','-map','0:a:0?','-c:v','copy','-c:a','aac','-b:a','128k','-f','hls','-hls_time','4');
+ if(live)args.push('-hls_list_size','8','-hls_flags','delete_segments+temp_file');
+ else args.push('-hls_playlist_type','event','-hls_flags','temp_file');
+ args.push('-hls_segment_filename',path.join(dir,'seg-%d.ts'),path.join(dir,'index.m3u8'));
+ return args;
+}
 function createProviderHls({network,maxJobs=4,spawnImpl=spawn,clock=Date.now}={}){
  const jobs=new Map();let closing=false;
  async function stop(job){
@@ -30,9 +41,7 @@ function createProviderHls({network,maxJobs=4,spawnImpl=spawn,clock=Date.now}={}
      job.dir=await fs.mkdtemp(path.join(os.tmpdir(),'seven-tv-hls-'));await fs.chmod(job.dir,0o700);
      job.response=await network.open(item.url,{kind:'media',signal:job.controller.signal});
      if(job.response.statusCode!==200)throw new ProviderError();
-     const args=['-hide_banner','-loglevel','error','-nostdin','-protocol_whitelist','pipe','-re'];
-     if(item.kind==='live')args.push('-f','mpegts');
-     args.push('-i','pipe:0','-map','0:v:0','-map','0:a:0?','-c:v','copy','-c:a','aac','-b:a','128k','-f','hls','-hls_time','4','-hls_list_size','8','-hls_flags','delete_segments+temp_file','-hls_segment_filename',path.join(job.dir,'seg-%d.ts'),path.join(job.dir,'index.m3u8'));
+     const args=ffmpegArgs(item,job.dir);
      // Upstream URLs and credentials never enter the child process arguments.
      job.child=spawnImpl('ffmpeg',args,{stdio:['pipe','ignore','ignore'],windowsHide:true});
      job.child.on('error',()=>{job.failed=true;job.response.destroy()});
@@ -72,4 +81,4 @@ function createProviderHls({network,maxJobs=4,spawnImpl=spawn,clock=Date.now}={}
   async close(){closing=true;clearInterval(gc);await Promise.all([...jobs.values()].map(stop))}
  };
 }
-module.exports={createProviderHls,HEADERS};
+module.exports={createProviderHls,HEADERS,ffmpegArgs};
