@@ -17,8 +17,10 @@ async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}
  const network=createProviderNetwork({sourceOrigin:env.SEVEN_TV_PROVIDER_ORIGIN,playlistHosts:hostList(env.SEVEN_TV_PROVIDER_PLAYLIST_HOSTS),mediaHosts:hostList(env.SEVEN_TV_PROVIDER_MEDIA_HOSTS),redirectHosts:hostList(env.SEVEN_TV_PROVIDER_REDIRECT_HOSTS),artworkHosts:hostList(env.SEVEN_TV_PROVIDER_ARTWORK_HOSTS),allowedPorts:JSON.parse(env.SEVEN_TV_PROVIDER_PORTS||'[80,443]'),allowHttp:env.SEVEN_TV_PROVIDER_ALLOW_HTTP==='true'});
  const maxImports=Number(env.SEVEN_TV_PROVIDER_MAX_IMPORTS||2),maxJobs=Number(env.SEVEN_TV_PROVIDER_MAX_STREAMS||4);
  if(!Number.isInteger(maxImports)||maxImports<1||maxImports>4||!Number.isInteger(maxJobs)||maxJobs<1||maxJobs>16)throw Error('Invalid provider capacity');
+ if(!env.SEVEN_TV_PROVIDER_HLS_DIR)throw Error('Provider HLS storage not configured');
+ const maxVodBytes=Number(env.SEVEN_TV_PROVIDER_HLS_MAX_BYTES||6*1024**3);
  const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger,maxImports});
- const hls=createProviderHls({network,maxJobs}),artwork=createArtwork({network,directory:env.SEVEN_TV_PROVIDER_ARTWORK_DIR});
+ const hls=createProviderHls({network,maxJobs,directory:env.SEVEN_TV_PROVIDER_HLS_DIR,maxVodBytes}),artwork=createArtwork({network,directory:env.SEVEN_TV_PROVIDER_ARTWORK_DIR});
  await artwork.ready;
  const metadata=createMetadata({network,store});
  await pool.query("UPDATE seven_tv_provider_accounts SET state='error' WHERE state='loading'");

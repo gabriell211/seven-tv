@@ -6,13 +6,13 @@ O contrato de entrada utilizado é o `get.php` com `username`, `password`, `type
 
 ## Catálogo e isolamento
 
-A playlist é lida como stream, com limite de 100 MiB, 500 mil entradas e 16 KiB por linha. A importação usa lotes de 500 e uma geração transacional. A tela mostra o progresso e consulta até 40 títulos por vez, com cursor e busca indexada. Séries no padrão Sxx Exx são agrupadas; a seleção da série mostra seus episódios. Categorias vêm do campo group-title. O catálogo de um cliente nunca concede acesso ao catálogo de outro.
+A playlist é lida como stream, com limite de 100 MiB, 500 mil entradas e 16 KiB por linha. A importação usa lotes de 500 e uma geração transacional. A tela mostra o progresso e consulta até 40 títulos por vez, com cursor e busca indexada. Séries no padrão Sxx Exx são agrupadas; a seleção da série mostra seus episódios. Categorias vêm do campo `group-title` ou, quando ausente, da tag `#EXTGRP`; sem ambos, o canal fica em Outros. O catálogo de um cliente nunca concede acesso ao catálogo de outro.
 
 Credenciais e URLs de mídia são cifradas com AES-256-GCM e contexto vinculado à conta. A chave fica em um segredo do servidor, fora do Git, com cópia de segurança restrita: perdê-la torna os dados cifrados ilegíveis. Os cookies têm HttpOnly, Secure e SameSite=Strict; o banco armazena apenas o digest do token. Mudar a senha do cliente ao entrar invalida sessões da versão anterior. As credenciais não vão para localStorage, HTML, respostas de catálogo ou URLs do navegador.
 
 No Roku, o modo é detectado pela prontidão do backend e apresenta os teclados de usuário e senha; o token fica somente na memória da TV. O ZIP é validado com BrighterScript, mas a execução em aparelho e a certificação continuam exigindo homologação.
 
-O catálogo é atualizado em cada login. Uma interrupção da importação mantém a geração anterior, e o próximo login pode tentar atualizar novamente. O serviço usa uma réplica de backend, duas importações simultâneas e quatro remuxes simultâneos por padrão. SEVEN_TV_PROVIDER_MAX_IMPORTS e SEVEN_TV_PROVIDER_MAX_STREAMS permitem reduzir esses limites conforme a VPS. Uma playlist de centenas de milhares de títulos por cliente exige planejamento de disco, índices e capacidade PostgreSQL. Não carregar o arquivo inteiro no navegador.
+O catálogo é atualizado em cada login. Uma interrupção da importação mantém a geração anterior, e o próximo login pode tentar atualizar novamente. O serviço usa uma réplica de backend, duas importações simultâneas e quatro remuxes simultâneos por padrão. SEVEN_TV_PROVIDER_MAX_IMPORTS e SEVEN_TV_PROVIDER_MAX_STREAMS permitem reduzir esses limites conforme a VPS. Filmes remuxados usam um volume em disco separado de `/tmp`: o limite padrão é 6 GiB por sessão, com 1 GiB livre reservado. A admissão considera as sessões simultâneas e interrompe uma sessão que ultrapassa o limite; configure `SEVEN_TV_PROVIDER_HLS_MAX_BYTES` entre 1 e 16 GiB conforme o disco e a taxa das mídias. Pastas órfãs com mais de 24 horas são removidas quando o serviço começa a usá-lo. Uma playlist de centenas de milhares de títulos por cliente exige planejamento de disco, índices e capacidade PostgreSQL. Não carregar o arquivo inteiro no navegador.
 
 ## Rede e reprodução
 
@@ -20,7 +20,7 @@ A origem da playlist, os hosts aceitos na lista e os destinos de redirecionament
 
 O navegador recebe caminhos privados da mesma origem, nunca os links com usuário e senha. MP4 suporta GET, HEAD e Range. Canais MPEG-TS passam pelo FFmpeg com entrada por pipe, vídeo copiado e áudio AAC, gerando HLS com segmentos limitados. Hls.js é servido pelo próprio backend. O arquivo original não é exposto. Cada transmissão HLS exige sessão, fica isolada por conta, tem limite de simultaneidade e é encerrada após inatividade. URLs privadas não são colocadas nos argumentos do FFmpeg.
 
-MKV/AVI usam remux HLS, sem garantia para todos os codecs; a compatibilidade do vídeo depende do aparelho. A sessão HLS tem janela móvel e a versão inicial não oferece busca arbitrária no tempo para esses contêineres. MP4 mantém busca por Range. Favoritos, progresso, controle parental e perfis do fluxo local não são anunciados na nova tela de acesso por playlist. A API de revenda e o checkout existentes seguem separados desse acesso.
+MKV/AVI usam remux HLS, sem garantia para todos os codecs; a compatibilidade do vídeo depende do aparelho. Filmes e séries remuxados usam uma playlist de evento que conserva os segmentos gerados durante a sessão e permite buscar dentro da parte já processada. A leitura antecipada tenta acompanhar até duas vezes o tempo real; a origem, o disco e a rede podem limitar essa velocidade. Canais ao vivo mantêm uma janela móvel de oito segmentos. MP4 mantém busca por Range. Favoritos, progresso, controle parental e perfis do fluxo local não são anunciados na nova tela de acesso por playlist. A API de revenda e o checkout existentes seguem separados desse acesso.
 
 ## Configuração
 
@@ -32,6 +32,7 @@ SEVEN_TV_PROVIDER_PLAYLIST_HOSTS=["playlist.example.com"]
 SEVEN_TV_PROVIDER_MEDIA_HOSTS=["stream.example.com"]
 SEVEN_TV_PROVIDER_REDIRECT_HOSTS=["cdn.example.com","*.cdn.example.com"]
 SEVEN_TV_PROVIDER_PORTS=[80,443,8080]
+SEVEN_TV_PROVIDER_HLS_MAX_BYTES=6442450944
 ```
 
 Quando o fornecedor usa HTTP, o operador deve habilitar explicitamente `SEVEN_TV_PROVIDER_ALLOW_HTTP=true`. O frontend continua exigindo HTTPS válido; isso não libera conteúdo misto nem ignora certificados. Gere uma chave hexadecimal aleatória de 32 bytes em `/srv/seven-tv/secrets/provider_key`, com acesso restrito e leitura para o UID do backend, e monte-a como segredo em `/run/secrets/provider_key`. Nunca use credenciais de cliente nos arquivos de configuração versionados.
@@ -54,7 +55,7 @@ O player pré-carrega o vídeo e aguarda uma reserva inicial de 4 segundos. Apó
 
 MP4 usa o buffer nativo com preload automático e Range. Uma falha de rede pode tentar duas reconexões, com intervalos de 1 e 2 segundos, restaurando a posição após os metadados carregarem. O acesso ao título é revalidado; um título excluído encerra o player e atualiza a biblioteca. Erros de codec pedem uma nova tentativa manual em vez de repetir conexões.
 
-Para HLS de VOD, Hls.js busca uma reserva de 30 segundos, limita a frente a 45 segundos e mantém 15 segundos anteriores, com alvo de memória de 32 MiB. A janela disponível depende do remux e da origem; esses valores não garantem que o fornecedor entregue dados nessa velocidade. O remux de MKV/AVI mantém a limitação de janela móvel já descrita. HLS recupera rede e mídia no motor, com duas tentativas por reprodução. Fechar ou trocar o título elimina temporizadores e callbacks anteriores. O Roku continua utilizando o buffer nativo do aparelho.
+Para HLS de VOD, Hls.js busca uma reserva de 30 segundos, limita a frente a 45 segundos e mantém 15 segundos anteriores, com alvo de memória de 32 MiB. A janela disponível depende do remux e da origem; esses valores não garantem que o fornecedor entregue dados nessa velocidade. O remux de MKV/AVI guarda segmentos no volume `provider_hls` até a sessão terminar, sujeito ao limite e ao espaço livre descritos acima. HLS recupera rede e mídia no motor, com duas tentativas por reprodução. Fechar ou trocar o título elimina temporizadores e callbacks anteriores. O Roku continua utilizando o buffer nativo do aparelho.
 
 Referência da API utilizada: https://raw.githubusercontent.com/video-dev/hls.js/v1.7.5/docs/API.md
 

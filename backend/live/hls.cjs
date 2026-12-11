@@ -5,7 +5,7 @@ const {pipeline}=require('node:stream/promises');
 const {parseRange}=require('../playback/media.cjs');
 const segment=/^seg-[0-9]{1,15}\.ts$/;
 // Deliberately small supported HLS subset: one MPEG-TS media playlist, local segments only.
-const tag=/^#(?:EXTM3U|EXT-X-VERSION:[1-9][0-9]*|EXT-X-TARGETDURATION:[1-9][0-9]*|EXT-X-MEDIA-SEQUENCE:[0-9]+|EXT-X-DISCONTINUITY-SEQUENCE:[0-9]+|EXT-X-DISCONTINUITY|EXT-X-INDEPENDENT-SEGMENTS|EXT-X-ENDLIST|EXTINF:[0-9]+(?:\.[0-9]+)?,[^\r\n]*)$/;
+const tag=/^#(?:EXTM3U|EXT-X-VERSION:[1-9][0-9]*|EXT-X-TARGETDURATION:[1-9][0-9]*|EXT-X-MEDIA-SEQUENCE:[0-9]+|EXT-X-PLAYLIST-TYPE:EVENT|EXT-X-DISCONTINUITY-SEQUENCE:[0-9]+|EXT-X-DISCONTINUITY|EXT-X-INDEPENDENT-SEGMENTS|EXT-X-ENDLIST|EXTINF:[0-9]+(?:\.[0-9]+)?,[^\r\n]*)$/;
 function validatePlaylist(text){
  if(typeof text!=='string'||Buffer.byteLength(text)>262144||text.includes('\0'))throw Error('Invalid HLS manifest');
  const lines=text.split(/\r?\n/);
@@ -20,7 +20,7 @@ function validatePlaylist(text){
    if(!segment.test(line)||!pending)throw Error('Invalid segment reference');pending=false;count++;
   }
  }
- if(pending||count===0||count>500)throw Error('Invalid segment list');
+ if(pending||count===0||count>10000)throw Error('Invalid segment list');
  return lines.join('\n');
 }
 async function createHlsServer(root){

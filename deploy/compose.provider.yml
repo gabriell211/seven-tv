@@ -10,12 +10,16 @@ services:
       SEVEN_TV_PROVIDER_PORTS: "${SEVEN_TV_PROVIDER_PORTS:-[80,443]}"
       SEVEN_TV_PROVIDER_ARTWORK_HOSTS: "${SEVEN_TV_PROVIDER_ARTWORK_HOSTS:-[]}"
       SEVEN_TV_PROVIDER_ARTWORK_DIR: /var/cache/seven-tv/artwork
+      SEVEN_TV_PROVIDER_HLS_DIR: /var/cache/seven-tv/hls
+      SEVEN_TV_PROVIDER_HLS_MAX_BYTES: "${SEVEN_TV_PROVIDER_HLS_MAX_BYTES:-6442450944}"
       SEVEN_TV_PROVIDER_KEY_FILE: /run/secrets/provider_key
     secrets: [provider_key]
     volumes:
       - provider_artwork:/var/cache/seven-tv/artwork
+      - provider_hls:/var/cache/seven-tv/hls
 volumes:
   provider_artwork:
+  provider_hls:
 secrets:
   provider_key:
     file: /srv/seven-tv/secrets/provider_key
