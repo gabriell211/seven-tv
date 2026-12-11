@@ -5,6 +5,13 @@ const {createProviderHls,ffmpegArgs}=require('../backend/provider/hls.cjs');
 const {validatePlaylist}=require('../backend/live/hls.cjs');
 const ffmpeg=spawnSync('ffmpeg',['-version'],{stdio:'ignore',windowsHide:true}).status===0;
 const {ProviderError}=require('../backend/provider/network.cjs');
+test('VOD admission reserves disk space before connecting to the provider',async t=>{
+ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'seven-tv-storage-test-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ let opened=false;const hls=createProviderHls({directory,maxVodBytes:1024**3,freeSpace:async()=>2*1024**3-1,network:{open:async()=>{opened=true;throw Error('Unexpected connection')}}});t.after(()=>hls.close());
+ await assert.rejects(hls.start({id:'owner',sessionId:'session'},{id:'movie',kind:'movies',url:'https://private.test/movie'}),e=>e instanceof ProviderError&&e.code==='busy');
+ assert.equal(opened,false);
+});
 test('VOD remux reads ahead and retains event segments, while live keeps a small moving window',()=>{
  const vod=ffmpegArgs({kind:'movies',url:'https://private.test/user/password/movie'},'/tmp/private');
  const live=ffmpegArgs({kind:'live'},'/tmp/private');

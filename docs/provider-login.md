@@ -12,7 +12,7 @@ Credenciais e URLs de mídia são cifradas com AES-256-GCM e contexto vinculado 
 
 No Roku, o modo é detectado pela prontidão do backend e apresenta os teclados de usuário e senha; o token fica somente na memória da TV. O ZIP é validado com BrighterScript, mas a execução em aparelho e a certificação continuam exigindo homologação.
 
-O catálogo é atualizado em cada login. Uma interrupção da importação mantém a geração anterior, e o próximo login pode tentar atualizar novamente. O serviço usa uma réplica de backend, duas importações simultâneas e quatro remuxes simultâneos por padrão. SEVEN_TV_PROVIDER_MAX_IMPORTS e SEVEN_TV_PROVIDER_MAX_STREAMS permitem reduzir esses limites conforme a VPS. Uma playlist de centenas de milhares de títulos por cliente exige planejamento de disco, índices e capacidade PostgreSQL. Não carregar o arquivo inteiro no navegador.
+O catálogo é atualizado em cada login. Uma interrupção da importação mantém a geração anterior, e o próximo login pode tentar atualizar novamente. O serviço usa uma réplica de backend, duas importações simultâneas e quatro remuxes simultâneos por padrão. SEVEN_TV_PROVIDER_MAX_IMPORTS e SEVEN_TV_PROVIDER_MAX_STREAMS permitem reduzir esses limites conforme a VPS. Filmes remuxados usam um volume em disco separado de `/tmp`: o limite padrão é 6 GiB por sessão, com 1 GiB livre reservado. A admissão considera as sessões simultâneas e interrompe uma sessão que ultrapassa o limite; configure `SEVEN_TV_PROVIDER_HLS_MAX_BYTES` entre 1 e 16 GiB conforme o disco e a taxa das mídias. Pastas órfãs com mais de 24 horas são removidas quando o serviço começa a usá-lo. Uma playlist de centenas de milhares de títulos por cliente exige planejamento de disco, índices e capacidade PostgreSQL. Não carregar o arquivo inteiro no navegador.
 
 ## Rede e reprodução
 
@@ -32,6 +32,7 @@ SEVEN_TV_PROVIDER_PLAYLIST_HOSTS=["playlist.example.com"]
 SEVEN_TV_PROVIDER_MEDIA_HOSTS=["stream.example.com"]
 SEVEN_TV_PROVIDER_REDIRECT_HOSTS=["cdn.example.com","*.cdn.example.com"]
 SEVEN_TV_PROVIDER_PORTS=[80,443,8080]
+SEVEN_TV_PROVIDER_HLS_MAX_BYTES=6442450944
 ```
 
 Quando o fornecedor usa HTTP, o operador deve habilitar explicitamente `SEVEN_TV_PROVIDER_ALLOW_HTTP=true`. O frontend continua exigindo HTTPS válido; isso não libera conteúdo misto nem ignora certificados. Gere uma chave hexadecimal aleatória de 32 bytes em `/srv/seven-tv/secrets/provider_key`, com acesso restrito e leitura para o UID do backend, e monte-a como segredo em `/run/secrets/provider_key`. Nunca use credenciais de cliente nos arquivos de configuração versionados.
@@ -54,7 +55,7 @@ O player pré-carrega o vídeo e aguarda uma reserva inicial de 4 segundos. Apó
 
 MP4 usa o buffer nativo com preload automático e Range. Uma falha de rede pode tentar duas reconexões, com intervalos de 1 e 2 segundos, restaurando a posição após os metadados carregarem. O acesso ao título é revalidado; um título excluído encerra o player e atualiza a biblioteca. Erros de codec pedem uma nova tentativa manual em vez de repetir conexões.
 
-Para HLS de VOD, Hls.js busca uma reserva de 30 segundos, limita a frente a 45 segundos e mantém 15 segundos anteriores, com alvo de memória de 32 MiB. A janela disponível depende do remux e da origem; esses valores não garantem que o fornecedor entregue dados nessa velocidade. O remux de MKV/AVI guarda seus segmentos temporários até a sessão terminar, o que exige espaço em disco proporcional à duração assistida e à taxa do vídeo. HLS recupera rede e mídia no motor, com duas tentativas por reprodução. Fechar ou trocar o título elimina temporizadores e callbacks anteriores. O Roku continua utilizando o buffer nativo do aparelho.
+Para HLS de VOD, Hls.js busca uma reserva de 30 segundos, limita a frente a 45 segundos e mantém 15 segundos anteriores, com alvo de memória de 32 MiB. A janela disponível depende do remux e da origem; esses valores não garantem que o fornecedor entregue dados nessa velocidade. O remux de MKV/AVI guarda segmentos no volume `provider_hls` até a sessão terminar, sujeito ao limite e ao espaço livre descritos acima. HLS recupera rede e mídia no motor, com duas tentativas por reprodução. Fechar ou trocar o título elimina temporizadores e callbacks anteriores. O Roku continua utilizando o buffer nativo do aparelho.
 
 Referência da API utilizada: https://raw.githubusercontent.com/video-dev/hls.js/v1.7.5/docs/API.md
 

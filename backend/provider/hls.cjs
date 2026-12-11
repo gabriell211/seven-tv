@@ -7,6 +7,7 @@ const {validatePlaylist}=require('../live/hls.cjs');
 const {parseRange}=require('../playback/media.cjs');
 const {ProviderError}=require('./network.cjs');
 const HEADERS={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'};
+const MIN_FREE_BYTES=1024*1024*1024;
 function ffmpegArgs(item,dir){
  const live=item.kind==='live';
  const args=['-hide_banner','-loglevel','error','-nostdin','-protocol_whitelist','pipe'];
@@ -18,27 +19,62 @@ function ffmpegArgs(item,dir){
  args.push('-hls_segment_filename',path.join(dir,'seg-%d.ts'),path.join(dir,'index.m3u8'));
  return args;
 }
-function createProviderHls({network,maxJobs=4,spawnImpl=spawn,clock=Date.now}={}){
- const jobs=new Map();let closing=false;
+function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=6*1024**3,freeSpace=async dir=>{const stat=await fs.statfs(dir);return stat.bavail*stat.bsize},spawnImpl=spawn,clock=Date.now}={}){
+ if(!path.isAbsolute(directory)||!Number.isSafeInteger(maxVodBytes)||maxVodBytes<1024**3||maxVodBytes>16*1024**3)throw Error('Invalid provider HLS storage');
+ const root=path.resolve(directory);
+ const jobs=new Map(),pendingAccounts=new Set();let closing=false,pendingReservations=0,pendingJobs=0,storageReady;
+ async function ensureStorage(){
+  if(!storageReady)storageReady=(async()=>{
+   await fs.mkdir(root,{recursive:true,mode:0o700});
+   for(const entry of await fs.readdir(root,{withFileTypes:true})){
+    if(!entry.isDirectory()||!entry.name.startsWith('seven-tv-hls-'))continue;
+    const dir=path.join(root,entry.name),stat=await fs.stat(dir);
+    if(Date.now()-stat.mtimeMs>24*60*60*1000)await fs.rm(dir,{recursive:true,force:true});
+   }
+  })();
+  await storageReady;
+ }
+ async function freeBytes(){return freeSpace(root)}
+ async function usage(job){let bytes=0;for(const entry of await fs.readdir(job.dir,{withFileTypes:true})){
+  if(entry.isFile())bytes+=(await fs.stat(path.join(job.dir,entry.name))).size;
+ }return bytes}
+ async function checkBudget(job){
+  if(job.stopping||!job.dir)return;
+  if(await usage(job)>maxVodBytes||await freeBytes()<MIN_FREE_BYTES)await stop(job);
+ }
  async function stop(job){
   if(!job||job.stopping)return;
   job.stopping=true;jobs.delete(job.id);job.controller.abort();job.response?.destroy();job.child?.stdin?.destroy();
   if(job.child&&job.child.exitCode===null){job.child.kill('SIGTERM');const timer=setTimeout(()=>job.child.kill('SIGKILL'),4000);timer.unref();job.child.once('exit',()=>clearTimeout(timer))}
   await job.pipe?.catch(()=>{});
-  if(job.dir&&path.dirname(job.dir)===os.tmpdir()&&path.basename(job.dir).startsWith('seven-tv-hls-'))await fs.rm(job.dir,{recursive:true,force:true});
+  if(job.dir&&path.dirname(job.dir)===root&&path.basename(job.dir).startsWith('seven-tv-hls-'))await fs.rm(job.dir,{recursive:true,force:true});
  }
- const gc=setInterval(()=>{for(const job of jobs.values())if(clock()-job.touched>60000)stop(job).catch(()=>{})},5000);gc.unref();
+ const gc=setInterval(()=>{for(const job of jobs.values()){
+  if(clock()-job.touched>60000)stop(job).catch(()=>{});
+  else if(job.kind!=='live'&&clock()-(job.budgetChecked||0)>15000){job.budgetChecked=clock();checkBudget(job).catch(()=>stop(job).catch(()=>{}))}
+ }},5000);gc.unref();
  return {
   async start(account,item){
    if(closing)throw new ProviderError('busy');
    const current=[...jobs.values()].find(j=>j.accountId===account.id);
    if(current?.itemId===item.id&&!current.failed){current.touched=clock();await current.ready;return current.id}
    if(current)await stop(current);
-   if(jobs.size>=maxJobs)throw new ProviderError('busy');
-   const job={id:randomUUID(),accountId:account.id,sessionId:account.sessionId,itemId:item.id,touched:clock(),controller:new AbortController()};jobs.set(job.id,job);
+   if(jobs.size+pendingJobs>=maxJobs||pendingAccounts.has(account.id))throw new ProviderError('busy');
+   pendingJobs++;pendingAccounts.add(account.id);
+   const vod=item.kind!=='live';
+   const reserved=[...jobs.values()].filter(j=>j.kind!=='live'&&!j.stopping).length*maxVodBytes+pendingReservations;
+   if(vod)pendingReservations+=maxVodBytes;
+   let job;
+   try{
+    await ensureStorage();
+    if(closing)throw new ProviderError('busy');
+    if(vod&&await freeBytes()-reserved<maxVodBytes+MIN_FREE_BYTES)throw new ProviderError('busy');
+    if(closing)throw new ProviderError('busy');
+    job={id:randomUUID(),accountId:account.id,sessionId:account.sessionId,itemId:item.id,kind:item.kind,touched:clock(),controller:new AbortController()};jobs.set(job.id,job);
+   }finally{if(vod)pendingReservations-=maxVodBytes;pendingJobs--;pendingAccounts.delete(account.id)}
    job.ready=(async()=>{
     try{
-     job.dir=await fs.mkdtemp(path.join(os.tmpdir(),'seven-tv-hls-'));await fs.chmod(job.dir,0o700);
+     job.dir=await fs.mkdtemp(path.join(root,'seven-tv-hls-'));await fs.chmod(job.dir,0o700);
      job.response=await network.open(item.url,{kind:'media',signal:job.controller.signal});
      if(job.response.statusCode!==200)throw new ProviderError();
      const args=ffmpegArgs(item,job.dir);
