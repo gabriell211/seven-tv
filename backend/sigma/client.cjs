@@ -57,6 +57,11 @@ function createSigmaClient({token=process.env.SIGMA_API_TOKEN,fetchImpl=fetch,cl
     me:()=>request('GET','/me'),
     async packages(page,perPage){return collection(await request('GET','/packages'+paging(page,perPage)))},
     async servers(page,perPage){return collection(await request('GET','/servers'+paging(page,perPage)))},
+    async ownDns(){
+      const result=await request('GET','/me/dns');
+      if(!Array.isArray(result.data))throw Error('Invalid Sigma DNS collection');
+      return result;
+    },
     async customerByUsername(username){return dataObject(await request('GET','/customers/by-username/'+segment(username)))},
     async customer(id){return dataObject(await request('GET','/customers/'+segment(id)))},
     async createCustomer({server_id,package_id,username,password,connections=1}={}){

@@ -47,3 +47,10 @@ test('configured plan mapping validates package server, duration, status and adu
  packages[1].is_trial='YES';await assert.rejects(verifyMappings(client,plans));
  assert.throws(()=>mapPlans({}));
 });
+
+test('own DNS uses documented unpaginated GET and rejects malformed data',async()=>{
+ const f=fixture([res(200,{data:[{server_id:'s',dns:'https://stream.example.com',inherited_dns:null}]}),res(200,{data:{}})]);
+ assert.equal((await f.client.ownDns()).data[0].server_id,'s');
+ assert.equal(f.calls[0].url,BASE+'/me/dns');assert.equal(f.calls[0].method,'GET');
+ await assert.rejects(f.client.ownDns());
+});
