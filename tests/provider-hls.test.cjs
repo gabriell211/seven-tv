@@ -3,6 +3,12 @@ const test=require('node:test'),assert=require('node:assert/strict'),{spawnSync}
 const {Readable}=require('node:stream'),http=require('node:http');
 const {createProviderHls}=require('../backend/provider/hls.cjs');
 const ffmpeg=spawnSync('ffmpeg',['-version'],{stdio:'ignore',windowsHide:true}).status===0;
+const {ProviderError}=require('../backend/provider/network.cjs');
+
+test('HLS preserves provider HTTP 403 and releases capacity after a denied upstream',async t=>{
+ const hls=createProviderHls({maxJobs:1,network:{open:async()=>{throw new ProviderError('denied',403)}}});t.after(()=>hls.close());
+ for(let i=0;i<2;i++)await assert.rejects(hls.start({id:'owner',sessionId:'session'},{id:'item',kind:'live',url:'https://media.test/live'}),e=>e instanceof ProviderError&&e.status===403);
+});
 test('HLS remux produces protected playlists and segments, owns jobs and cleans temporary resources',{skip:!ffmpeg},async t=>{
  const fixture=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc=size=160x90:rate=10','-t','5','-pix_fmt','yuv420p','-c:v','libx264','-g','10','-f','mpegts','pipe:1'],{encoding:null,maxBuffer:5*1024*1024,windowsHide:true});assert.equal(fixture.status,0);
  const hls=createProviderHls({network:{open:async()=>{const stream=Readable.from([fixture.stdout]);stream.statusCode=200;return stream}}});

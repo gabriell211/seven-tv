@@ -29,6 +29,15 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  const generation=account.generation;
  await assert.rejects(store.import(a,(async function*(){yield entries[0];throw Error('upstream interrupted')})()));
  account=await store.find(cookie);assert.equal(account.generation,generation);assert.equal(account.state,'error');assert.equal((await store.list(account,{kind:'movies'})).items.length,40);
+ await store.exclude(account,item.id);await store.exclude(account,item.id);
+ for(const episode of episodes.items)await store.exclude(account,episode.id);
+ account=await store.find(cookie);assert.equal(account.total,44);assert.equal(await store.item(account,item.id),null);
+ assert.equal((await store.list(account,{kind:'series'})).items.length,0);assert.deepEqual(await store.groups(account),['Drama']);
+ await store.import(b,[entries[0]]);assert.equal((await store.list(await store.find(otherCookie),{kind:'movies'})).items.length,1);
+ await store.import(a,entries);account=await store.find(cookie);
+ assert.notEqual(account.generation,generation);assert.equal(account.total,44);assert.equal(await store.item(account,item.id),null);
+ assert.equal((await store.list(account,{kind:'movies',query:'Movie 00'})).items.length,0);
+ assert.equal((await store.list(account,{kind:'series',series:'Série A'})).items.length,0);
  const replacement=await store.issue(a,{...credentials,password:'changed-private-password'});assert.equal(await store.find(cookie),null);assert.ok(await store.find(replacement));
  await store.revoke(replacement);assert.equal(await store.find(replacement),null);
 });

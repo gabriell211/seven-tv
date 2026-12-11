@@ -41,3 +41,9 @@ A migração `015_provider.sql` cria tabelas separadas e o índice de busca pg_t
 ## Verificação
 
 Os testes cobrem parser incremental, formato inválido, limites, cifragem e contexto, sessões, troca de senha, isolamento por conta, importação atômica, paginação, séries, SSRF, DNS fixado, redirecionamentos e Range. O teste FFmpeg usa mídia sintética e verifica manifesto e segmentos protegidos. A homologação real deve conferir login, carregamento do catálogo, canal ao vivo, filme, série, saída e navegação por controle remoto no aparelho escolhido.
+
+## Títulos recusados pelo fornecedor
+
+Um HTTP 403 confirmado durante a preparação ou leitura da mídia registra uma exclusão por cliente e título. Esses títulos deixam de aparecer na busca, paginação, episódios, grupos e total visível, inclusive depois de novas importações. Uma série sem episódios disponíveis também desaparece. A checagem MP4 usa somente um Range mínimo antes de liberar o player. Falhas temporárias, incompatibilidade de codec e erros de origem do navegador não excluem títulos. Web e Roku atualizam a lista quando um título é removido.
+
+Os itens já identificados são verificados e retirados na implantação; novos casos são ocultados quando a reprodução detecta o 403. O serviço não percorre centenas de milhares de vídeos antecipadamente, o que ocuparia as conexões da assinatura.

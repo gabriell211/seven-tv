@@ -19,7 +19,8 @@ function createProviderStore(pool,vault){
   },
   async find(header){
    const token=tokenFrom(header);if(!token)return null;
-   const {rows}=await pool.query(`SELECT a.id,a.state,a.item_count AS total,a.generation,s.token_hash AS "sessionId"
+   const {rows}=await pool.query(`SELECT a.id,a.state,a.item_count-(SELECT count(*)::int FROM seven_tv_provider_exclusions e JOIN seven_tv_provider_items i
+     ON i.account_id=e.account_id AND i.id=e.item_id AND i.generation=a.generation WHERE e.account_id=a.id) AS total,a.generation,s.token_hash AS "sessionId"
     FROM seven_tv_provider_sessions s JOIN seven_tv_provider_accounts a ON a.id=s.account_id
     WHERE s.token_hash=$1 AND s.expires_at>now() AND s.credential_version=a.credential_version`,[digest(token)]);
    return rows[0]||null;
@@ -57,20 +58,26 @@ function createProviderStore(pool,vault){
      SELECT min(id::text)::uuid AS id,coalesce(series_title,title) AS title,'series'::text AS kind,min(category) AS category,
       max(extension) AS extension,max(series_title) AS "seriesTitle",count(*)::int AS "episodeCount"
      FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind=$3 AND search LIKE $4 AND ($5='' OR category=$5)
+      AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      GROUP BY coalesce(series_title,title)
     ) SELECT * FROM folders WHERE ($6::text IS NULL OR (title,id)>($6,$7::uuid)) ORDER BY title,id LIMIT 41`,params.slice(0,7));
     const items=rows.slice(0,40);return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
    }
    const {rows}=await pool.query(`SELECT id,title,kind,category,extension,series_title AS "seriesTitle",season,episode FROM seven_tv_provider_items
     WHERE account_id=$1 AND generation=$2 AND ($3='' OR kind=$3) AND search LIKE $4 AND ($5='' OR category=$5)
+     AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      AND ($6::text IS NULL OR (title,id)>($6,$7::uuid)) AND ($8='' OR series_title=$8)
     ORDER BY title,id LIMIT 41`,params);
    const items=rows.slice(0,40);return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
   },
-  async groups(account){const {rows}=await pool.query('SELECT DISTINCT category FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 ORDER BY category LIMIT 300',[account.id,account.generation]);return rows.map(r=>r.category)},
+  async groups(account){const {rows}=await pool.query('SELECT DISTINCT category FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id) ORDER BY category LIMIT 300',[account.id,account.generation]);return rows.map(r=>r.category)},
+  async exclude(account,id){
+   if(!UUID.test(id))throw Error('Invalid provider item');
+   await pool.query('INSERT INTO seven_tv_provider_exclusions(account_id,item_id,status) VALUES($1,$2,403) ON CONFLICT(account_id,item_id) DO NOTHING',[account.id,id]);
+  },
   async item(account,id){
    if(!UUID.test(id))return null;
-   const {rows}=await pool.query('SELECT id,title,kind,extension,url_cipher FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3',[account.id,account.generation,id]);
+   const {rows}=await pool.query('SELECT id,title,kind,extension,url_cipher FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)',[account.id,account.generation,id]);
    const item=rows[0];if(!item)return null;
    return {id:item.id,title:item.title,kind:item.kind,extension:item.extension,url:vault.open(item.url_cipher,account.id+':'+id)};
   }

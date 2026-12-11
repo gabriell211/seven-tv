@@ -7,7 +7,7 @@ const {HEADERS}=require('./hls.cjs');
 function createProviderHandler({origin,service,store,network,hls,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
  function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
-  let upstream;
+  let upstream,activeAccount,activeItem;
   try{
    const url=new URL(req.url,origin),route=url.pathname;
    if(route==='/api/provider/login'&&req.method==='POST'){
@@ -16,6 +16,7 @@ function createProviderHandler({origin,service,store,network,hls,limit=createLim
     return send(res,200,{ok:true,redirect:'/tv.html'},{'Set-Cookie':result.cookie});
    }
    const account=await store.find(req.headers.cookie);
+   activeAccount=account;
    if(!account)return send(res,401,{error:'Entre com seu usuário e senha.'});
    if(route==='/api/provider/me'&&req.method==='GET')return send(res,200,{state:account.state,total:account.total});
    if(route==='/api/provider/logout'&&req.method==='POST'){
@@ -36,9 +37,10 @@ function createProviderHandler({origin,service,store,network,hls,limit=createLim
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
     const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
+    activeItem=item;
     if(parts[5]==='play'&&req.method==='POST'){
      sameOrigin(req);if(!playLimit(account.id))return send(res,429,{error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'});
-     if(item.extension==='mp4'){await hls.prepareDirect?.(account);return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media'})}
+     if(item.extension==='mp4'){await hls.prepareDirect?.(account);const probe=await network.open(item.url,{kind:'media',range:'bytes=0-0'});probe.destroy();return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media'})}
      const id=await hls.start(account,item);return send(res,200,{title:item.title,type:'hls',url:'/api/provider/streams/'+id+'/index.m3u8',stop:'/api/provider/streams/'+id+'/stop'});
     }
     if(parts[5]==='media'&&['GET','HEAD'].includes(req.method)){
@@ -61,6 +63,10 @@ function createProviderHandler({origin,service,store,network,hls,limit=createLim
    upstream?.destroy();if(res.headersSent){res.destroy();return}
    if(error instanceof HttpError)return send(res,error.status,{error:error.message});
    if(error instanceof ProviderError){
+    if(error.status===403&&activeAccount&&activeItem){
+     try{await store.exclude(activeAccount,activeItem.id)}catch{logger('seven_tv_provider_exclusion_failed');return send(res,503,{error:'Serviço temporariamente indisponível.'})}
+     return send(res,410,{unavailable:true,error:'Este título foi removido da biblioteca por estar indisponível.'});
+    }
     if(['credentials','invalid_playlist'].includes(error.code))return send(res,401,{error:'Não foi possível validar este usuário e senha.'});
     if(error.code==='range')return send(res,416,{error:'Intervalo inválido'});
     return send(res,503,{error:error.code==='busy'?'Aguarde um momento e tente novamente.':'Não foi possível acessar o conteúdo. Tente novamente.'});

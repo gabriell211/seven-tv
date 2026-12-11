@@ -205,6 +205,15 @@ sub selectItem()
 end sub
 
 sub videoState()
+    if m.video.state = "error" and m.provider
+        m.refreshAfterStop = true
+        stopVideo()
+        if not m.busy
+            m.refreshAfterStop = false
+            startRequest("provider-catalog")
+        end if
+        return
+    end if
     if m.video.state = "finished" or m.video.state = "error"
         stopVideo()
     end if
