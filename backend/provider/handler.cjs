@@ -4,7 +4,7 @@ const {send,readJson,HttpError,createLimiter}=require('../http/handler.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {ProviderError}=require('./network.cjs');
 const {HEADERS}=require('./hls.cjs');
-function createProviderHandler({origin,service,store,network,hls,artwork,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
+function createProviderHandler({origin,service,store,network,hls,artwork,metadata,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
  function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
   let upstream,activeAccount,activeItem;
@@ -38,6 +38,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,limit=c
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
     const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
+    if(parts[5]==='info'&&req.method==='GET')return send(res,200,metadata?await metadata.get(account,item):{available:false});
     if(parts[5]==='art'&&['GET','HEAD'].includes(req.method)){
      if(!item.artworkUrl||!artwork)return send(res,404,{error:'Imagem indisponível'});
      try{const art=await artwork.get(item.artworkUrl);res.writeHead(200,{...HEADERS,'Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)}catch{return send(res,404,{error:'Imagem indisponível'})}
