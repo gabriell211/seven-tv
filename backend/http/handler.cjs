@@ -267,4 +267,4 @@ function createHandler({origin,accounts,sessions,payments=null,orderStatus=null,
     }
   };
 }
-module.exports={createHandler,createLimiter};
+module.exports={createHandler,createLimiter,send,readJson,HttpError};

@@ -1,0 +1,14 @@
+# Provider credentials are entered by the subscriber; only the encryption key is a server secret.
+services:
+  app:
+    environment:
+      SEVEN_TV_PROVIDER_ORIGIN: "${SEVEN_TV_PROVIDER_ORIGIN:?Set the server-specific playlist origin}"
+      SEVEN_TV_PROVIDER_ALLOW_HTTP: "${SEVEN_TV_PROVIDER_ALLOW_HTTP:-false}"
+      SEVEN_TV_PROVIDER_PLAYLIST_HOSTS: "${SEVEN_TV_PROVIDER_PLAYLIST_HOSTS:-[]}"
+      SEVEN_TV_PROVIDER_MEDIA_HOSTS: "${SEVEN_TV_PROVIDER_MEDIA_HOSTS:-[]}"
+      SEVEN_TV_PROVIDER_REDIRECT_HOSTS: "${SEVEN_TV_PROVIDER_REDIRECT_HOSTS:-[]}"
+      SEVEN_TV_PROVIDER_KEY_FILE: /run/secrets/provider_key
+    secrets: [provider_key]
+secrets:
+  provider_key:
+    file: /srv/seven-tv/secrets/provider_key

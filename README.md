@@ -13,6 +13,10 @@ Node.js 22 e PostgreSQL. Execute as migrações SQL numeradas uma única vez em 
 
 O endereço de exemplo é apenas para compilação e testes. Não representa serviço publicado. A interface demonstrativa antiga não é um catálogo comercial.
 
+## Acesso do cliente
+
+O modo opcional de playlist permite entrar com usuário e senha do fornecedor e abrir canais, filmes e séries. Consulte [docs/provider-login.md](docs/provider-login.md) para DNS próprio, configuração, limites e testes. A API de revenda e as vendas continuam independentes desse modo.
+
 ## Status
 Backend de contas, perfis, favoritos, catálogo, reprodução autorizada local, pagamento, worker opcional de provisionamento e acompanhamento de pedidos. Checkout real permanece desabilitado. A integração Sigma é server-only; consulte docs/sigma.md, docs/provisioning.md e docs/worker.md. Aplicativos Android e lançadores LG/Samsung são configuráveis; Roku possui integração inicial de ativação e biblioteca, pendente de teste físico. Consulte docs/platforms.md. A publicação, domínio definitivo, mídias licenciadas e homologação física estão pendentes.
 

@@ -1,0 +1,40 @@
+# Acesso com usuário e senha do cliente
+
+O acesso opcional usa o DNS próprio configurado em `SEVEN_TV_PROVIDER_ORIGIN`. A pessoa informa somente usuário e senha em `/acesso.html`; a configuração do servidor e dos destinos de mídia fica no backend. Esse fluxo valida a playlist do cliente e abre `/tv.html`. Não consulta a API administrativa de revenda, não cria clientes Sigma, não renova assinaturas e não habilita pagamentos.
+
+O contrato de entrada utilizado é o `get.php` com `username`, `password`, `type=m3u_plus` e `output=mpegts`, fornecido pelo proprietário. O cliente HTTP identifica-se como `SevenTV/0.1`. A autenticação só emite sessão depois de receber um cabeçalho M3U válido e uma entrada que corresponda às credenciais informadas. Erros, páginas HTML, catálogo vazio e falhas de acesso não autenticam a pessoa.
+
+## Catálogo e isolamento
+
+A playlist é lida como stream, com limite de 100 MiB, 500 mil entradas e 16 KiB por linha. A importação usa lotes de 500 e uma geração transacional. A tela mostra o progresso e consulta até 40 títulos por vez, com cursor e busca indexada. Séries no padrão Sxx Exx são agrupadas; a seleção da série mostra seus episódios. Categorias vêm do campo group-title. O catálogo de um cliente nunca concede acesso ao catálogo de outro.
+
+Credenciais e URLs de mídia são cifradas com AES-256-GCM e contexto vinculado à conta. A chave fica em um segredo do servidor, fora do Git, com cópia de segurança restrita: perdê-la torna os dados cifrados ilegíveis. Os cookies têm HttpOnly, Secure e SameSite=Strict; o banco armazena apenas o digest do token. Mudar a senha do cliente ao entrar invalida sessões da versão anterior. As credenciais não vão para localStorage, HTML, respostas de catálogo ou URLs do navegador.
+
+O catálogo é atualizado em cada login. Uma interrupção da importação mantém a geração anterior, e o próximo login pode tentar atualizar novamente. O serviço usa uma réplica de backend, duas importações simultâneas e quatro remuxes simultâneos por padrão. Uma playlist de centenas de milhares de títulos por cliente exige planejamento de disco, índices e capacidade PostgreSQL. Não carregar o arquivo inteiro no navegador.
+
+## Rede e reprodução
+
+A origem da playlist, os hosts aceitos na lista e os destinos de redirecionamento são configurados explicitamente pelo operador. O backend mantém o DNS da origem escolhida; não usa DNS geral como fallback. Redirecionamentos legítimos de mídia podem terminar em IP público. Cada conexão verifica endereços públicos, rejeita respostas DNS mistas e fixa a resolução usada na conexão, impedindo acesso a redes privadas e rebinding. São aceitas somente portas 80/443. Cookies e cabeçalhos de autorização do navegador e o token Sigma não são enviados à mídia.
+
+O navegador recebe caminhos privados da mesma origem, nunca os links com usuário e senha. MP4 suporta GET, HEAD e Range. Canais MPEG-TS passam pelo FFmpeg com entrada por pipe, vídeo copiado e áudio AAC, gerando HLS com segmentos limitados. Hls.js é servido pelo próprio backend. O arquivo original não é exposto. Cada transmissão HLS exige sessão, fica isolada por conta, tem limite de simultaneidade e é encerrada após inatividade. URLs privadas não são colocadas nos argumentos do FFmpeg.
+
+MKV/AVI usam remux HLS, sem garantia para todos os codecs; a compatibilidade do vídeo depende do aparelho. A sessão HLS tem janela móvel e a versão inicial não oferece busca arbitrária no tempo para esses contêineres. MP4 mantém busca por Range. Favoritos, progresso, controle parental e perfis do fluxo local não são anunciados na nova tela de acesso por playlist. A API de revenda e o checkout existentes seguem separados desse acesso.
+
+## Configuração
+
+Além do compose base, use `deploy/compose.provider.yml`. Configure:
+
+```text
+SEVEN_TV_PROVIDER_ORIGIN=https://dns-proprio.example.com
+SEVEN_TV_PROVIDER_PLAYLIST_HOSTS=["playlist.example.com"]
+SEVEN_TV_PROVIDER_MEDIA_HOSTS=["stream.example.com"]
+SEVEN_TV_PROVIDER_REDIRECT_HOSTS=["cdn.example.com","*.cdn.example.com"]
+```
+
+Quando o fornecedor usa HTTP, o operador deve habilitar explicitamente `SEVEN_TV_PROVIDER_ALLOW_HTTP=true`. O frontend continua exigindo HTTPS válido; isso não libera conteúdo misto nem ignora certificados. Gere uma chave hexadecimal aleatória de 32 bytes em `/srv/seven-tv/secrets/provider_key`, com acesso restrito e leitura para o UID do backend, e monte-a como segredo em `/run/secrets/provider_key`. Nunca use credenciais de cliente nos arquivos de configuração versionados.
+
+A migração `015_provider.sql` cria tabelas separadas e o índice de busca pg_trgm. Valide em PostgreSQL antes da implantação. A imagem inclui FFmpeg e a dependência Hls.js é fixada no package-lock. O backend detecta a configuração e habilita o formulário automaticamente.
+
+## Verificação
+
+Os testes cobrem parser incremental, formato inválido, limites, cifragem e contexto, sessões, troca de senha, isolamento por conta, importação atômica, paginação, séries, SSRF, DNS fixado, redirecionamentos e Range. O teste FFmpeg usa mídia sintética e verifica manifesto e segmentos protegidos. A homologação real deve conferir login, carregamento do catálogo, canal ao vivo, filme, série, saída e navegação por controle remoto no aparelho escolhido.

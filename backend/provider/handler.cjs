@@ -1,0 +1,72 @@
+'use strict';
+const {pipeline}=require('node:stream/promises');
+const {send,readJson,HttpError,createLimiter}=require('../http/handler.cjs');
+const {UUID}=require('../playback/store.cjs');
+const {ProviderError}=require('./network.cjs');
+const {HEADERS}=require('./hls.cjs');
+function createProviderHandler({origin,service,store,network,hls,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
+ function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
+ return async function(req,res){
+  let upstream;
+  try{
+   const url=new URL(req.url,origin),route=url.pathname;
+   if(route==='/api/provider/login'&&req.method==='POST'){
+    sameOrigin(req);if(!limit(req.socket.remoteAddress||'unknown'))return send(res,429,{error:'Muitas tentativas. Aguarde um minuto.'},{'Retry-After':'60'});
+    const body=await readJson(req),result=await service.login(body.username,body.password);
+    return send(res,200,{ok:true,redirect:'/tv.html'},{'Set-Cookie':result.cookie});
+   }
+   const account=await store.find(req.headers.cookie);
+   if(!account)return send(res,401,{error:'Entre com seu usuário e senha.'});
+   if(route==='/api/provider/me'&&req.method==='GET')return send(res,200,{state:account.state,total:account.total});
+   if(route==='/api/provider/logout'&&req.method==='POST'){
+    sameOrigin(req);await hls.logout(account);return send(res,200,{ok:true},{'Set-Cookie':await store.revoke(req.headers.cookie)});
+   }
+   if(route==='/api/provider/catalog'&&req.method==='GET'){
+    const filters=Object.fromEntries(['kind','query','category','cursor','series'].map(k=>[k,url.searchParams.get(k)||'']));
+    if(!['','live','movies','series'].includes(filters.kind)||filters.query.length>100||filters.category.length>120||filters.series.length>300||filters.cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
+    if(!account.generation)return send(res,200,{state:account.state,total:account.total,items:[],next:null,groups:[]});
+    let page;try{page=await store.list(account,filters)}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
+    return send(res,200,{...page,state:account.state,total:account.total,groups:url.searchParams.get('groups')==='1'?await store.groups(account):undefined});
+   }
+   const parts=route.split('/');
+   if(parts.length===6&&parts[3]==='streams'&&UUID.test(parts[4])){
+    if(parts[5]==='stop'&&req.method==='POST'){sameOrigin(req);await hls.stop(account,parts[4]);return send(res,200,{ok:true})}
+    if(['GET','HEAD'].includes(req.method)&&await hls.serve(req,res,account,parts[4],parts[5]))return;
+    return send(res,404,{error:'Transmissão indisponível'});
+   }
+   if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
+    const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
+    if(parts[5]==='play'&&req.method==='POST'){
+     sameOrigin(req);if(!playLimit(account.id))return send(res,429,{error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'});
+     if(item.extension==='mp4'){await hls.prepareDirect?.(account);return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media'})}
+     const id=await hls.start(account,item);return send(res,200,{title:item.title,type:'hls',url:'/api/provider/streams/'+id+'/index.m3u8',stop:'/api/provider/streams/'+id+'/stop'});
+    }
+    if(parts[5]==='media'&&['GET','HEAD'].includes(req.method)){
+     if(item.extension!=='mp4')return send(res,404,{error:'Formato indisponível'});
+     const controller=new AbortController(),abort=()=>controller.abort();res.once('close',abort);
+     try{
+      upstream=await network.open(item.url,{kind:'media',range:req.headers.range,method:req.method,signal:controller.signal});
+      const contentType=(upstream.headers['content-type']||'').split(';')[0].trim().toLowerCase();
+      if(upstream.statusCode!==416&&!['video/mp4','application/octet-stream','binary/octet-stream'].includes(contentType)){upstream.destroy();throw new ProviderError('stream')}
+      const headers={...HEADERS,'Content-Type':'video/mp4','Accept-Ranges':'bytes'};
+      if(/^\d{1,16}$/.test(upstream.headers['content-length']||''))headers['Content-Length']=upstream.headers['content-length'];
+      if(/^bytes (?:\d+-\d+|\*)\/\d+$/.test(upstream.headers['content-range']||''))headers['Content-Range']=upstream.headers['content-range'];
+      res.writeHead(upstream.statusCode,headers);if(req.method==='HEAD'||upstream.statusCode===416){upstream.destroy();return res.end()}
+      await pipeline(upstream,res);return;
+     }finally{res.removeListener('close',abort);controller.abort();upstream?.destroy()}
+    }
+   }
+   return send(res,404,{error:'Não encontrado'});
+  }catch(error){
+   upstream?.destroy();if(res.headersSent){res.destroy();return}
+   if(error instanceof HttpError)return send(res,error.status,{error:error.message});
+   if(error instanceof ProviderError){
+    if(['credentials','invalid_playlist'].includes(error.code))return send(res,401,{error:'Não foi possível validar este usuário e senha.'});
+    if(error.code==='range')return send(res,416,{error:'Intervalo inválido'});
+    return send(res,503,{error:error.code==='busy'?'Aguarde um momento e tente novamente.':'Não foi possível acessar o conteúdo. Tente novamente.'});
+   }
+   logger('seven_tv_provider_request_failed');return send(res,503,{error:'Serviço temporariamente indisponível.'});
+  }
+ };
+}
+module.exports={createProviderHandler};

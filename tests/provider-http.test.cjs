@@ -1,0 +1,24 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http');
+const {Readable}=require('node:stream');
+const {createProviderHandler}=require('../backend/provider/handler.cjs');
+const origin='https://tv.example.test',id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+async function fixture(t,overrides={}){
+ const account={id:'owner',state:'ready',total:1,generation:'generation',sessionId:'session'};
+ const options={origin,service:{login:async()=>({cookie:'__Host-seven_tv_provider=test; Secure; HttpOnly'})},store:{find:async header=>header==='owner'?account:null,list:async a=>{assert.equal(a.id,'owner');return {items:[{id,title:'Movie',kind:'movies'}],next:null}},groups:async()=>['Movies'],item:async(a,itemId)=>itemId===id?{id,title:'Movie',extension:'mp4',url:'https://private.test/user/secret/movie.mp4'}:null,revoke:async()=>''},network:{open:async()=>{const r=Readable.from([Buffer.from('private-media-bytes')]);r.statusCode=206;r.headers={'content-type':'video/mp4','content-range':'bytes 0-18/100','content-length':'19','set-cookie':'must-not-forward'};return r}},hls:{logout:async()=>{},stop:async()=>{},serve:async()=>false},...overrides};
+ const server=http.createServer(createProviderHandler(options));await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ return (path,opts={})=>fetch('http://127.0.0.1:'+server.address().port+path,{...opts,headers:{Origin:origin,...opts.headers}});
+}
+test('provider routes require authenticated session and same-origin login',async t=>{
+ const request=await fixture(t);assert.equal((await request('/api/provider/catalog')).status,401);
+ assert.equal((await request('/api/provider/login',{method:'POST',headers:{Origin:'https://forged.test','Content-Type':'application/json'},body:'{}'})).status,403);
+ const r=await request('/api/provider/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'demo',password:'pass'})});
+ assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/HttpOnly/);assert.doesNotMatch(await r.text(),/pass|private/);
+});
+test('catalog and media expose local paths only and never forward upstream cookies or private URL',async t=>{
+ const request=await fixture(t),headers={Cookie:'owner'};
+ const catalog=await request('/api/provider/catalog?kind=movies&groups=1',{headers});assert.equal(catalog.status,200);assert.doesNotMatch(await catalog.text(),/secret|private\.test/);
+ const play=await request('/api/provider/items/'+id+'/play',{method:'POST',headers});assert.deepEqual(await play.json(),{title:'Movie',type:'mp4',url:'/api/provider/items/'+id+'/media'});
+ const media=await request('/api/provider/items/'+id+'/media',{headers:{...headers,Range:'bytes=0-18'}});assert.equal(media.status,206);assert.equal(media.headers.get('set-cookie'),null);assert.equal(media.headers.get('cache-control'),'private, no-store');assert.equal(await media.text(),'private-media-bytes');
+ assert.equal((await request('/api/provider/items/bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb/media',{headers})).status,404);
+});

@@ -11,6 +11,7 @@
     "migrate": "node db/migrate.cjs"
   },
   "dependencies": {
+    "hls.js": "1.7.5",
     "pg": "8.16.3"
   }
 }

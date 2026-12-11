@@ -1,0 +1,64 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {Readable}=require('node:stream'),{EventEmitter}=require('node:events');
+const {randomBytes}=require('node:crypto');
+const {createVault}=require('../backend/provider/vault.cjs');
+const {parseM3u,sameCredentials}=require('../backend/provider/m3u.cjs');
+const {createProviderNetwork,publicAddress}=require('../backend/provider/network.cjs');
+const {createProviderService}=require('../backend/provider/service.cjs');
+const {cursorFrom}=require('../backend/provider/store.cjs');
+const playlist='#EXTM3U\n#EXTINF:-1 group-title="Canal, notícias",Canal de teste\nhttps://media.test/demo/pass/123\n#EXTINF:-1 group-title="Drama",Série de teste S01 E02\nhttps://media.test/series/demo/pass/45.mp4\n';
+test('streaming M3U parser handles split UTF-8, commas in attributes and series without exposing URLs in metadata fields',async()=>{
+ const bytes=Buffer.from(playlist),chunks=[];for(let i=0;i<bytes.length;i+=3)chunks.push(bytes.subarray(i,i+3));
+ const entries=[];for await(const entry of parseM3u(Readable.from(chunks)))entries.push(entry);
+ assert.equal(entries.length,2);assert.equal(entries[0].category,'Canal, notícias');assert.equal(entries[0].kind,'live');
+ assert.equal(entries[1].seriesTitle,'Série de teste');assert.equal(entries[1].season,1);assert.equal(entries[1].episode,2);
+ assert.equal(sameCredentials(entries[0].url,'demo','pass'),true);assert.equal(sameCredentials(entries[0].url,'demo','other'),false);
+});
+test('parser rejects HTML, empty catalogs, trailing metadata and resource or size limits',async()=>{
+ for(const text of ['<html>denied</html>','#EXTM3U\n','#EXTM3U\n#EXTINF:-1,Missing\n'])await assert.rejects(async()=>{for await(const entry of parseM3u(Readable.from([Buffer.from(text)])))void entry});
+ await assert.rejects(async()=>{for await(const entry of parseM3u(Readable.from([Buffer.from(playlist)]),{maxEntries:1}))void entry});
+ await assert.rejects(async()=>{for await(const entry of parseM3u(Readable.from([Buffer.from(playlist)]),{maxBytes:10}))void entry});
+});
+test('provider vault is randomized, bound to the account and detects tampering',()=>{
+ const vault=createVault(randomBytes(32)),plain='private-credential',a=vault.seal(plain,'account-a'),b=vault.seal(plain,'account-a');
+ assert.notEqual(a,b);assert.equal(vault.open(a,'account-a'),plain);assert.throws(()=>vault.open(a,'account-b'));
+ const changed=Buffer.from(a,'base64');changed[13]^=1;assert.throws(()=>vault.open(changed.toString('base64'),'account-a'));
+ assert.equal(vault.id('stable'),vault.id('stable'));assert.equal(a.includes(plain),false);
+});
+test('public address policy blocks private, loopback, metadata and mapped IPv6 addresses',()=>{
+ for(const address of ['127.0.0.1','10.1.2.3','169.254.169.254','192.168.1.2','100.64.0.1','::1','::ffff:127.0.0.1','fd00::1','2001:db8::1','2002:7f00:1::'])assert.equal(publicAddress(address),false,address);
+ for(const address of ['8.8.8.8','93.184.216.34','2606:4700:4700::1111'])assert.equal(publicAddress(address),true,address);
+});
+function networkFixture(responses,lookup=async()=>[{address:'93.184.216.34',family:4}]){
+ const calls=[];
+ const network=createProviderNetwork({sourceOrigin:'https://source.test',playlistHosts:['media.test'],mediaHosts:['media.test'],redirectHosts:['*.cdn.test'],lookup,requestImpl:(url,options,done)=>{
+  const req=new EventEmitter();req.setTimeout=()=>{};req.end=()=>queueMicrotask(()=>{const value=responses.shift();const stream=Readable.from([Buffer.from(value.body||'media')]);stream.statusCode=value.status;stream.headers=value.headers||{};calls.push({url,options});done(stream)});return req;
+ }});
+ return {network,calls};
+}
+test('network pins DNS, identifies SevenTV, forwards only Range and follows approved CDN redirects',async()=>{
+ const f=networkFixture([{status:302,headers:{location:'https://edge.cdn.test/video'}},{status:206,headers:{'content-type':'video/mp4'}}]);
+ const r=await f.network.open('https://media.test/demo/pass/123',{range:'bytes=0-1023'});r.destroy();
+ assert.equal(f.calls.length,2);assert.deepEqual(f.calls[1].options.headers,{'User-Agent':'SevenTV/0.1',Accept:'*/*',Range:'bytes=0-1023'});
+ await new Promise((resolve,reject)=>f.calls[0].options.lookup('media.test',{},(error,address,family)=>{try{assert.equal(address,'93.184.216.34');assert.equal(family,4);resolve()}catch(e){reject(e)}}));
+});
+test('network rejects SSRF, unsafe redirects, mixed DNS answers and arbitrary ports before requesting',async()=>{
+ for(const target of ['https://127.0.0.1/','https://media.test:22/','file:///etc/passwd','https://user:pass@media.test/']){
+  const f=networkFixture([]);await assert.rejects(f.network.open(target));assert.equal(f.calls.length,0);
+ }
+ const f=networkFixture([{status:302,headers:{location:'https://169.254.169.254/private'}}]);await assert.rejects(f.network.open('https://media.test/video'));assert.equal(f.calls.length,1);
+ const g=networkFixture([],async()=>[{address:'93.184.216.34',family:4},{address:'10.0.0.1',family:4}]);await assert.rejects(g.network.open('https://media.test/video'));assert.equal(g.calls.length,0);
+ const h=networkFixture([{status:302,headers:{location:'https://unapproved.test/private'}}]);await assert.rejects(h.network.open('https://source.test/get.php',{kind:'playlist'}));
+});
+test('provider login authenticates playlist before issuing cookie and imports in the background',async()=>{
+ const vault=createVault(randomBytes(32));let issued=0,imported=[];
+ const store={issue:async(id,credentials)=>{issued++;assert.equal(credentials.password,'pass');return 'safe-cookie'},import:async(id,entries)=>{for await(const entry of entries)imported.push(entry);return {state:'ready'}}};
+ const service=createProviderService({vault,store,network:{sourceOrigin:'https://source.test',validate(){},open:async()=>Readable.from([Buffer.from(playlist)])}});
+ assert.deepEqual(await service.login('demo','pass'),{cookie:'safe-cookie'});await new Promise(resolve=>setImmediate(resolve));assert.equal(issued,1);assert.equal(imported.length,2);await service.close();
+ const denied=createProviderService({vault,store,network:{sourceOrigin:'https://source.test',validate(){},open:async()=>Readable.from([Buffer.from(playlist.replaceAll('/demo/pass/','/other/password/'))])}});
+ await assert.rejects(denied.login('demo','pass'));assert.equal(issued,1);await denied.close();
+});
+test('catalog cursor rejects malformed and oversized values',()=>{
+ for(const value of ['bad',Buffer.from('[]').toString('base64url'),'a'.repeat(2001)])assert.throws(()=>cursorFrom(value));
+});

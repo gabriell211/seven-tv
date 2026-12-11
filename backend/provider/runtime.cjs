@@ -1,0 +1,21 @@
+'use strict';
+const fs=require('node:fs/promises');
+const {createVault}=require('./vault.cjs');
+const {createProviderNetwork}=require('./network.cjs');
+const {createProviderStore}=require('./store.cjs');
+const {createProviderService}=require('./service.cjs');
+const {createProviderHls}=require('./hls.cjs');
+const {createProviderHandler}=require('./handler.cjs');
+function hostList(value){const list=JSON.parse(value||'[]');if(!Array.isArray(list)||list.length>50||list.some(v=>typeof v!=='string'||!/^\*?\.?[a-z0-9.-]+$/.test(v)||v.includes('..')))throw Error('Invalid provider hosts');return list}
+async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}){
+ if(!env.SEVEN_TV_PROVIDER_ORIGIN)return null;
+ if(!env.SEVEN_TV_PROVIDER_KEY_FILE)throw Error('Provider key not configured');
+ const raw=(await fs.readFile(env.SEVEN_TV_PROVIDER_KEY_FILE,'utf8')).trim();if(!/^[a-f0-9]{64}$/.test(raw))throw Error('Invalid provider key');
+ const vault=createVault(Buffer.from(raw,'hex'));
+ const network=createProviderNetwork({sourceOrigin:env.SEVEN_TV_PROVIDER_ORIGIN,playlistHosts:hostList(env.SEVEN_TV_PROVIDER_PLAYLIST_HOSTS),mediaHosts:hostList(env.SEVEN_TV_PROVIDER_MEDIA_HOSTS),redirectHosts:hostList(env.SEVEN_TV_PROVIDER_REDIRECT_HOSTS),allowHttp:env.SEVEN_TV_PROVIDER_ALLOW_HTTP==='true'});
+ const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger});
+ const hls=createProviderHls({network,maxJobs:Number(env.SEVEN_TV_PROVIDER_MAX_STREAMS||4)});
+ await pool.query("UPDATE seven_tv_provider_accounts SET state='error' WHERE state='loading'");
+ return {handle:createProviderHandler({origin,service,store,network,hls,logger}),async close(){await service.close();await hls.close()}};
+}
+module.exports={createProviderRuntime,hostList};
