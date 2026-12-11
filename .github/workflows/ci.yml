@@ -16,6 +16,30 @@ jobs:
       - run: python3 scripts/prepare_tv.py
       - run: SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_tv.py
 
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: seven_tv_test
+          POSTGRES_USER: seventv
+          POSTGRES_PASSWORD: test-only-password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U seventv -d seven_tv_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      SEVEN_TV_TEST_DATABASE_URL: postgresql://seventv:test-only-password@127.0.0.1:5432/seven_tv_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: backend
+      - run: node --test tests/integration/*.test.cjs
+
   android:
     runs-on: ubuntu-latest
     steps:

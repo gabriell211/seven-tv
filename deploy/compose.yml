@@ -27,6 +27,7 @@ services:
     environment:
       SEVEN_TV_SITE_URL: "${SEVEN_TV_SITE_URL:?Set canonical HTTPS origin}"
       SEVEN_TV_BILLING_SITE_URL: "${SEVEN_TV_BILLING_SITE_URL:-https://seven-tv-two.vercel.app}"
+      SEVEN_TV_CHECKOUT_ENABLED: "${SEVEN_TV_CHECKOUT_ENABLED:-false}"
     secrets:
       - db_password
     ports:

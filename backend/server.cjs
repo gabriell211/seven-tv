@@ -21,15 +21,18 @@ const {createHlsServer}=require('./live/hls.cjs');
 const {createPostgresOrders}=require('./payments/postgres-orders.cjs');
 const {createPaymentService}=require('./payments/payment-service.cjs');
 const {paymentCredentials}=require('./payments/infinitepay.cjs');
+const {createOrderStatus}=require('./payments/order-status.cjs');
+const {createWorkerStore}=require('./sigma/worker-store.cjs');
 const origin=process.env.SEVEN_TV_SITE_URL;
 if(!origin||!process.env.DATABASE_URL)throw Error('Configure site origin and database');
 const pool=new Pool({connectionString:process.env.DATABASE_URL,max:10,connectionTimeoutMillis:5000,statement_timeout:10000});
 const payments=process.env.INFINITEPAY_API_KEY_FILE?createPaymentService({orders:createPostgresOrders(pool),credentials:paymentCredentials()}):null;
-// Hard safety gate: never enable new paid checkouts without Sigma provisioning.
+// New paid checkouts require an explicit gate and a recently verified worker.
+const workerHealth=createWorkerStore(pool);
 let handler;
-const handlerOptions=({origin,accounts:createAccounts(pool),sessions:createSessions(pool),payments,admin:createAdminReadModel(pool),catalog:createCatalog(pool),playback:createPlaybackStore(pool),tracks:createTrackStore(pool),live:createLiveStore(pool),library:createLibraryStore(pool),parental:createParental(pool),profiles:createProfiles(pool),devices:createDevices(pool),pairing:createPairing(pool),checkoutReady:()=>false,logger:message=>console.error(message)});
+const handlerOptions=({origin,accounts:createAccounts(pool),sessions:createSessions(pool),payments,orderStatus:createOrderStatus(pool),admin:createAdminReadModel(pool),catalog:createCatalog(pool),playback:createPlaybackStore(pool),tracks:createTrackStore(pool),live:createLiveStore(pool),library:createLibraryStore(pool),parental:createParental(pool),profiles:createProfiles(pool),devices:createDevices(pool),pairing:createPairing(pool),checkoutReady:()=>process.env.SEVEN_TV_CHECKOUT_ENABLED==='true'?workerHealth.ready():false,logger:message=>console.error(message)});
 const web=path.resolve(__dirname,'../apps/web');
-const allowed=new Set(['index.html','acesso.html','assinar.html','pagamento-retorno.html','app.js','catalog.js','style.css','access.js','access.css','subscription.js','subscription.css','subscription-qr.svg','admin.html','admin.css','admin.js','biblioteca.html','library.js','player.html','player.js','player.css','live.html','live.js','series.html','series.js','parental.html','parental.js','profiles.html','profiles.js','devices.html','devices.js','tv-navigation.js','ativar.html','ativar.js']);
+const allowed=new Set(['index.html','acesso.html','assinar.html','assinatura.html','order-status.js','pagamento-retorno.html','app.js','catalog.js','style.css','access.js','access.css','subscription.js','subscription.css','subscription-qr.svg','admin.html','admin.css','admin.js','biblioteca.html','library.js','player.html','player.js','player.css','live.html','live.js','series.html','series.js','parental.html','parental.js','profiles.html','profiles.js','devices.html','devices.js','tv-navigation.js','ativar.html','ativar.js']);
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 const server=http.createServer(async(req,res)=>{
   let pathname;try{pathname=new URL(req.url,origin).pathname}catch{res.writeHead(400);return res.end()}

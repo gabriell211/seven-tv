@@ -30,9 +30,9 @@ function createLimiter({limit=10,windowMs=60000,maxKeys=4096,clock=Date.now}={})
     if(bucket.count>=limit)return false;bucket.count++;return true;
   };
 }
-function createHandler({origin,accounts,sessions,payments=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,tracks=null,streamSubtitle=null,parental=null,profiles=null,devices=null,pairing=null,pairPollLimit=createLimiter({limit:15}),pairIpLimit=createLimiter({limit:180}),parentalLimit=createLimiter({limit:5,windowMs:300000}),checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
+function createHandler({origin,accounts,sessions,payments=null,orderStatus=null,admin=null,catalog=null,playback=null,streamMedia=null,live=null,streamHls=null,library=null,tracks=null,streamSubtitle=null,parental=null,profiles=null,devices=null,pairing=null,pairPollLimit=createLimiter({limit:15}),pairIpLimit=createLimiter({limit:180}),parentalLimit=createLimiter({limit:5,windowMs:300000}),checkoutReady=()=>false,limit=createLimiter(),webhookLimit=createLimiter({limit:60}),logger=()=>{}}){
   const site=new URL(origin);if(site.protocol!=='https:'||site.origin!==origin)throw Error('Canonical HTTPS origin required');
-  const ready=()=>Boolean(payments&&checkoutReady()===true);
+  const ready=async()=>Boolean(payments&&await checkoutReady()===true);
   function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
   function attempt(req,route,limiter=limit){if(!limiter(route+':'+(req.socket.remoteAddress||'unknown')))throw new HttpError(429,'Muitas tentativas')}
   return async function(req,res){
@@ -218,7 +218,14 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
         if(page===null)return send(res,422,{error:'Página inválida'});
         return send(res,200,await admin.list(kind,page));
       }
-      if(method==='GET'&&path==='/api/subscriptions/readiness')return send(res,200,{checkoutEnabled:ready()});
+      if(method==='GET'&&path==='/api/subscriptions/orders/latest'){
+        const account=await sessions.find(req.headers.cookie);
+        if(!account)return send(res,401,{error:'Não autenticado'});
+        if(account.kids)return send(res,403,{error:'Acesso restrito'});
+        if(!orderStatus)return send(res,503,{error:'Consulta indisponível'});
+        return send(res,200,await orderStatus.latest(account.id));
+      }
+      if(method==='GET'&&path==='/api/subscriptions/readiness')return send(res,200,{checkoutEnabled:await ready()});
       if(method==='GET'&&path==='/api/auth/readiness')return send(res,200,{loginEnabled:true});
       if(method==='GET'&&path==='/api/auth/me'){
         const account=await sessions.find(req.headers.cookie);
@@ -236,7 +243,7 @@ function createHandler({origin,accounts,sessions,payments=null,admin=null,catalo
         sameOrigin(req);return send(res,200,{ok:true},{'Set-Cookie':await sessions.revoke(req.headers.cookie)});
       }
       if(method==='POST'&&path==='/api/subscriptions/checkout'){
-        sameOrigin(req);if(!ready())return send(res,503,{error:'Assinaturas indisponíveis'});
+        sameOrigin(req);if(!await ready())return send(res,503,{error:'Assinaturas indisponíveis'});
         attempt(req,'checkout');const b=await readJson(req);
         let username;try{username=usernameFor(b.username);planFor(b.plan);if(!validPassword(b.password))throw Error()}catch{throw new HttpError(422,'Dados inválidos')}
         let account=await accounts.authenticate(username,b.password);
