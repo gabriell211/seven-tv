@@ -43,7 +43,7 @@ test('HLS remux produces protected playlists and segments, owns jobs and cleans 
 });
 test('VOD remux serves an event playlist with retained segments',{skip:!ffmpeg},async t=>{
  const fixture=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc=size=160x90:rate=10','-t','9','-pix_fmt','yuv420p','-c:v','libx264','-g','10','-f','mpegts','pipe:1'],{encoding:null,maxBuffer:10*1024*1024,windowsHide:true});assert.equal(fixture.status,0);
- const hls=createProviderHls({network:{open:async()=>{const stream=Readable.from([fixture.stdout]);stream.statusCode=200;return stream}}});t.after(()=>hls.close());
+ const hls=createProviderHls({maxVodBytes:1024**3,network:{open:async()=>{const stream=Readable.from([fixture.stdout]);stream.statusCode=200;return stream}}});t.after(()=>hls.close());
  const account={id:'vod-owner',sessionId:'vod-session'},id=await hls.start(account,{id:'vod-item',kind:'movies',url:'https://private.test/movie'});
  const server=http.createServer(async(req,res)=>{if(!await hls.serve(req,res,account,id,req.url.slice(1))){res.writeHead(404);res.end()}});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
