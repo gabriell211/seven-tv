@@ -19,7 +19,7 @@ test('provider routes require authenticated session and same-origin login',async
 test('catalog and media expose local paths only and never forward upstream cookies or private URL',async t=>{
  const request=await fixture(t),headers={Cookie:'owner'};
  const catalog=await request('/api/provider/catalog?kind=movies&groups=1',{headers});assert.equal(catalog.status,200);assert.doesNotMatch(await catalog.text(),/secret|private\.test/);
- const play=await request('/api/provider/items/'+id+'/play',{method:'POST',headers});assert.deepEqual(await play.json(),{title:'Movie',type:'mp4',url:'/api/provider/items/'+id+'/media'});
+ const play=await request('/api/provider/items/'+id+'/play',{method:'POST',headers});assert.deepEqual(await play.json(),{title:'Movie',type:'mp4',url:'/api/provider/items/'+id+'/media',resumeAt:0,favorite:false,listed:false});
  const media=await request('/api/provider/items/'+id+'/media',{headers:{...headers,Range:'bytes=0-18'}});assert.equal(media.status,206);assert.equal(media.headers.get('set-cookie'),null);assert.equal(media.headers.get('cache-control'),'private, no-store');assert.equal(await media.text(),'private-media-bytes');
  assert.equal((await request('/api/provider/items/bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb/media',{headers})).status,404);
 });
@@ -38,4 +38,32 @@ test('confirmed upstream 403 hides MP4 and HLS items, while other errors keep th
   assert.equal(catalog.items.length,mode==='temporary'?1:0);
   if(mode!=='temporary')assert.equal((await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}})).status,404);
  });
+});
+
+
+test('artwork is authenticated and an artwork 403 never excludes playable content',async t=>{
+ let excluded=0;const account={id:'owner',generation:'generation'};
+ const store={find:async h=>h==='owner'?account:null,item:async()=>({id,title:'Movie',extension:'mp4',url:'https://private.test/user/pass/film.mp4',artworkUrl:'https://images.test/cover'}),exclude:async()=>{excluded++}};
+ const request=await fixture(t,{store,artwork:{get:async()=>{throw new ProviderError('denied',403)}}});
+ assert.equal((await request('/api/provider/items/'+id+'/art')).status,401);
+ const missing=await request('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(missing.status,404);assert.equal(excluded,0);
+ const ok=await fixture(t,{store,artwork:{get:async()=>({body:Buffer.from([1,2,3]),type:'image/png'})}});
+ const r=await ok('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'private, no-store');assert.equal((await r.arrayBuffer()).byteLength,3);
+ assert.equal((await ok('/api/provider/items/'+id+'/art',{method:'HEAD',headers:{Cookie:'owner'}})).status,200);
+});
+
+
+test('home, saved lists and progress require the owner session and same-origin writes',async t=>{
+ const changes=[],account={id:'owner',generation:'generation'};
+ const store={find:async h=>h==='owner'?account:null,item:async(a,key)=>key===id?{id,kind:'movies',title:'Movie',extension:'mp4',url:'https://media.test/movie',resumeAt:32}:null,save:async(...args)=>changes.push(args),progress:async(...args)=>changes.push(args),home:async a=>({state:'ready',total:1,continueWatching:[{id,resumeAt:32,duration:600}]})};
+ const request=await fixture(t,{store});assert.equal((await request('/api/provider/home')).status,401);
+ const home=await request('/api/provider/home',{headers:{Cookie:'owner'}});assert.equal(home.status,200);assert.equal((await home.json()).continueWatching[0].resumeAt,32);
+ const post=(action,body,originValue=origin)=>request('/api/provider/items/'+id+'/'+action,{method:'POST',headers:{Cookie:'owner',Origin:originValue,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ assert.equal((await post('save',{collection:'favorites',enabled:true},'https://foreign.test')).status,403);assert.equal(changes.length,0);
+ assert.equal((await post('save',{collection:'all-users',enabled:true})).status,422);
+ assert.equal((await post('save',{collection:'favorites',enabled:true})).status,200);assert.equal(changes[0][0].id,'owner');
+ assert.equal((await post('progress',{position:30,duration:600,completed:false})).status,200);assert.equal(changes[1][2],30);
+ for(const value of [{position:-1,duration:600,completed:false},{position:800,duration:600,completed:false},{position:20,duration:null,completed:false},{position:20,duration:600,completed:'yes'}])assert.equal((await post('progress',value)).status,422);
+ const play=await post('play',{});assert.equal((await play.json()).resumeAt,32);
+ assert.equal((await request('/api/provider/items/bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb/progress',{method:'POST',headers:{Cookie:'owner','Content-Type':'application/json'},body:JSON.stringify({position:20,duration:600,completed:false})})).status,404);
 });

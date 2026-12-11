@@ -71,3 +71,12 @@ test('provider login authenticates playlist before issuing cookie and imports in
 test('catalog cursor rejects malformed and oversized values',()=>{
  for(const value of ['bad',Buffer.from('[]').toString('base64url'),'a'.repeat(2001)])assert.throws(()=>cursorFrom(value));
 });
+
+
+test('artwork destinations have their own host policy and never inherit media redirect privileges',async()=>{
+ const f=networkFixture([{status:200}],undefined,{artworkHosts:['images.test'],allowedPorts:[80,443,8080]});
+ (await f.network.open('https://images.test/cover',{kind:'artwork'})).destroy();assert.equal(f.calls.length,1);
+ for(const target of ['https://media.test/cover','https://images.test:8080/cover','https://127.0.0.1/cover'])await assert.rejects(f.network.open(target,{kind:'artwork'}));
+ const redirect=networkFixture([{status:302,headers:{location:'https://93.184.216.34/cover'}}],undefined,{artworkHosts:['images.test']});
+ await assert.rejects(redirect.network.open('https://images.test/cover',{kind:'artwork'}));assert.equal(redirect.calls.length,1);
+});

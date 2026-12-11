@@ -8,7 +8,7 @@ for(const [ip,bits] of [['2001:db8::',32],['2001::',32],['2002::',16],['2001:20:
 function publicAddress(address){const family=isIP(address);return family===4?!blocked.check(address,'ipv4'):family===6&&v6Global.check(address,'ipv6')&&!blocked.check(address,'ipv6')}
 class ProviderError extends Error{constructor(code='unavailable',status=null){super('Provider request unavailable');this.code=code;this.status=status}}
 function hostMatches(host,rule){return rule.startsWith('*.')?host.endsWith('.'+rule.slice(2)):host===rule}
-function createProviderNetwork({sourceOrigin,playlistHosts=[],mediaHosts=[],redirectHosts=[],allowedPorts=[80,443],allowHttp=false,lookup=dns.lookup,requestImpl=null}={}){
+function createProviderNetwork({sourceOrigin,playlistHosts=[],mediaHosts=[],redirectHosts=[],artworkHosts=[],allowedPorts=[80,443],allowHttp=false,lookup=dns.lookup,requestImpl=null}={}){
  if(!Array.isArray(allowedPorts)||!allowedPorts.length||allowedPorts.length>20||allowedPorts.some(p=>!Number.isInteger(p)||p<1||p>65535))throw Error('Invalid provider ports');
  const portAllowed=u=>allowedPorts.includes(u.port?Number(u.port):u.protocol==='https:'?443:80);
  const source=new URL(sourceOrigin);
@@ -19,7 +19,8 @@ function createProviderNetwork({sourceOrigin,playlistHosts=[],mediaHosts=[],redi
   const host=u.hostname.replace(/^\[|\]$/g,'').toLowerCase();
   if(!['http:','https:'].includes(u.protocol)||(!allowHttp&&u.protocol!=='https:')||u.username||u.password||u.hash||!portAllowed(u))throw new ProviderError('destination');
   if(isIP(host)&&!publicAddress(host))throw new ProviderError('destination');
-  const rules=kind==='playlist'?roots:(redirect?[...media,...redirectHosts]:media);
+  if(kind==='artwork'&&u.port&&!['80','443'].includes(u.port))throw new ProviderError('destination');
+  const rules=kind==='artwork'?artworkHosts:kind==='playlist'?roots:(redirect?[...media,...redirectHosts]:media);
   if(!rules.some(rule=>hostMatches(host,rule))&&!(kind==='media'&&redirect&&isIP(host)&&publicAddress(host)))throw new ProviderError('destination');
   return u;
  }

@@ -7,7 +7,7 @@ function ahead(video){
 function hlsOptions(live){return {enableWorker:false,maxBufferLength:live?20:30,maxMaxBufferLength:live?40:45,maxBufferSize:32*1024*1024,backBufferLength:live?10:15}}
 function create(options){
  var video=options.video,now=options.now||Date.now,schedule=options.setTimeout||setTimeout,cancel=options.clearTimeout||clearTimeout;
- var active=true,wanted=true,pending=true,internalPause=false,failed=false,waitingSince=now(),goal=4,retries=0,retryTimer=null,timer=null,restoring=null,reloading=false,phase='loading',handlers={};
+ var active=true,wanted=true,pending=true,internalPause=false,failed=false,waitingSince=now(),goal=4,retries=0,retryTimer=null,timer=null,restoring=Number.isFinite(options.startPosition)&&options.startPosition>0?options.startPosition:null,reloading=false,phase='loading',handlers={};
  function emit(next){if(!active)return;if(next)phase=next;options.onState({phase:phase,ahead:ahead(video),target:goal,retries:retries})}
  function pause(){if(!video.paused){internalPause=true;video.pause()}}
  function fail(){failed=true;wanted=false;pending=false;reloading=false;pause();emit('error')}
@@ -18,7 +18,7 @@ function create(options){
  function check(){
   if(!active)return;
   if(video.ended){wanted=false;pending=false;emit('ended');return}
-  if(!reloading&&restoring!==null){try{video.currentTime=Number.isFinite(video.duration)?Math.min(restoring,Math.max(0,video.duration-.1)):restoring;restoring=null}catch{emit();return}}
+  if(!reloading&&restoring!==null){if(video.readyState<1){emit();return}try{video.currentTime=Number.isFinite(video.duration)?Math.min(restoring,Math.max(0,video.duration-.1)):restoring;restoring=null}catch{emit();return}}
   if(!reloading&&pending&&wanted){
    var seconds=ahead(video),remaining=Number.isFinite(video.duration)?Math.max(0,video.duration-video.currentTime):Infinity;
    var target=Math.min(goal,Math.max(.1,remaining-.1));

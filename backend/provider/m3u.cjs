@@ -8,7 +8,7 @@ function metadata(line){
  if(comma<0)return null;
  const group=/\bgroup-title="([^"]*)"/.exec(line.slice(0,comma));
  const clean=value=>value.replace(/[\u0000-\u001f\u007f]/g,' ').trim();
- return {title:clean(line.slice(comma+1)).slice(0,300),category:clean(group?.[1]||'Outros').slice(0,120)};
+ return {title:clean(line.slice(comma+1)).slice(0,300),category:clean(group?.[1]||'Outros').slice(0,120),logo:/\btvg-logo="([^"]*)"/.exec(line.slice(0,comma))?.[1]||''};
 }
 function sameCredentials(value,username,password){
  try{const u=new URL(value),parts=u.pathname.split('/').map(decodeURIComponent);return parts.some((part,i)=>part===username&&parts[i+1]===password)||(u.searchParams.get('username')===username&&u.searchParams.get('password')===password)}catch{return false}
@@ -21,7 +21,7 @@ async function* lines(stream,maxBytes){
  }
  pending+=decoder.end();if(pending)yield pending;
 }
-async function* parseM3u(stream,{validateUrl,maxBytes=100*1024*1024,maxEntries=500000}={}){
+async function* parseM3u(stream,{validateUrl,validateArtwork,maxBytes=100*1024*1024,maxEntries=500000}={}){
  let header=false,pending=null,count=0;
  for await(let line of lines(stream,maxBytes)){
   line=line.replace(/^\uFEFF/,'').trim();if(!line)continue;
@@ -33,8 +33,10 @@ async function* parseM3u(stream,{validateUrl,maxBytes=100*1024*1024,maxEntries=5
   const kind=u.pathname.startsWith('/movie/')?'movies':u.pathname.startsWith('/series/')?'series':'live';
   const extension=(/\.([a-z0-9]{1,6})$/i.exec(u.pathname)?.[1]||'ts').toLowerCase();
   const episode=kind==='series'?/^(.*?)\s*[-._ ]*S(\d{1,3})\s*E(\d{1,4})(?:\b|[ ._-])/i.exec(pending.title):null;
+  let artworkUrl=null;
+  if(pending.logo&&pending.logo.length<=2048)try{const logo=new URL(pending.logo);if(!['http:','https:'].includes(logo.protocol)||logo.username||logo.password)throw Error();validateArtwork?.(logo.href);artworkUrl=logo.href}catch{}
   if(++count>maxEntries)throw new ProviderError('size');
-  yield {...pending,kind,extension,url:u.href,seriesTitle:episode?.[1]?.trim()||null,season:episode?Number(episode[2]):null,episode:episode?Number(episode[3]):null};pending=null;
+  yield {title:pending.title,category:pending.category,kind,extension,url:u.href,artworkUrl,seriesTitle:episode?.[1]?.trim()||null,season:episode?Number(episode[2]):null,episode:episode?Number(episode[3]):null};pending=null;
  }
  if(!header||!count||pending)throw new ProviderError('invalid_playlist');
 }

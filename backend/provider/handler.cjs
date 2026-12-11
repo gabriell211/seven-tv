@@ -4,7 +4,7 @@ const {send,readJson,HttpError,createLimiter}=require('../http/handler.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {ProviderError}=require('./network.cjs');
 const {HEADERS}=require('./hls.cjs');
-function createProviderHandler({origin,service,store,network,hls,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
+function createProviderHandler({origin,service,store,network,hls,artwork,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
  function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
   let upstream,activeAccount,activeItem;
@@ -22,12 +22,13 @@ function createProviderHandler({origin,service,store,network,hls,limit=createLim
    if(route==='/api/provider/logout'&&req.method==='POST'){
     sameOrigin(req);await hls.logout(account);return send(res,200,{ok:true},{'Set-Cookie':await store.revoke(req.headers.cookie)});
    }
+   if(route==='/api/provider/home'&&req.method==='GET')return send(res,200,await store.home(account));
    if(route==='/api/provider/catalog'&&req.method==='GET'){
-    const filters=Object.fromEntries(['kind','query','category','cursor','series'].map(k=>[k,url.searchParams.get(k)||'']));
-    if(!['','live','movies','series'].includes(filters.kind)||filters.query.length>100||filters.category.length>120||filters.series.length>300||filters.cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
+    const filters=Object.fromEntries(['kind','query','category','cursor','series','collection'].map(k=>[k,url.searchParams.get(k)||'']));
+    if(!['','kids','sports','favorites','watchlist'].includes(filters.collection)||!['','live','movies','series'].includes(filters.kind)||filters.query.length>100||filters.category.length>120||filters.series.length>300||filters.cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
     if(!account.generation)return send(res,200,{state:account.state,total:account.total,items:[],next:null,groups:[]});
     let page;try{page=await store.list(account,filters)}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
-    return send(res,200,{...page,state:account.state,total:account.total,groups:url.searchParams.get('groups')==='1'?await store.groups(account):undefined});
+    return send(res,200,{...page,state:account.state,total:account.total,groups:url.searchParams.get('groups')==='1'?await store.groups(account,filters.kind,filters.collection):undefined});
    }
    const parts=route.split('/');
    if(parts.length===6&&parts[3]==='streams'&&UUID.test(parts[4])){
@@ -37,11 +38,25 @@ function createProviderHandler({origin,service,store,network,hls,limit=createLim
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
     const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
+    if(parts[5]==='art'&&['GET','HEAD'].includes(req.method)){
+     if(!item.artworkUrl||!artwork)return send(res,404,{error:'Imagem indisponível'});
+     try{const art=await artwork.get(item.artworkUrl);res.writeHead(200,{...HEADERS,'Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)}catch{return send(res,404,{error:'Imagem indisponível'})}
+    }
+    if(parts[5]==='progress'&&req.method==='POST'){
+     sameOrigin(req);const b=await readJson(req);
+     if(item.kind==='live'||!Number.isFinite(b.position)||!Number.isFinite(b.duration)||b.position<0||b.duration<=0||b.duration>172800||b.position>b.duration+1||typeof b.completed!=='boolean')return send(res,422,{error:'Progresso inválido'});
+     await store.progress(account,item.id,b.position,b.duration,b.completed);return send(res,200,{ok:true});
+    }
+    if(parts[5]==='save'&&req.method==='POST'){
+     sameOrigin(req);const body=await readJson(req);
+     if(!['favorites','watchlist'].includes(body.collection)||typeof body.enabled!=='boolean')return send(res,422,{error:'Lista inválida'});
+     await store.save(account,item.id,body.collection,body.enabled);return send(res,200,{ok:true});
+    }
     activeItem=item;
     if(parts[5]==='play'&&req.method==='POST'){
      sameOrigin(req);if(!playLimit(account.id))return send(res,429,{error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'});
-     if(item.extension==='mp4'){await hls.prepareDirect?.(account);const probe=await network.open(item.url,{kind:'media',range:'bytes=0-0'});probe.destroy();return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media'})}
-     const id=await hls.start(account,item);return send(res,200,{title:item.title,type:'hls',url:'/api/provider/streams/'+id+'/index.m3u8',stop:'/api/provider/streams/'+id+'/stop'});
+     if(item.extension==='mp4'){await hls.prepareDirect?.(account);const probe=await network.open(item.url,{kind:'media',range:'bytes=0-0'});probe.destroy();return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media',resumeAt:item.resumeAt||0,favorite:!!item.favorite,listed:!!item.listed})}
+     const id=await hls.start(account,item);return send(res,200,{title:item.title,type:'hls',url:'/api/provider/streams/'+id+'/index.m3u8',stop:'/api/provider/streams/'+id+'/stop',favorite:!!item.favorite,listed:!!item.listed});
     }
     if(parts[5]==='media'&&['GET','HEAD'].includes(req.method)){
      if(item.extension!=='mp4')return send(res,404,{error:'Formato indisponível'});
