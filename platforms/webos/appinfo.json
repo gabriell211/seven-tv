@@ -1,9 +1,10 @@
 {
   "id": "com.seven.tv",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "vendor": "Seven",
   "type": "web",
   "main": "index.html",
+  "disableBackHistoryAPI": true,
   "title": "Seven TV",
   "icon": "icon.png"
 }
