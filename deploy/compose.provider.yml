@@ -9,8 +9,13 @@ services:
       SEVEN_TV_PROVIDER_REDIRECT_HOSTS: "${SEVEN_TV_PROVIDER_REDIRECT_HOSTS:-[]}"
       SEVEN_TV_PROVIDER_PORTS: "${SEVEN_TV_PROVIDER_PORTS:-[80,443]}"
       SEVEN_TV_PROVIDER_ARTWORK_HOSTS: "${SEVEN_TV_PROVIDER_ARTWORK_HOSTS:-[]}"
+      SEVEN_TV_PROVIDER_ARTWORK_DIR: /var/cache/seven-tv/artwork
       SEVEN_TV_PROVIDER_KEY_FILE: /run/secrets/provider_key
     secrets: [provider_key]
+    volumes:
+      - provider_artwork:/var/cache/seven-tv/artwork
+volumes:
+  provider_artwork:
 secrets:
   provider_key:
     file: /srv/seven-tv/secrets/provider_key
