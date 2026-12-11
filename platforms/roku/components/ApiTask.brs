@@ -32,7 +32,7 @@ sub request()
         route = "/api/provider/login"
         body = FormatJson({username: m.top.username, password: m.top.password})
     else if op = "provider-catalog"
-        route = "/api/provider/catalog?kind=" + transfer.Escape(m.top.kind) + "&query=" + transfer.Escape(m.top.query) + "&series=" + transfer.Escape(m.top.series) + "&cursor=" + transfer.Escape(m.top.cursor)
+        route = "/api/provider/catalog?kind=" + transfer.Escape(m.top.kind) + "&category=" + transfer.Escape(m.top.category) + "&query=" + transfer.Escape(m.top.query) + "&series=" + transfer.Escape(m.top.series) + "&cursor=" + transfer.Escape(m.top.cursor) + "&groups=1"
         getRequest = true
     else if op = "provider-play"
         uuid = CreateObject("roRegex", "^[a-f0-9-]{36}$", "")

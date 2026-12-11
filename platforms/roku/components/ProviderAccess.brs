@@ -2,6 +2,8 @@ sub providerInit()
     m.username = ""
     m.password = ""
     m.kind = "live"
+    m.category = ""
+    m.groups = []
     m.query = ""
     m.series = ""
     m.cursor = ""
@@ -136,6 +138,7 @@ sub providerResult(result as Object, operation as String)
 end sub
 
 sub providerCatalog(data as Object)
+    if data.groups <> invalid and type(data.groups) = "roArray" then m.groups = data.groups
     m.heading.text = "Sua biblioteca"
     m.description.text = "Canais ao vivo, filmes e séries."
     content = CreateObject("roSGNode", "ContentNode")
@@ -144,9 +147,13 @@ sub providerCatalog(data as Object)
     providerAction(content, "Filmes", "kind:movies")
     providerAction(content, "Séries", "kind:series")
     providerAction(content, "Buscar", "search")
+    label = "Todas as categorias"
+    if m.category <> "" then label = m.category
+    providerAction(content, "Categoria: " + label, "categories")
     for each entry in data.items
         node = content.CreateChild("ContentNode")
         node.title = entry.title
+        if entry.category <> invalid and entry.category <> "" then node.title = entry.title + "  |  " + entry.category
         m.items.Push(entry)
     end for
     m.nextCursor = ""
@@ -162,6 +169,19 @@ sub providerCatalog(data as Object)
     if data.items.Count() = 0 then m.status.text = "Nenhum título encontrado."
 end sub
 
+sub providerCategoryMenu()
+    content = CreateObject("roSGNode", "ContentNode")
+    m.items = []
+    providerAction(content, "Todas as categorias", "category:")
+    for each group in m.groups
+        if group <> invalid and group <> "" then providerAction(content, group, "category:" + group)
+    end for
+    providerAction(content, "Voltar", "category-back")
+    m.menu.content = content
+    m.menu.SetFocus(true)
+    m.status.text = "Escolha uma categoria."
+end sub
+
 sub providerSelect()
     index = m.menu.itemSelected
     if index < 0 or index >= m.items.Count() then return
@@ -174,11 +194,23 @@ sub providerSelect()
         else if action = "search"
             providerKeyboard("search")
             return
+        else if action = "categories"
+            providerCategoryMenu()
+            return
+        else if action = "category-back"
+            startRequest("provider-catalog")
+            return
+        else if Left(action, 9) = "category:"
+            m.category = Mid(action, 10)
+            m.series = ""
+            m.cursor = ""
+            m.cursors = []
         else if action = "logout"
             startRequest("provider-logout")
             return
         else if Left(action, 5) = "kind:"
             m.kind = Mid(action, 6)
+            m.category = ""
             m.series = ""
             m.query = ""
             m.cursor = ""

@@ -55,6 +55,7 @@ sub startRequest(operation as String)
         m.task.username = m.username
         m.task.password = m.password
         m.task.kind = m.kind
+        m.task.category = m.category
         m.task.query = m.query
         m.task.series = m.series
         m.task.cursor = m.cursor
