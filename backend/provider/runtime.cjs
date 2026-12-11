@@ -17,7 +17,8 @@ async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}
  const maxImports=Number(env.SEVEN_TV_PROVIDER_MAX_IMPORTS||2),maxJobs=Number(env.SEVEN_TV_PROVIDER_MAX_STREAMS||4);
  if(!Number.isInteger(maxImports)||maxImports<1||maxImports>4||!Number.isInteger(maxJobs)||maxJobs<1||maxJobs>16)throw Error('Invalid provider capacity');
  const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger,maxImports});
- const hls=createProviderHls({network,maxJobs}),artwork=createArtwork({network});
+ const hls=createProviderHls({network,maxJobs}),artwork=createArtwork({network,directory:env.SEVEN_TV_PROVIDER_ARTWORK_DIR});
+ await artwork.ready;
  await pool.query("UPDATE seven_tv_provider_accounts SET state='error' WHERE state='loading'");
  return {handle:createProviderHandler({origin,service,store,network,hls,artwork,logger}),async close(){await service.close();await hls.close();await artwork.close()}};
 }
