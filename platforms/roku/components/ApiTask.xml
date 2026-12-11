@@ -9,6 +9,7 @@
 <field id="username" type="string"/>
 <field id="password" type="string"/>
 <field id="kind" type="string"/>
+<field id="category" type="string"/>
 <field id="query" type="string"/>
 <field id="series" type="string"/>
 <field id="cursor" type="string"/>
