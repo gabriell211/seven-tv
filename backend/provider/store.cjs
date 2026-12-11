@@ -8,7 +8,10 @@ function tokenFrom(header){const tokens=typeof header==='string'?header.split(';
 function cookie(token,ttl=43200){return NAME+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+ttl}
 function cursorFor(row){return Buffer.from(JSON.stringify([row.title,row.id])).toString('base64url')}
 function cursorFrom(value){if(!value)return null;if(typeof value!=='string'||value.length>2000)throw Error('Invalid cursor');let r;try{r=JSON.parse(Buffer.from(value,'base64url').toString('utf8'))}catch{throw Error('Invalid cursor')}if(!Array.isArray(r)||r.length!==2||typeof r[0]!=='string'||r[0].length>300||!UUID.test(r[1]))throw Error('Invalid cursor');return r}
+function collectionFilter(param){return `(${param}='' OR (${param}='featured' AND category !~* '(adult|xxx|private)') OR (${param}='kids' AND category ~* '(infanti|desenho|anima[çc]|fam[ií]lia)') OR (${param}='sports' AND category ~* '(esport|sport|espn|premiere|nba|futebol|cazetv|zapping)') OR (${param} IN ('favorites','watchlist') AND EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=seven_tv_provider_items.account_id AND saved.item_id=seven_tv_provider_items.id AND saved.collection=${param})))`}
+function artworkPage(rows){return rows.map(row=>{const {artworkId,...item}=row;return {...item,artwork:artworkId?'/api/provider/items/'+artworkId+'/art':null}})}
 function createProviderStore(pool,vault){
+ const homeCache=new Map();function invalidateHome(id){for(const key of homeCache.keys())if(key.startsWith(id+':'))homeCache.delete(key)}
  return {
   async issue(accountId,credentials){
    const version=vault.version(JSON.stringify(credentials)),token=randomBytes(32).toString('hex');
@@ -51,37 +54,74 @@ function createProviderStore(pool,vault){
     await conn.query("UPDATE seven_tv_provider_accounts SET state='error',updated_at=now() WHERE id=$1",[accountId]).catch(()=>{broken=true});throw error;
    }finally{if(locked)await conn.query('SELECT pg_advisory_unlock(hashtextextended($1,71570194))',[accountId]).catch(()=>{broken=true});conn.release(broken)}
   },
-  async list(account,{kind='',query='',category='',cursor='',series=''}={}){
-   const after=cursorFrom(cursor),params=[account.id,account.generation,kind,'%'+normalize(query).replace(/[\\%_]/g,'\\$&')+'%',category,after?.[0]??null,after?.[1]??null,series];
+  async list(account,{kind='',query='',category='',cursor='',series='',collection=''}={}){
+   const after=cursorFrom(cursor),params=[account.id,account.generation,kind,'%'+normalize(query).replace(/[\\%_]/g,'\\$&')+'%',category,after?.[0]??null,after?.[1]??null,series,collection];
    if(kind==='series'&&!series){
     const {rows}=await pool.query(`WITH folders AS (
      SELECT min(id::text)::uuid AS id,coalesce(series_title,title) AS title,'series'::text AS kind,min(category) AS category,
       max(extension) AS extension,max(series_title) AS "seriesTitle",count(*)::int AS "episodeCount",min(id::text) FILTER(WHERE artwork_cipher IS NOT NULL) AS "artworkId"
-     FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind=$3 AND search LIKE $4 AND ($5='' OR category=$5)
+     FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind=$3 AND search LIKE $4 AND ($5='' OR category=$5) AND ${collectionFilter('$8')}
       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      GROUP BY coalesce(series_title,title)
-    ) SELECT * FROM folders WHERE ($6::text IS NULL OR (title,id)>($6,$7::uuid)) ORDER BY title,id LIMIT 41`,params.slice(0,7));
-    const items=rows.slice(0,40).map(row=>{const {artworkId,...item}=row;return {...item,artwork:artworkId?'/api/provider/items/'+artworkId+'/art':null}});return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
+    ) SELECT * FROM folders WHERE ($8<>'featured' OR "artworkId" IS NOT NULL) AND ($6::text IS NULL OR (title,id)>($6,$7::uuid)) ORDER BY title,id LIMIT 41`,params.slice(0,7).concat(collection));
+    const items=artworkPage(rows.slice(0,40));return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
    }
-   const {rows}=await pool.query(`SELECT id,title,kind,category,extension,series_title AS "seriesTitle",season,episode,CASE WHEN artwork_cipher IS NOT NULL THEN id ELSE (SELECT cover.id FROM seven_tv_provider_items cover
+   const {rows}=await pool.query(`SELECT id,title,kind,category,extension,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=seven_tv_provider_items.id AND saved.collection='favorites') AS favorite,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=seven_tv_provider_items.id AND saved.collection='watchlist') AS listed,series_title AS "seriesTitle",season,episode,CASE WHEN artwork_cipher IS NOT NULL THEN id ELSE (SELECT cover.id FROM seven_tv_provider_items cover
      WHERE cover.account_id=$1 AND cover.generation=$2 AND cover.series_title=seven_tv_provider_items.series_title AND cover.artwork_cipher IS NOT NULL
       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions hidden WHERE hidden.account_id=$1 AND hidden.item_id=cover.id) ORDER BY cover.id LIMIT 1) END AS "artworkId" FROM seven_tv_provider_items
     WHERE account_id=$1 AND generation=$2 AND ($3='' OR kind=$3) AND search LIKE $4 AND ($5='' OR category=$5)
      AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
-     AND ($6::text IS NULL OR (title,id)>($6,$7::uuid)) AND ($8='' OR series_title=$8)
+     AND ($6::text IS NULL OR (title,id)>($6,$7::uuid)) AND ($8='' OR series_title=$8) AND ($9<>'featured' OR artwork_cipher IS NOT NULL) AND ${collectionFilter('$9')}
     ORDER BY title,id LIMIT 41`,params);
-   const items=rows.slice(0,40).map(row=>{const {artworkId,...item}=row;return {...item,artwork:artworkId?'/api/provider/items/'+artworkId+'/art':null}});return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
+   const items=artworkPage(rows.slice(0,40));return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
   },
-  async groups(account,kind=''){const {rows}=await pool.query(`SELECT DISTINCT category FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND ($3='' OR kind=$3) AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id) ORDER BY category LIMIT 300`,[account.id,account.generation,kind]);return rows.map(r=>r.category)},
+  async groups(account,kind='',collection=''){const {rows}=await pool.query(`SELECT DISTINCT category FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND ($3='' OR kind=$3) AND ${collectionFilter('$4')} AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id) ORDER BY category LIMIT 300`,[account.id,account.generation,kind,collection]);return rows.map(r=>r.category)},
+  async progress(account,id,position,duration,ended=false){
+   if(!UUID.test(id)||!Number.isFinite(position)||!Number.isFinite(duration)||position<0||duration<=0||duration>172800||position>duration+1||typeof ended!=='boolean')throw Error('Invalid progress');
+   const completed=ended||position>=duration-1;
+   await pool.query(`INSERT INTO seven_tv_provider_progress(account_id,item_id,position_seconds,duration_seconds,completed) VALUES($1,$2,$3,$4,$5) ON CONFLICT(account_id,item_id) DO UPDATE SET position_seconds=EXCLUDED.position_seconds,duration_seconds=EXCLUDED.duration_seconds,completed=EXCLUDED.completed,updated_at=now()`,[account.id,id,Math.min(position,duration),duration,completed]);
+  },
+  async continueWatching(account){
+   const {rows}=await pool.query(`SELECT i.id,i.title,i.kind,i.category,i.series_title AS "seriesTitle",i.season,i.episode,p.position_seconds AS "resumeAt",p.duration_seconds AS duration,coalesce(CASE WHEN i.artwork_cipher IS NOT NULL THEN i.id END,(SELECT cover.id FROM seven_tv_provider_items cover WHERE cover.account_id=$1 AND cover.generation=$2 AND cover.series_title=i.series_title AND cover.artwork_cipher IS NOT NULL AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=cover.id) ORDER BY cover.id LIMIT 1)) AS "artworkId" FROM seven_tv_provider_progress p JOIN seven_tv_provider_items i ON i.account_id=p.account_id AND i.id=p.item_id AND i.generation=$2 WHERE p.account_id=$1 AND NOT p.completed AND p.position_seconds>=5 AND i.kind<>'live' AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=i.id) ORDER BY p.updated_at DESC,i.id LIMIT 12`,[account.id,account.generation]);
+   return artworkPage(rows);
+  },
+  async save(account,id,collection,enabled){
+   if(!UUID.test(id)||!['favorites','watchlist'].includes(collection)||typeof enabled!=='boolean')throw Error('Invalid collection');
+   if(enabled)await pool.query('INSERT INTO seven_tv_provider_saved(account_id,collection,item_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[account.id,collection,id]);
+   else await pool.query('DELETE FROM seven_tv_provider_saved WHERE account_id=$1 AND collection=$2 AND item_id=$3',[account.id,collection,id]);
+   invalidateHome(account.id);
+  },
+  async home(account){
+   const key=account.id+':'+account.generation;let entry=homeCache.get(key);
+   if(!entry||entry.expires<Date.now()){
+    entry={expires:Date.now()+60000,promise:(async()=>{
+   const [movies,series,live,stats]=await Promise.all([
+    this.list(account,{kind:'movies',collection:'featured'}),this.list(account,{kind:'series',collection:'featured'}),
+    pool.query(`SELECT id,title,kind,category,CASE WHEN artwork_cipher IS NOT NULL THEN id END AS "artworkId" FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='live' AND category !~* '(adult|xxx|private)' AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id) ORDER BY title,id LIMIT 1500`,[account.id,account.generation]),
+    pool.query(`WITH visible AS (SELECT account_id,id,kind,title,series_title FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)) SELECT (SELECT count(*)::int FROM visible WHERE kind='live') AS live,(SELECT count(*)::int FROM visible WHERE kind='movies') AS movies,(SELECT count(DISTINCT coalesce(series_title,title))::int FROM visible WHERE kind='series') AS series,(SELECT count(*)::int FROM seven_tv_provider_saved s JOIN visible i ON i.account_id=s.account_id AND i.id=s.item_id WHERE s.collection='favorites') AS favorites,(SELECT count(*)::int FROM seven_tv_provider_saved s JOIN visible i ON i.account_id=s.account_id AND i.id=s.item_id WHERE s.collection='watchlist') AS watchlist`,[account.id,account.generation])
+   ]);
+   const channels=[],used=new Set();for(const brand of ['globo','sbt','record','band','cnn','sportv','espn','tnt','discovery']){const row=live.rows.find(r=>normalize(r.title).includes(brand)&&!used.has(r.id));if(row){used.add(row.id);channels.push(row)}}
+   for(const row of live.rows)if(channels.length<10&&!used.has(row.id)){used.add(row.id);channels.push(row)}
+   const curated=items=>items.filter(i=>!/(adult|xxx|private)/i.test(i.category)).slice(0,10);
+   return {counts:stats.rows[0],channels:artworkPage(channels),movies:curated(movies.items),series:curated(series.items)};
+
+    })()};homeCache.set(key,entry);
+    while(homeCache.size>50)homeCache.delete(homeCache.keys().next().value);
+    entry.promise.catch(()=>{if(homeCache.get(key)===entry)homeCache.delete(key)});
+   }
+   const [data,continueWatching]=await Promise.all([entry.promise,this.continueWatching(account)]);
+   return {...data,state:account.state,total:account.total,continueWatching};
+  },
   async exclude(account,id){
    if(!UUID.test(id))throw Error('Invalid provider item');
    await pool.query('INSERT INTO seven_tv_provider_exclusions(account_id,item_id,status) VALUES($1,$2,403) ON CONFLICT(account_id,item_id) DO NOTHING',[account.id,id]);
+   invalidateHome(account.id);
   },
   async item(account,id){
    if(!UUID.test(id))return null;
-   const {rows}=await pool.query('SELECT id,title,kind,extension,url_cipher,artwork_cipher FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)',[account.id,account.generation,id]);
+   const {rows}=await pool.query(`SELECT id,title,kind,extension,url_cipher,artwork_cipher,series_title AS "seriesTitle",EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='favorites') AS favorite,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='watchlist') AS listed,coalesce((SELECT p.position_seconds FROM seven_tv_provider_progress p WHERE p.account_id=$1 AND p.item_id=$3 AND NOT p.completed),0) AS "resumeAt" FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)`,[account.id,account.generation,id]);
    const item=rows[0];if(!item)return null;
-   return {id:item.id,title:item.title,kind:item.kind,extension:item.extension,url:vault.open(item.url_cipher,account.id+':'+id),artworkUrl:item.artwork_cipher?vault.open(item.artwork_cipher,account.id+':'+id+':artwork'):null};
+   return {id:item.id,title:item.title,kind:item.kind,extension:item.extension,resumeAt:item.resumeAt,favorite:item.favorite,listed:item.listed,seriesTitle:item.seriesTitle,url:vault.open(item.url_cipher,account.id+':'+id),artworkUrl:item.artwork_cipher?vault.open(item.artwork_cipher,account.id+':'+id+':artwork'):null};
   }
  };
 }

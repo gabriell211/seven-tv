@@ -49,3 +49,7 @@ test('closing the player cancels recovery and releases all listeners and timers'
  let reloads=0;const f=fixture(t,{reload(){reloads++}});f.controller.start();f.controller.recover('network');f.controller.dispose();f.advance(10000);
  assert.equal(reloads,0);assert.equal(f.timers.size,0);assert.equal([...f.events.values()].reduce((n,s)=>n+s.size,0),0);
 });
+test('resume waits for metadata and restores the saved position before starting',t=>{
+ const f=fixture(t,{startPosition:32}),v=f.video;v.readyState=0;f.controller.start();assert.equal(v.plays,0);assert.equal(v.currentTime,0);
+ v.readyState=3;v.ranges=[[32,45]];v.dispatch('loadedmetadata');assert.equal(v.currentTime,32);assert.equal(v.paused,false);
+});
