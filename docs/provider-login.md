@@ -47,3 +47,13 @@ Os testes cobrem parser incremental, formato inválido, limites, cifragem e cont
 Um HTTP 403 confirmado durante a preparação ou leitura da mídia registra uma exclusão por cliente e título. Esses títulos deixam de aparecer na busca, paginação, episódios, grupos e total visível, inclusive depois de novas importações. Uma série sem episódios disponíveis também desaparece. A checagem MP4 usa somente um Range mínimo antes de liberar o player. Falhas temporárias, incompatibilidade de codec e erros de origem do navegador não excluem títulos. Web e Roku atualizam a lista quando um título é removido.
 
 Os itens já identificados são verificados e retirados na implantação; novos casos são ocultados quando a reprodução detecta o 403. O serviço não percorre centenas de milhares de vídeos antecipadamente, o que ocuparia as conexões da assinatura.
+
+## Buffer de filmes e séries no player web e Android
+
+O player pré-carrega o vídeo e aguarda uma reserva inicial de 4 segundos. Após uma falta de dados, recompõe até 8 segundos antes de retomar. Vídeos curtos e navegadores que limitam o preload têm saída adaptativa: depois de 8 segundos de espera, uma reserva de pelo menos 1 segundo pode iniciar a reprodução. A pausa manual e a busca enquanto pausado são respeitadas.
+
+MP4 usa o buffer nativo com preload automático e Range. Uma falha de rede pode tentar duas reconexões, com intervalos de 1 e 2 segundos, restaurando a posição após os metadados carregarem. O acesso ao título é revalidado; um título excluído encerra o player e atualiza a biblioteca. Erros de codec pedem uma nova tentativa manual em vez de repetir conexões.
+
+Para HLS de VOD, Hls.js busca uma reserva de 30 segundos, limita a frente a 45 segundos e mantém 15 segundos anteriores, com alvo de memória de 32 MiB. A janela disponível depende do remux e da origem; esses valores não garantem que o fornecedor entregue dados nessa velocidade. O remux de MKV/AVI mantém a limitação de janela móvel já descrita. HLS recupera rede e mídia no motor, com duas tentativas por reprodução. Fechar ou trocar o título elimina temporizadores e callbacks anteriores. O Roku continua utilizando o buffer nativo do aparelho.
+
+Referência da API utilizada: https://raw.githubusercontent.com/video-dev/hls.js/v1.7.5/docs/API.md
