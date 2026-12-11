@@ -13,6 +13,9 @@ function artworkPage(rows){return rows.map(row=>{const {artworkId,...item}=row;r
 function createProviderStore(pool,vault){
  const homeCache=new Map();function invalidateHome(id){for(const key of homeCache.keys())if(key.startsWith(id+':'))homeCache.delete(key)}
  return {
+  async credentials(account){const {rows}=await pool.query('SELECT credentials_cipher FROM seven_tv_provider_accounts WHERE id=$1',[account.id]);return JSON.parse(vault.open(rows[0].credentials_cipher,account.id+':credentials'))},
+  async metadataRead(account,key){const {rows}=await pool.query('SELECT payload,extract(epoch FROM updated_at)*1000 AS updated FROM seven_tv_provider_metadata WHERE account_id=$1 AND item_key=$2',[account.id,key]);return rows[0]?{data:rows[0].payload,expires:Number(rows[0].updated)+86400000}:null},
+  async metadataWrite(account,key,data){await pool.query('INSERT INTO seven_tv_provider_metadata(account_id,item_key,payload) VALUES($1,$2,$3::jsonb) ON CONFLICT(account_id,item_key) DO UPDATE SET payload=EXCLUDED.payload,updated_at=now()',[account.id,key,JSON.stringify(data)])},
   async issue(accountId,credentials){
    const version=vault.version(JSON.stringify(credentials)),token=randomBytes(32).toString('hex');
    await pool.query(`INSERT INTO seven_tv_provider_accounts(id,credentials_cipher,credential_version) VALUES($1,$2,$3)

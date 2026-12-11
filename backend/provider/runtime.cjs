@@ -6,6 +6,7 @@ const {createProviderStore}=require('./store.cjs');
 const {createProviderService}=require('./service.cjs');
 const {createProviderHls}=require('./hls.cjs');
 const {createArtwork}=require('./artwork.cjs');
+const {createMetadata}=require('./metadata.cjs');
 const {createProviderHandler}=require('./handler.cjs');
 function hostList(value){const list=JSON.parse(value||'[]');if(!Array.isArray(list)||list.length>50||list.some(v=>typeof v!=='string'||!/^\*?\.?[a-z0-9.-]+$/.test(v)||v.includes('..')))throw Error('Invalid provider hosts');return list}
 async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}){
@@ -19,7 +20,8 @@ async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}
  const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger,maxImports});
  const hls=createProviderHls({network,maxJobs}),artwork=createArtwork({network,directory:env.SEVEN_TV_PROVIDER_ARTWORK_DIR});
  await artwork.ready;
+ const metadata=createMetadata({network,store});
  await pool.query("UPDATE seven_tv_provider_accounts SET state='error' WHERE state='loading'");
- return {handle:createProviderHandler({origin,service,store,network,hls,artwork,logger}),async close(){await service.close();await hls.close();await artwork.close()}};
+ return {handle:createProviderHandler({origin,service,store,network,hls,artwork,metadata,logger}),async close(){await service.close();await hls.close();await artwork.close();await metadata.close()}};
 }
 module.exports={createProviderRuntime,hostList};

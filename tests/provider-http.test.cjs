@@ -16,6 +16,13 @@ test('provider routes require authenticated session and same-origin login',async
  const r=await request('/api/provider/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'demo',password:'pass'})});
  assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/HttpOnly/);assert.doesNotMatch(await r.text(),/pass|private/);
 });
+
+test('title information requires the owner session and a visible item',async t=>{
+ let calls=0;const request=await fixture(t,{metadata:{get:async(account,item)=>{calls++;assert.equal(account.id,'owner');assert.equal(item.id,id);return {available:true,synopsis:'Sinopse'}}}});
+ assert.equal((await request('/api/provider/items/'+id+'/info')).status,401);assert.equal(calls,0);
+ const response=await request('/api/provider/items/'+id+'/info',{headers:{Cookie:'owner'}});assert.equal(response.status,200);assert.equal((await response.json()).synopsis,'Sinopse');assert.equal(calls,1);
+ assert.equal((await request('/api/provider/items/bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb/info',{headers:{Cookie:'owner'}})).status,404);assert.equal(calls,1);
+});
 test('catalog and media expose local paths only and never forward upstream cookies or private URL',async t=>{
  const request=await fixture(t),headers={Cookie:'owner'};
  const catalog=await request('/api/provider/catalog?kind=movies&groups=1',{headers});assert.equal(catalog.status,200);assert.doesNotMatch(await catalog.text(),/secret|private\.test/);

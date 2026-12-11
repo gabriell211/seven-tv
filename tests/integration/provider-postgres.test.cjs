@@ -30,6 +30,10 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  assert.deepEqual(await store.groups(account,'movies'),['Drama']);assert.deepEqual(await store.groups(account,'series'),['Series']);
  const cipher=(await pool.query('SELECT artwork_cipher FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3',[a,account.generation,item.id])).rows[0].artwork_cipher;assert.equal(cipher.includes('images.test'),false);
  const other=await store.find(otherCookie);assert.equal(await store.item({...other,generation:account.generation},item.id),null);
+ assert.deepEqual(await store.credentials(account),credentials);
+ await store.metadataWrite(account,'movie:'+item.id,{available:true,synopsis:'Sinopse do servidor'});
+ assert.equal((await store.metadataRead(account,'movie:'+item.id)).data.synopsis,'Sinopse do servidor');
+ assert.ok((await store.metadataRead(account,'movie:'+item.id)).expires>Date.now());assert.equal(await store.metadataRead(other,'movie:'+item.id),null);
  const raw=(await pool.query('SELECT credentials_cipher FROM seven_tv_provider_accounts WHERE id=$1',[a])).rows[0];assert.equal(raw.credentials_cipher.includes(credentials.password),false);
  const kept=first.items[1].id,progressItem=(await store.list(account,{query:'Movie 42'})).items[0].id;
  await store.save(account,kept,'favorites',true);await store.save(account,kept,'favorites',true);assert.equal((await store.list(account,{collection:'favorites'})).items.length,1);

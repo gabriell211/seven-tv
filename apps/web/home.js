@@ -30,7 +30,16 @@ function render(data,callbacks){
 }
 var dismissDetails=function(){return false};
 function details(item,callbacks,previous){
- var dialog=document.getElementById('details-panel');dialog.textContent='';dialog.appendChild(image(item));var text=el('div','','details-copy');text.appendChild(el('h2',item.title));text.appendChild(el('p',item.category||''));if(item.episodeCount)text.appendChild(el('p',item.episodeCount+' episódios na biblioteca'));var watch=el('button',item.episodeCount?'Ver episódios':'Assistir agora','primary'),close=el('button','Fechar informações','quiet');watch.type=close.type='button';watch.onclick=function(){dialog.hidden=true;callbacks.open(item,previous)};close.onclick=function(){dialog.hidden=true;if(previous)previous.focus()};dismissDetails=function(){if(dialog.hidden)return false;close.onclick();return true};text.appendChild(watch);text.appendChild(close);dialog.appendChild(text);dialog.hidden=false;close.focus();
+ var dialog=document.getElementById('details-panel');dialog.textContent='';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.appendChild(image(item));var text=el('div','','details-copy');text.appendChild(el('h2',item.title));text.appendChild(el('p',item.category||''));if(item.episodeCount)text.appendChild(el('p',item.episodeCount+' episódios na biblioteca'));
+ var metadata=el('div','','title-metadata');metadata.setAttribute('aria-live','polite');metadata.appendChild(el('p','Carregando informações...'));text.appendChild(metadata);
+ var cancelled=false,controller=new AbortController();function hide(){cancelled=true;controller.abort();dialog.hidden=true}
+ var watch=el('button',item.episodeCount?'Ver episódios':'Assistir agora','primary'),close=el('button','Fechar informações','quiet');watch.type=close.type='button';watch.onclick=function(){hide();callbacks.open(item,previous)};close.onclick=function(){hide();if(previous&&document.contains(previous))previous.focus()};dismissDetails=function(){if(dialog.hidden)return false;close.onclick();return true};text.appendChild(watch);text.appendChild(close);dialog.appendChild(text);dialog.hidden=false;close.focus();
+ fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/info',{credentials:'same-origin',signal:controller.signal}).then(function(r){if(!r.ok)throw Error('metadata');return r.json()}).then(function(data){
+  if(cancelled)return;metadata.textContent='';if(!data.available){metadata.appendChild(el('p','Este título ainda não tem informações adicionais no servidor.'));return}
+  var badges=[];if(data.year)badges.push(data.year);if(data.durationMinutes)badges.push(data.durationMinutes+' min'+(item.episodeCount?' por episódio':''));if(data.rating)badges.push('★ '+data.rating+'/10');if(data.age)badges.push(data.age);if(badges.length)metadata.appendChild(el('p',badges.join(' · '),'metadata-badges'));
+  if(data.synopsis)metadata.appendChild(el('p',data.synopsis,'metadata-synopsis'));
+  [['Gênero',data.genre],['Elenco',data.cast],['Direção',data.director],['País',data.country]].forEach(function(entry){if(!entry[1])return;var line=el('p','');line.appendChild(el('strong',entry[0]+': '));line.appendChild(document.createTextNode(entry[1]));metadata.appendChild(line)});
+ }).catch(function(){if(!cancelled)metadata.textContent='Não foi possível carregar as informações. Tente novamente.'});
 }
-window.SevenTVUI={image:image,icon:icon,renderHome:render,dismissDetails:function(){return dismissDetails()}};
+window.SevenTVUI={image:image,icon:icon,renderHome:render,showDetails:details,dismissDetails:function(){return dismissDetails()}};
 })();

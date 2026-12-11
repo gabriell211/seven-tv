@@ -73,7 +73,7 @@ function loadCatalog(){
    caption.appendChild(el('strong',item.title));caption.appendChild(el('small',item.category||''));
    if(item.episodeCount>1&&!series)caption.appendChild(el('small',item.episodeCount+' episódios')).className='episode-count';
    button.appendChild(caption);
-   button.onclick=function(){if(item.episodeCount&&item.seriesTitle&&!series){series=item.seriesTitle;nodes['section-title'].textContent=series;nodes['back-series'].hidden=false;reset()}else play(item,button)};
+   button.onclick=function(){if(item.kind==='live'){play(item,button);return}window.SevenTVUI.showDetails(item,{open:function(){if(item.episodeCount&&item.seriesTitle&&!series){series=item.seriesTitle;nodes['section-title'].textContent=series;nodes['back-series'].hidden=false;reset()}else play(item,button)}},button)};
    nodes.results.appendChild(button);
   });
   nodes.status.textContent=data.items.length?'':'Nenhum título encontrado.';nextCursor=data.next;nodes.prev.disabled=!history.length;nodes.next.disabled=!nextCursor;nodes.page.textContent='Página '+(history.length+1);
