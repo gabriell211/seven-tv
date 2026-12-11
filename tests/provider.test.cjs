@@ -30,9 +30,9 @@ test('public address policy blocks private, loopback, metadata and mapped IPv6 a
  for(const address of ['127.0.0.1','10.1.2.3','169.254.169.254','192.168.1.2','100.64.0.1','::1','::ffff:127.0.0.1','fd00::1','2001:db8::1','2002:7f00:1::'])assert.equal(publicAddress(address),false,address);
  for(const address of ['8.8.8.8','93.184.216.34','2606:4700:4700::1111'])assert.equal(publicAddress(address),true,address);
 });
-function networkFixture(responses,lookup=async()=>[{address:'93.184.216.34',family:4}]){
+function networkFixture(responses,lookup=async()=>[{address:'93.184.216.34',family:4}],config={}){
  const calls=[];
- const network=createProviderNetwork({sourceOrigin:'https://source.test',playlistHosts:['media.test'],mediaHosts:['media.test'],redirectHosts:['*.cdn.test'],lookup,requestImpl:(url,options,done)=>{
+ const network=createProviderNetwork({sourceOrigin:'https://source.test',playlistHosts:['media.test'],mediaHosts:['media.test'],redirectHosts:['*.cdn.test'],...config,lookup,requestImpl:(url,options,done)=>{
   const req=new EventEmitter();req.setTimeout=()=>{};req.end=()=>queueMicrotask(()=>{const value=responses.shift();const stream=Readable.from([Buffer.from(value.body||'media')]);stream.statusCode=value.status;stream.headers=value.headers||{};calls.push({url,options});done(stream)});return req;
  }});
  return {network,calls};
@@ -50,6 +50,15 @@ test('network rejects SSRF, unsafe redirects, mixed DNS answers and arbitrary po
  const f=networkFixture([{status:302,headers:{location:'https://169.254.169.254/private'}}]);await assert.rejects(f.network.open('https://media.test/video'));assert.equal(f.calls.length,1);
  const g=networkFixture([],async()=>[{address:'93.184.216.34',family:4},{address:'10.0.0.1',family:4}]);await assert.rejects(g.network.open('https://media.test/video'));assert.equal(g.calls.length,0);
  const h=networkFixture([{status:302,headers:{location:'https://unapproved.test/private'}}]);await assert.rejects(h.network.open('https://source.test/get.php',{kind:'playlist'}));
+});
+test('provider ports are explicit and preserve a configured port across playlist and media redirects',async()=>{
+ const denied=networkFixture([]);await assert.rejects(denied.network.open('https://media.test:8080/video'));assert.equal(denied.calls.length,0);
+ const allowed=networkFixture([{status:302,headers:{location:'https://media.test:8080/get.php'}},{status:200}],undefined,{allowedPorts:[80,443,8080]});
+ const playlist=await allowed.network.open('https://source.test/get.php',{kind:'playlist'});playlist.destroy();assert.equal(allowed.calls[1].url.port,'8080');
+ const media=networkFixture([{status:302,headers:{location:'https://edge.cdn.test:8080/video'}},{status:206}],undefined,{allowedPorts:[80,443,8080]});
+ (await media.network.open('https://media.test:8080/video',{range:'bytes=0-1315'})).destroy();assert.equal(media.calls[0].url.port,'8080');assert.equal(media.calls[1].url.port,'8080');
+ const privateHost=networkFixture([],undefined,{allowedPorts:[80,443,8080]});await assert.rejects(privateHost.network.open('https://127.0.0.1:8080/'));assert.equal(privateHost.calls.length,0);
+ for(const allowedPorts of [[],['8080'],[0],[65536],null])assert.throws(()=>createProviderNetwork({sourceOrigin:'https://source.test',allowedPorts}));
 });
 test('provider login authenticates playlist before issuing cookie and imports in the background',async()=>{
  const vault=createVault(randomBytes(32));let issued=0,imported=[];

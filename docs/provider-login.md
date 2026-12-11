@@ -16,7 +16,7 @@ O catálogo é atualizado em cada login. Uma interrupção da importação mant�
 
 ## Rede e reprodução
 
-A origem da playlist, os hosts aceitos na lista e os destinos de redirecionamento são configurados explicitamente pelo operador. O backend mantém o DNS da origem escolhida; não usa DNS geral como fallback. Redirecionamentos legítimos de mídia podem terminar em IP público. Cada conexão verifica endereços públicos, rejeita respostas DNS mistas e fixa a resolução usada na conexão, impedindo acesso a redes privadas e rebinding. São aceitas somente portas 80/443. Cookies e cabeçalhos de autorização do navegador e o token Sigma não são enviados à mídia.
+A origem da playlist, os hosts aceitos na lista e os destinos de redirecionamento são configurados explicitamente pelo operador. O backend mantém o DNS da origem escolhida; não usa DNS geral como fallback. Redirecionamentos legítimos de mídia podem terminar em IP público. Cada conexão verifica endereços públicos, rejeita respostas DNS mistas e fixa a resolução usada na conexão, impedindo acesso a redes privadas e rebinding. As portas padrão são 80/443; portas adicionais usadas pelo servidor, como 8080, exigem configuração explícita em SEVEN_TV_PROVIDER_PORTS. A porta original dos links é preservada. Cookies e cabeçalhos de autorização do navegador e o token Sigma não são enviados à mídia.
 
 O navegador recebe caminhos privados da mesma origem, nunca os links com usuário e senha. MP4 suporta GET, HEAD e Range. Canais MPEG-TS passam pelo FFmpeg com entrada por pipe, vídeo copiado e áudio AAC, gerando HLS com segmentos limitados. Hls.js é servido pelo próprio backend. O arquivo original não é exposto. Cada transmissão HLS exige sessão, fica isolada por conta, tem limite de simultaneidade e é encerrada após inatividade. URLs privadas não são colocadas nos argumentos do FFmpeg.
 
@@ -31,6 +31,7 @@ SEVEN_TV_PROVIDER_ORIGIN=https://dns-proprio.example.com
 SEVEN_TV_PROVIDER_PLAYLIST_HOSTS=["playlist.example.com"]
 SEVEN_TV_PROVIDER_MEDIA_HOSTS=["stream.example.com"]
 SEVEN_TV_PROVIDER_REDIRECT_HOSTS=["cdn.example.com","*.cdn.example.com"]
+SEVEN_TV_PROVIDER_PORTS=[80,443,8080]
 ```
 
 Quando o fornecedor usa HTTP, o operador deve habilitar explicitamente `SEVEN_TV_PROVIDER_ALLOW_HTTP=true`. O frontend continua exigindo HTTPS válido; isso não libera conteúdo misto nem ignora certificados. Gere uma chave hexadecimal aleatória de 32 bytes em `/srv/seven-tv/secrets/provider_key`, com acesso restrito e leitura para o UID do backend, e monte-a como segredo em `/run/secrets/provider_key`. Nunca use credenciais de cliente nos arquivos de configuração versionados.
