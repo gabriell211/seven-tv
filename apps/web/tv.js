@@ -12,7 +12,7 @@ function closePlayer(){
 }
 function play(item,button){
  closePlayer();var sequence=++playSequence;lastFocus=button;nodes['player-panel'].hidden=false;nodes['player-title'].textContent=item.title;nodes['player-status'].textContent='Preparando reprodução...';nodes['close-player'].focus();
- fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/play',{method:'POST',credentials:'same-origin'}).then(function(r){if(!r.ok)throw Error('play');return r.json()}).then(function(data){
+ fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/play',{method:'POST',credentials:'same-origin'}).then(function(r){if(r.status===410||r.status===404)throw Error('unavailable');if(!r.ok)throw Error('play');return r.json()}).then(function(data){
   if(sequence!==playSequence||nodes['player-panel'].hidden){if(data.stop)fetch(data.stop,{method:'POST',credentials:'same-origin'}).catch(function(){});return}
   if(!/^\/api\/provider\/(?:items|streams)\/[a-f0-9-]{36}\/(?:media|index\.m3u8)$/.test(data.url))throw Error('source');
   stopUrl=data.stop||null;nodes.video.hidden=false;
@@ -22,7 +22,7 @@ function play(item,button){
   }else if(data.type==='hls'&&!nodes.video.canPlayType('application/vnd.apple.mpegurl'))throw Error('format');
   else nodes.video.src=data.url;
   nodes['player-status'].textContent='Pressione reproduzir para começar.';nodes.video.play().catch(function(){});
- }).catch(function(){if(sequence!==playSequence)return;nodes['player-status'].textContent='Não foi possível iniciar este conteúdo. Confira sua conexão ou tente outro título.'});
+ }).catch(function(error){if(sequence!==playSequence)return;if(error.message==='unavailable'){closePlayer();load();return}nodes['player-status'].textContent='Não foi possível iniciar este conteúdo. Confira sua conexão ou tente outro título.'});
 }
 function reset(){cursor='';history=[];nextCursor=null;load()}
 function load(){
@@ -49,7 +49,7 @@ Array.prototype.forEach.call(document.querySelectorAll('[data-kind]'),function(b
 nodes.search.onsubmit=function(event){event.preventDefault();if(busy)return;query=nodes.q.value;category=nodes.category.value;reset()};
 nodes['back-series'].onclick=function(){if(busy)return;series='';nodes['back-series'].hidden=true;nodes['section-title'].textContent=names[kind];reset()};
 nodes.prev.onclick=function(){if(busy||!history.length)return;cursor=history.pop();load()};nodes.next.onclick=function(){if(busy||!nextCursor)return;history.push(cursor);cursor=nextCursor;load()};
-nodes['close-player'].onclick=closePlayer;nodes.video.addEventListener('error',function(){nodes['player-status'].textContent='Este conteúdo não pôde ser reproduzido neste aparelho.'});
+nodes['close-player'].onclick=closePlayer;nodes.video.addEventListener('error',function(){nodes['player-status'].textContent='Este conteúdo não pôde ser reproduzido neste aparelho.';if(!nodes['player-panel'].hidden)load()});
 nodes.logout.onclick=function(){closePlayer();fetch('/api/provider/logout',{method:'POST',credentials:'same-origin'}).then(function(){location.replace('acesso.html')}).catch(function(){nodes.status.textContent='Não foi possível sair. Tente novamente.'})};
 window.SevenTVClosePlayer=function(){if(nodes['player-panel'].hidden)return false;closePlayer();return true};
 window.addEventListener('pagehide',function(){clearTimeout(loadingTimer);closePlayer()});document.addEventListener('keydown',function(event){if(event.key==='Escape'&&!nodes['player-panel'].hidden){event.preventDefault();closePlayer()}});load();

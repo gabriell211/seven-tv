@@ -2,6 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http');
 const {Readable}=require('node:stream');
 const {createProviderHandler}=require('../backend/provider/handler.cjs');
+const {ProviderError}=require('../backend/provider/network.cjs');
 const origin='https://tv.example.test',id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 async function fixture(t,overrides={}){
  const account={id:'owner',state:'ready',total:1,generation:'generation',sessionId:'session'};
@@ -21,4 +22,20 @@ test('catalog and media expose local paths only and never forward upstream cooki
  const play=await request('/api/provider/items/'+id+'/play',{method:'POST',headers});assert.deepEqual(await play.json(),{title:'Movie',type:'mp4',url:'/api/provider/items/'+id+'/media'});
  const media=await request('/api/provider/items/'+id+'/media',{headers:{...headers,Range:'bytes=0-18'}});assert.equal(media.status,206);assert.equal(media.headers.get('set-cookie'),null);assert.equal(media.headers.get('cache-control'),'private, no-store');assert.equal(await media.text(),'private-media-bytes');
  assert.equal((await request('/api/provider/items/bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb/media',{headers})).status,404);
+});
+
+
+test('confirmed upstream 403 hides MP4 and HLS items, while other errors keep them visible',async t=>{
+ for(const mode of ['mp4-play','mp4-media','hls-play','temporary'])await t.test(mode,async t=>{
+  let hidden=false;const account={id:'owner',generation:'generation',sessionId:'session'};
+  const store={find:async()=>account,item:async()=>hidden?null:{id,title:'Movie',extension:mode==='hls-play'?'ts':'mp4',url:'https://private.test/user/secret/video'},exclude:async(a,itemId)=>{assert.equal(a.id,'owner');assert.equal(itemId,id);hidden=true},list:async()=>({items:hidden?[]:[{id}],next:null})};
+  const fail=async()=>{throw new ProviderError('denied',mode==='temporary'?503:403)};
+  const request=await fixture(t,{store,network:{open:fail},hls:{start:fail,prepareDirect:async()=>{}}});
+  const route='/api/provider/items/'+id+(mode==='mp4-media'?'/media':'/play');
+  const response=await request(route,{method:mode==='mp4-media'?'GET':'POST',headers:{Cookie:'owner'}});
+  assert.equal(response.status,mode==='temporary'?503:410);assert.doesNotMatch(await response.text(),/403|private.test|secret/);
+  const catalog=await (await request('/api/provider/catalog',{headers:{Cookie:'owner'}})).json();
+  assert.equal(catalog.items.length,mode==='temporary'?1:0);
+  if(mode!=='temporary')assert.equal((await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}})).status,404);
+ });
 });

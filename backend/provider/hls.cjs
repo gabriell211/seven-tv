@@ -44,7 +44,7 @@ function createProviderHls({network,maxJobs=4,spawnImpl=spawn,clock=Date.now}={}
       await wait(200);
      }
      throw new ProviderError('stream');
-    }catch{job.failed=true;await stop(job);throw new ProviderError('stream')}
+    }catch(error){job.failed=true;await stop(job);throw error instanceof ProviderError?error:new ProviderError('stream')}
    })();
    await job.ready;return job.id;
   },

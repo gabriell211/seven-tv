@@ -9,6 +9,7 @@ sub providerInit()
     m.cursors = []
     m.stopPath = ""
     m.selectedId = ""
+    m.refreshAfterStop = false
     m.heading.text = "Entrar na Seven TV"
     m.description.text = "Use o usuário e a senha da sua assinatura."
     m.status.text = ""
@@ -100,6 +101,10 @@ sub providerResult(result as Object, operation as String)
         end if
         providerCatalog(result.data)
     else if operation = "provider-play"
+        if result.status = 410 or result.status = 404
+            startRequest("provider-catalog")
+            return
+        end if
         if result.status <> 200 or result.data = invalid
             m.status.text = "Não foi possível iniciar o conteúdo."
             return
@@ -119,6 +124,11 @@ sub providerResult(result as Object, operation as String)
         m.video.visible = true
         m.video.SetFocus(true)
         m.video.control = "play"
+    else if operation = "provider-stop"
+        if m.refreshAfterStop
+            m.refreshAfterStop = false
+            startRequest("provider-catalog")
+        end if
     else if operation = "provider-logout"
         m.token = ""
         providerInit()
