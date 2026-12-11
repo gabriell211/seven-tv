@@ -63,7 +63,7 @@ function createProviderStore(pool,vault){
      FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind=$3 AND search LIKE $4 AND ($5='' OR category=$5) AND ${collectionFilter('$8')}
       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      GROUP BY coalesce(series_title,title)
-    ) SELECT * FROM folders WHERE ($8<>'featured' OR "artworkId" IS NOT NULL) AND ($6::text IS NULL OR (title,id)>($6,$7::uuid)) ORDER BY title,id LIMIT 41`,params.slice(0,7).concat(collection));
+    ) SELECT * FROM folders WHERE ($8<>'featured' OR "artworkId" IS NOT NULL OR NOT EXISTS(SELECT 1 FROM folders pictured WHERE pictured."artworkId" IS NOT NULL)) AND ($6::text IS NULL OR (title,id)>($6,$7::uuid)) ORDER BY title,id LIMIT 41`,params.slice(0,7).concat(collection));
     const items=artworkPage(rows.slice(0,40));return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
    }
    const {rows}=await pool.query(`SELECT id,title,kind,category,extension,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=seven_tv_provider_items.id AND saved.collection='favorites') AS favorite,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=seven_tv_provider_items.id AND saved.collection='watchlist') AS listed,series_title AS "seriesTitle",season,episode,CASE WHEN artwork_cipher IS NOT NULL THEN id ELSE (SELECT cover.id FROM seven_tv_provider_items cover
@@ -71,7 +71,7 @@ function createProviderStore(pool,vault){
       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions hidden WHERE hidden.account_id=$1 AND hidden.item_id=cover.id) ORDER BY cover.id LIMIT 1) END AS "artworkId" FROM seven_tv_provider_items
     WHERE account_id=$1 AND generation=$2 AND ($3='' OR kind=$3) AND search LIKE $4 AND ($5='' OR category=$5)
      AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
-     AND ($6::text IS NULL OR (title,id)>($6,$7::uuid)) AND ($8='' OR series_title=$8) AND ($9<>'featured' OR artwork_cipher IS NOT NULL) AND ${collectionFilter('$9')}
+     AND ($6::text IS NULL OR (title,id)>($6,$7::uuid)) AND ($8='' OR series_title=$8) AND ($9<>'featured' OR artwork_cipher IS NOT NULL OR NOT EXISTS(SELECT 1 FROM seven_tv_provider_items pictured WHERE pictured.account_id=$1 AND pictured.generation=$2 AND pictured.kind=$3 AND pictured.artwork_cipher IS NOT NULL)) AND ${collectionFilter('$9')}
     ORDER BY title,id LIMIT 41`,params);
    const items=artworkPage(rows.slice(0,40));return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
   },

@@ -46,7 +46,7 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  for(const episode of episodes.items)await store.exclude(account,episode.id);
  account=await store.find(cookie);assert.equal(account.total,44);assert.equal(await store.item(account,item.id),null);
  assert.equal((await store.list(account,{kind:'series'})).items.length,0);assert.deepEqual(await store.groups(account),['Drama']);
- await store.import(b,[entries[0]]);assert.equal((await store.list(await store.find(otherCookie),{kind:'movies'})).items.length,1);
+ await store.import(b,[{...entries[0],artworkUrl:null}]);const withoutArt=await store.home(await store.find(otherCookie));assert.equal(withoutArt.movies.length,1);assert.equal(withoutArt.movies[0].artwork,null);assert.equal((await store.list(await store.find(otherCookie),{kind:'movies'})).items.length,1);
  await store.import(a,entries);account=await store.find(cookie);
  assert.notEqual(account.generation,generation);assert.equal(account.total,44);assert.equal((await store.continueWatching(account))[0].resumeAt,200);assert.equal((await store.list(account,{collection:'watchlist'})).items.length,1);assert.equal(await store.item(account,item.id),null);
  assert.equal((await store.list(account,{kind:'movies',query:'Movie 00'})).items.length,0);
