@@ -12,6 +12,7 @@ sub providerInit()
     m.stopPath = ""
     m.selectedId = ""
     m.refreshAfterStop = false
+    m.top.findNode("subscriptionContact").visible = true
     m.heading.text = "Entrar na Seven TV"
     m.description.text = "Use o usuário e a senha da sua assinatura."
     m.status.text = ""
@@ -81,6 +82,7 @@ sub providerResult(result as Object, operation as String)
         m.password = ""
         if result.status = 200 and result.token <> invalid and result.token <> ""
             m.token = result.token
+            m.top.findNode("subscriptionContact").visible = false
             startRequest("provider-catalog")
         else
             m.status.text = "Não foi possível validar o acesso. Tente novamente."
