@@ -51,7 +51,9 @@ Cada transmissão HLS pertence à sessão que a iniciou. O limite atual é de um
 
 ## Buffer de filmes e séries no player web e Android
 
-Para HLS, o player pré-carrega o vídeo e aguarda uma reserva inicial de 4 segundos. Após uma falta de dados, recompõe até 8 segundos antes de retomar. Vídeos curtos e navegadores que limitam o preload têm saída adaptativa: depois de 8 segundos de espera, uma reserva de pelo menos 1 segundo pode iniciar a reprodução. A pausa manual e a busca enquanto pausado são respeitadas.
+Em navegadores de TV, filmes e séries MP4 usam o elemento de vídeo nativo. Para HLS, o player verifica os dois tipos MIME e prioriza a reprodução nativa em aparelhos compatíveis. No primeiro início o navegador recebe o comando de reprodução sem depender de uma reserva prévia. Se o navegador exigir uma ação, o foco vai para Reproduzir. Se o HLS nativo falhar por formato ou não iniciar em 20 segundos, o modo de compatibilidade tenta a mesma transmissão uma única vez quando disponível. A pausa manual e o fechamento cancelam a troca. A tela Configurações indica o modo HLS inicial.
+
+Para HLS com Hls.js, o player pré-carrega o vídeo e aguarda uma reserva inicial de 4 segundos. Após uma falta de dados, recompõe até 8 segundos antes de retomar. Vídeos curtos e navegadores que limitam o preload têm saída adaptativa: depois de 8 segundos de espera, uma reserva de pelo menos 1 segundo pode iniciar a reprodução. A pausa manual e a busca enquanto pausado são respeitadas.
 
 MP4 usa o buffer nativo com preload automático e Range. Uma falha de rede pode tentar duas reconexões, com intervalos de 1 e 2 segundos, restaurando a posição após os metadados carregarem. O servidor revalida o acesso a cada solicitação de mídia. Erros de codec pedem uma nova tentativa manual em vez de repetir conexões.
 

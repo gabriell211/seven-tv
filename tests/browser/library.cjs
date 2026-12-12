@@ -99,7 +99,7 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
       plays.push(pathname.split('/')[4]);
       if (canPlay)
         return route.fulfill({
-          json: { type: 'mp4', url: '/api/provider/items/' + movie.id + '/media', resumeAt: 0 },
+          json: { type: 'mp4', url: '/api/provider/items/' + plays.at(-1) + '/media', resumeAt: 0 },
         });
       return route.fulfill({ status: 502, json: { code: 'play_destination' } });
     }
@@ -169,6 +169,17 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await page.waitForFunction(() => !document.getElementById('video').paused);
   await key(461);
   assert.equal(await page.isHidden('#player-panel'), true);
+  await click('[data-nav=series]');
+  await visible('.episode-row');
+  await click('.details-actions .primary');
+  await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
+  assert.equal(plays.at(-1), episode.id);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
+  await key(13);
+  await page.waitForFunction(() => document.getElementById('video').paused);
+  await key(13);
+  await page.waitForFunction(() => !document.getElementById('video').paused);
+  await key(461);
   canPlay = false;
   await click('#vod-list');
   await click('[data-nav=live]');
