@@ -16,7 +16,7 @@ function loginOriginAllowed(headers,origin){
 }
 const loginFailureCodes=new Set(['credentials','invalid_playlist','busy','destination','redirect','denied','unavailable']);
 function createProviderHandler({origin,service,store,network,hls,artwork,metadata,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
- function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
+ function sameOrigin(req){if(!loginOriginAllowed(req.headers,origin))throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
   let upstream,playbackRequest=false,loginRequest=false;
   try{
