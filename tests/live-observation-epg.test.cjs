@@ -20,3 +20,16 @@ test('guide decodes provider titles, chooses current and next, rejects malformed
  assert.deepEqual(parseGuide({},now),{available:false,current:null,next:null});
  assert.equal(parseGuide({epg_listings:[row('Expired',now-10000,now-1000)]},now).available,false);
 });
+
+test('stream status and EPG require an authenticated account and selected live item',async t=>{
+ const http=require('node:http'),{createProviderHandler}=require('../backend/provider/handler.cjs');
+ const id='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',account={id:'owner',sessionId:'session'};
+ const handler=createProviderHandler({origin:'https://tv.example.test',service:{},store:{find:async h=>h==='owner'?account:h==='other'?{id:'other',sessionId:'other'}:null,item:async(a,key)=>a===account&&key===id?{id,kind:'live'}:null},network:{},hls:{status:async(a,key)=>a===account&&key===id?{state:'live'}:null},metadata:{guide:async(a,item)=>{assert.equal(a,account);assert.equal(item.id,id);return {available:false,current:null,next:null}}}});
+ const server=http.createServer(handler);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const request=(route,cookie)=>fetch('http://127.0.0.1:'+server.address().port+'/api/provider/'+route,{headers:cookie?{Cookie:cookie}:{}});
+ for(const route of ['streams/'+id+'/status','items/'+id+'/epg']){
+  assert.equal((await request(route)).status,401);
+  assert.equal((await request(route,'other')).status,404);
+  assert.equal((await request(route,'owner')).status,200);
+ }
+});
