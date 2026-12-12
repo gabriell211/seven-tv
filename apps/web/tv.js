@@ -7,7 +7,7 @@ function el(tag,text){var node=document.createElement(tag);node.textContent=text
 function syncSelectedChannel(){Array.prototype.forEach.call(nodes.results.querySelectorAll('[data-channel-id]'),function(button){button.setAttribute('aria-pressed',String(!!playingItem&&playingItem.id===button.getAttribute('data-channel-id')))})}
 function updateLiveModes(){var live=view==='live'||view==='sports';nodes['live-modes'].hidden=!live;nodes['live-description'].hidden=!live;var feed=nodes.results.parentNode;if(live){if(nodes.search.parentNode!==feed)feed.insertBefore(nodes.search,nodes.results);nodes.q.placeholder='Buscar canal na lista...'}else{if(nodes.search.parentNode!==nodes['content-toolbar'])nodes['content-toolbar'].insertBefore(nodes.search,nodes['live-modes']);nodes.q.placeholder='Buscar na sua biblioteca'}document.body.setAttribute('data-live-mode',liveMode);nodes['live-list'].setAttribute('aria-pressed',String(liveMode==='list'));nodes['live-grid'].setAttribute('aria-pressed',String(liveMode==='grid'));nodes['live-favorites'].hidden=view!=='live';nodes['live-favorites'].setAttribute('aria-pressed',String(collection==='favorites'))}
 function isVodCatalog(){return view==='movies'||view==='series'}
-function updateVodModes(){var enabled=isVodCatalog();nodes['vod-modes'].hidden=!enabled;nodes['vod-description'].hidden=!enabled;nodes['vod-description'].textContent=view==='series'?'Explore séries e escolha seus episódios.':'Explore os filmes da sua biblioteca.';document.body.setAttribute('data-vod-mode',vodMode);['all','favorites','watchlist'].forEach(function(key){nodes['vod-'+key].setAttribute('aria-pressed',String(collection===(key==='all'?'':key)))});['grid','list'].forEach(function(key){nodes['vod-'+key].setAttribute('aria-pressed',String(vodMode===key))});if(enabled)nodes.q.placeholder=view==='series'?'Buscar série...':'Buscar filme...'}
+function updateVodModes(){var enabled=isVodCatalog();nodes['vod-modes'].hidden=!enabled;nodes['vod-description'].hidden=!enabled;nodes['vod-description'].textContent=view==='series'?'Explore séries e escolha seus episódios.':'Explore os filmes da sua biblioteca.';document.body.setAttribute('data-vod-mode',vodMode);['all','favorites','watchlist'].forEach(function(key){nodes['vod-'+key].setAttribute('aria-pressed',String(collection===(key==='all'?'':key)))});['grid','list'].forEach(function(key){nodes['vod-'+key].setAttribute('aria-pressed',String(vodMode===key))});if(enabled){nodes.q.placeholder=view==='series'?'Buscar série...':'Buscar filme...';var modes=nodes['vod-modes'];if(nodes.search.parentNode!==modes)modes.insertBefore(nodes.search,modes.lastElementChild)}}
 function closePlayer(){
  var saved=playProgress?playProgress.close():Promise.resolve();playProgress=null;playingItem=null;syncSelectedChannel();nodes['live-programming'].hidden=true;nodes['player-favorite'].disabled=true;nodes['player-watchlist'].disabled=true;nodes['player-feedback'].textContent='';
  playSequence++;if(vod){vod.dispose();vod=null}nodes['buffer-info'].hidden=true;
@@ -61,10 +61,11 @@ function play(item,button){
   if(vod)vod.start();else{nodes['player-status'].textContent='Pressione reproduzir para começar.';nodes.video.play().then(function(){if(sequence===playSequence)nodes['player-status'].textContent=''}).catch(function(){})}
  }).catch(function(error){if(sequence!==playSequence)return;nodes['player-status'].textContent=playbackError(error)});
 }
-function renderGroups(groups){
+function renderGroups(groups,counts){
+ var categoryCounts=new Map((counts&&counts.groups||[]).map(function(row){return [row.category,row.count]}));
  nodes.category.textContent='';nodes['category-list'].textContent='';
  var allLabel=kind==='live'?'Todos os canais':kind==='movies'?'Todos os filmes':kind==='series'?'Todas as séries':'Todas as categorias';var all=el('option',allLabel);all.value='';nodes.category.appendChild(all);
- function add(value,label){var button=el('button',label);button.type='button';button.setAttribute('aria-pressed',String(category===value));button.onclick=function(){if(busy)return;category=value;nodes.category.value=value;updateCategory();reset()};button.setAttribute('data-category',value);nodes['category-list'].appendChild(button)}
+ function add(value,label){var button=el('button',label);button.type='button';if(isVodCatalog()){button.textContent='';var mark=window.SevenTVUI.icon(value?'movies':'series');mark.classList.add('category-icon');button.appendChild(mark);button.appendChild(el('span',label));var total=value?categoryCounts.get(value):counts&&counts.total;if(Number.isFinite(total)){var badge=el('small',total.toLocaleString('pt-BR'));badge.className='category-count';button.appendChild(badge)}}button.setAttribute('aria-pressed',String(category===value));button.onclick=function(){if(busy)return;category=value;nodes.category.value=value;updateCategory();reset()};button.setAttribute('data-category',value);nodes['category-list'].appendChild(button)}
  add('',allLabel);groups.forEach(function(group){var option=el('option',group);option.value=group;nodes.category.appendChild(option);add(group,group)});nodes.category.value=category;
 }
 function updateCategory(){Array.prototype.forEach.call(nodes['category-list'].querySelectorAll('button'),function(button){button.setAttribute('aria-pressed',String(button.getAttribute('data-category')===category))})}
@@ -72,8 +73,9 @@ function reset(){window.SevenTVUI.dismissDetails();cursor='';history=[];nextCurs
 function loadCatalog(){
  if(busy)return;busy=true;clearTimeout(loadingTimer);nodes.prev.disabled=true;nodes.next.disabled=true;nodes.status.textContent='';nodes.results.textContent='';
  var params=new URLSearchParams({kind:kind,query:query,category:category,cursor:cursor,series:series,collection:collection,groups:groupsKind===kind?'0':'1'});
+ if(isVodCatalog())params.set('counts','1');
  fetch('/api/provider/catalog?'+params.toString(),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(r.status===401){location.replace('acesso.html');throw Error('session')}if(!r.ok)throw Error('catalog');return r.json()}).then(function(data){
-  if(data.groups){groupsKind=kind;renderGroups(data.groups)}
+  if(data.groups){groupsKind=kind;renderGroups(data.groups,data.categoryCounts)}
   if(data.state==='loading'&&!data.items.length){nodes.status.textContent='';loadingTimer=setTimeout(load,2500);return}
   if(data.state==='error'&&!data.items.length){nodes.status.textContent='Não foi possível carregar sua biblioteca. Saia e entre novamente para tentar outra vez.';return}
   data.items.forEach(function(item){
@@ -86,15 +88,15 @@ function loadCatalog(){
    button.appendChild(artwork);var caption=el('span','');caption.className='card-caption';
    if(item.kind!=='live')caption.appendChild(el('span',item.episodeCount&&item.seriesTitle&&!series?'SÉRIE':names[item.kind]||'VÍDEO')).className='kind';
    caption.appendChild(el('strong',item.title));caption.appendChild(el('small',item.category||''));
-   if(item.episodeCount&&!series){var count=el('span',item.episodeCount+' episódios');count.className='vod-episode-count';artwork.appendChild(count)}
-   button.appendChild(caption);
+   if(item.episodeCount&&!series){var count=el('span',(item.seasonCount?'T'+item.seasonCount+' · ':'')+item.episodeCount+' episódios');count.className='vod-episode-count';artwork.appendChild(count)}
+   button.appendChild(caption);if(isVodCatalog())button.setAttribute('aria-pressed','false');
    button.onclick=function(){if(item.kind==='live'){play(item,button);return}window.SevenTVUI.showDetails(item,{inline:isVodCatalog(),playEpisode:function(ep,source){play(ep,source)},open:function(){if(item.episodeCount&&item.seriesTitle&&!series){series=item.seriesTitle;nodes['section-title'].textContent=series;nodes['back-series'].hidden=false;reset()}else play(item,button)}},button)};
    if(item.kind==='live'&&kind==='live'){
     button.setAttribute('data-channel-id',item.id);button.setAttribute('aria-pressed',String(!!playingItem&&playingItem.id===item.id));var liveBadge=el('span','● AO VIVO');liveBadge.className='channel-live-badge';button.appendChild(liveBadge);
     var entry=el('div','');entry.className='channel-entry';entry.appendChild(button);var favorite=el('button',item.favorite?'♥':'♡');favorite.type='button';favorite.className='channel-favorite';favorite.setAttribute('data-channel-favorite',item.id);favorite.setAttribute('aria-pressed',String(!!item.favorite));favorite.setAttribute('aria-label','Favoritar '+item.title);favorite.disabled=favoritePending.has(item.id);favorite.onclick=function(){toggleChannelFavorite(item.id,favorite)};entry.appendChild(favorite);nodes.results.appendChild(entry);
    }else nodes.results.appendChild(button);
   });
-  nodes.status.textContent=data.items.length?'':kind==='live'&&collection==='favorites'?'Nenhum canal favorito nesta categoria.':'Nenhum título encontrado.';nextCursor=data.next;nodes.prev.disabled=!history.length;nodes.next.disabled=!nextCursor;nodes.page.textContent='Página '+(history.length+1);
+  nodes.status.textContent=data.items.length?'':kind==='live'&&collection==='favorites'?'Nenhum canal favorito nesta categoria.':'Nenhum título encontrado.';nextCursor=data.next;nodes.prev.disabled=!history.length;nodes.next.disabled=!nextCursor;nodes.page.textContent='Página '+(history.length+1);if(isVodCatalog()&&data.items.length&&!series&&!query&&collection===''&&!history.length&&!document.querySelector('.details-inline:not([hidden])')){var first=nodes.results.querySelector('.poster-card');if(first)first.click()}
  }).catch(function(e){if(e.message!=='session')nodes.status.textContent='Não foi possível consultar a biblioteca. Tente buscar novamente.'}).then(function(){busy=false});
 }
 function load(){
