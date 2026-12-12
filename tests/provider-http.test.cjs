@@ -33,19 +33,19 @@ test('catalog and media expose local paths only and never forward upstream cooki
 
 
 test('upstream 403 keeps MP4 and HLS items visible and reports a temporary source failure',async t=>{
- for(const mode of ['mp4-play','mp4-media','hls-play','temporary'])await t.test(mode,async t=>{
+ for(const mode of ['mp4-media','hls-play','temporary'])await t.test(mode,async t=>{
   let hidden=false;const account={id:'owner',generation:'generation',sessionId:'session'};
   const store={find:async()=>account,item:async()=>hidden?null:{id,title:'Movie',extension:mode==='hls-play'?'ts':'mp4',url:'https://private.test/user/secret/video'},exclude:async(a,itemId)=>{assert.equal(a.id,'owner');assert.equal(itemId,id);hidden=true},list:async()=>({items:hidden?[]:[{id}],next:null})};
   const fail=async()=>{throw new ProviderError('denied',mode==='temporary'?503:403)};
   const request=await fixture(t,{store,network:{open:fail},hls:{start:fail,prepareDirect:async()=>{}}});
-  const route='/api/provider/items/'+id+(mode==='mp4-media'?'/media':'/play');
-  const response=await request(route,{method:mode==='mp4-media'?'GET':'POST',headers:{Cookie:'owner'}});
+  const route='/api/provider/items/'+id+(mode==='hls-play'?'/play':'/media');
+  const response=await request(route,{method:mode==='hls-play'?'POST':'GET',headers:{Cookie:'owner'}});
   assert.equal(response.status,mode==='temporary'?503:502);const body=await response.json();
   if(mode!=='temporary')assert.equal(body.code,'provider_denied');
   assert.doesNotMatch(JSON.stringify(body),/403|private.test|secret/);
   const catalog=await (await request('/api/provider/catalog',{headers:{Cookie:'owner'}})).json();
   assert.equal(catalog.items.length,1);assert.equal(hidden,false);
-  if(mode!=='temporary')assert.equal((await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}})).status,502);
+  if(mode==='hls-play')assert.equal((await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}})).status,502);else assert.equal((await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}})).status,200);
  });
 });
 
@@ -91,14 +91,24 @@ test('series episodes endpoint scopes the season and selected episode playback',
 test('playback failures expose safe diagnostic codes and never leak source URLs or credentials',async t=>{
  for(const scenario of [{reason:'denied',status:401,code:'provider_denied',http:502},{reason:'destination',status:null,code:'play_destination',http:502},{reason:'redirect',status:null,code:'play_redirect',http:502},{reason:'unavailable',status:503,code:'play_unavailable',http:503}]){
   const logs=[],request=await fixture(t,{logger:line=>logs.push(line),network:{open:async()=>{throw new ProviderError(scenario.reason,scenario.status)}}});
-  const response=await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}});
+  const response=await request('/api/provider/items/'+id+'/media',{headers:{Cookie:'owner'}});
   assert.equal(response.status,scenario.http);const body=await response.json();assert.equal(body.code,scenario.code);
-  assert.match(logs[0],new RegExp('^seven_tv_provider_playback_play_'+scenario.reason+(scenario.status?'_'+scenario.status:'')+'$'));
+  assert.match(logs[0],new RegExp('^seven_tv_provider_playback_media_'+scenario.reason+(scenario.status?'_'+scenario.status:'')+'$'));
   assert.doesNotMatch(JSON.stringify({body,logs}),/private\.test|secret|https:/);
  }
 });
-test('unsatisfiable MP4 probe is not reported as successful playback',async t=>{
- const logs=[],request=await fixture(t,{logger:line=>logs.push(line),network:{open:async()=>{const r=Readable.from([]);r.statusCode=416;return r}}});
- const response=await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}});
- assert.equal(response.status,416);assert.equal((await response.json()).code,'play_range');assert.deepEqual(logs,['seven_tv_provider_playback_play_range_416']);
+
+test('MP4 opens directly without probing, streams range bytes, and rejects unauthorized access',async t=>{
+ const calls=[],request=await fixture(t,{network:{open:async(url,options)=>{calls.push(options.range);const r=Readable.from([Buffer.from('video')]);r.statusCode=206;r.headers={'content-type':'video/mp4','content-range':'bytes 0-4/10','content-length':'5'};return r}}});
+ const endpoint='/api/provider/items/'+id;
+ assert.equal((await request(endpoint+'/media')).status,401);
+ assert.equal((await request(endpoint+'/play',{method:'POST',headers:{Cookie:'owner'}})).status,200);
+ assert.deepEqual(calls,[]);
+ const response=await request(endpoint+'/media',{headers:{Cookie:'owner',Range:'bytes=0-4'}});
+ assert.equal(response.status,206);assert.equal(response.headers.get('content-range'),'bytes 0-4/10');assert.equal(await response.text(),'video');assert.deepEqual(calls,['bytes=0-4']);
+});
+test('unsatisfiable media range is forwarded without pretending it is playable',async t=>{
+ const logs=[],request=await fixture(t,{logger:line=>logs.push(line),network:{open:async()=>{const r=Readable.from([]);r.statusCode=416;r.headers={'content-range':'bytes */100'};return r}}});
+ const response=await request('/api/provider/items/'+id+'/media',{headers:{Cookie:'owner',Range:'bytes=200-'}});
+ assert.equal(response.status,416);assert.equal(response.headers.get('content-range'),'bytes */100');assert.deepEqual(logs,['seven_tv_provider_playback_media_range_416']);
 });
