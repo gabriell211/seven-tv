@@ -13,8 +13,15 @@ form.addEventListener('submit',function(e){
   e.preventDefault();if(!enabled||submit.disabled)return;
   submit.disabled=true;loginStatus.textContent='';
   var username=document.getElementById('username').value,password=document.getElementById('password').value;
-  fetch(provider?'/api/provider/login':'/api/auth/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:username,password:password})}).then(function(r){
-    if(!r.ok){loginStatus.textContent=r.status===401?'Usuário ou senha inválidos.':r.status===429?'Muitas tentativas. Aguarde um minuto.':'Acesso temporariamente indisponível.';return null}return r.json()
+  fetch(provider?'/api/provider/login':'/api/auth/login',{method:'POST',mode:'same-origin',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Seven-TV-Login':'1'},body:JSON.stringify({username:username,password:password})}).then(function(r){
+    if(!r.ok){
+      var message=r.status===401?'Usuário ou senha inválidos.':r.status===429?'Muitas tentativas. Aguarde um minuto.':r.status===403?'Não foi possível validar a origem do aplicativo.':'Acesso temporariamente indisponível (HTTP '+r.status+').';
+      return r.json().catch(function(){return null}).then(function(body){
+        if(body&&body.code==='provider_denied')message='O servidor do fornecedor recusou o acesso. Contate o suporte.';
+        if(body&&body.code==='provider_busy')message='Servidor ocupado. Tente novamente em instantes.';
+        loginStatus.textContent=message;return null;
+      });
+    }return r.json()
   }).then(function(r){if(r){if(provider){form.reset();location.replace('tv.html')}else showAccount(r)}}).catch(function(){loginStatus.textContent='Não foi possível conectar.'}).then(function(){submit.disabled=false});
 });
 })();
