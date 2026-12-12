@@ -25,7 +25,7 @@ function playbackError(error){
  return 'Não foi possível iniciar este conteúdo. Confira sua conexão ou tente novamente.';
 }
 function play(item,button){
- closePlayer();if(item.kind==='live')nodes['player-panel'].removeAttribute('data-focus-scope');var sequence=++playSequence;lastFocus=button;playingItem=item;nodes['player-panel'].hidden=false;nodes['preview-placeholder'].hidden=true;nodes['player-panel'].scrollTop=0;nodes['player-title'].textContent=item.title;nodes['player-status'].textContent='Preparando reprodução...';nodes['close-player'].focus();
+ closePlayer();if(item.kind==='live')nodes['player-panel'].removeAttribute('data-focus-scope');var sequence=++playSequence,playbackFailure=null;lastFocus=button;playingItem=item;nodes['player-panel'].hidden=false;nodes['preview-placeholder'].hidden=true;nodes['player-panel'].scrollTop=0;nodes['player-title'].textContent=item.title;nodes['player-status'].textContent='Preparando reprodução...';nodes['close-player'].focus();
  fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/play',{method:'POST',credentials:'same-origin'}).then(playbackResponse).then(function(data){
   if(sequence!==playSequence||nodes['player-panel'].hidden){if(data.stop)fetch(data.stop,{method:'POST',credentials:'same-origin'}).catch(function(){});return}
   if(!/^\/api\/provider\/(?:items|streams)\/[a-f0-9-]{36}\/(?:media|index\.m3u8)$/.test(data.url))throw Error('source');
@@ -38,14 +38,14 @@ function play(item,button){
    if(sequence!==playSequence)return;
    nodes['buffer-info'].textContent='Vídeo pré-carregado: '+Math.floor(state.ahead)+'s';
    var messages={loading:'Preparando o vídeo...',buffering:'Repondo a reserva de vídeo...',recovering:'Reconectando o vídeo...',playing:'Reproduzindo',paused:'Pausado',gesture:'Pressione reproduzir para começar.',ended:'Reprodução concluída.',error:'Não foi possível recuperar o vídeo. Feche e tente abrir novamente.'};
-   var text=messages[state.phase]||'';if(nodes['player-status'].textContent!==text)nodes['player-status'].textContent=text;
+   var text=playbackFailure||messages[state.phase]||'';if(nodes['player-status'].textContent!==text)nodes['player-status'].textContent=text;
   },reload:function(position,reason){
    if(sequence!==playSequence)return;
    if(currentHls){if(reason==='media')currentHls.recoverMediaError();else currentHls.startLoad(position);return}
    fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/play',{method:'POST',credentials:'same-origin'}).then(function(r){
     if(sequence!==playSequence)return null;
     return playbackResponse(r);
-   }).then(function(next){if(!next)return;if(sequence!==playSequence){if(next.stop)fetch(next.stop,{method:'POST',credentials:'same-origin'}).catch(function(){});return}if(!/^\/api\/provider\/(?:items|streams)\/[a-f0-9-]{36}\/(?:media|index\.m3u8)$/.test(next.url))throw Error('source');stopUrl=next.stop||null;data.url=next.url;nodes.video.src=next.url;nodes.video.load()}).catch(function(error){if(sequence!==playSequence||!vod)return;if(error.message==='provider_denied'||error.message==='unavailable'){vod.fail();nodes['player-status'].textContent=playbackError(error)}else vod.recover('network')});
+   }).then(function(next){if(!next)return;if(sequence!==playSequence){if(next.stop)fetch(next.stop,{method:'POST',credentials:'same-origin'}).catch(function(){});return}if(!/^\/api\/provider\/(?:items|streams)\/[a-f0-9-]{36}\/(?:media|index\.m3u8)$/.test(next.url))throw Error('source');stopUrl=next.stop||null;data.url=next.url;nodes.video.src=next.url;nodes.video.load()}).catch(function(error){if(sequence!==playSequence||!vod)return;if(error.message==='provider_denied'||error.message==='unavailable'){playbackFailure=playbackError(error);vod.fail();nodes['player-status'].textContent=playbackFailure}else vod.recover('network')});
   }});
   if(!isLive)playProgress=window.SevenTVProgress.create({video:nodes.video,page:document,send:function(progress){return fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/progress',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify(progress)}).then(function(r){if(!r.ok)throw Error('progress')})}});
   if(data.type==='hls'&&window.Hls&&window.Hls.isSupported()){
