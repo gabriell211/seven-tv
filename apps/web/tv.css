@@ -240,8 +240,8 @@ body[data-view=series] .section-heading h1:before{content:'▣';font-size:27px;c
 .live-settings-panel label{font-size:12px;font-weight:650}
 .live-settings-panel select{width:100%;padding:8px;border:1px solid #ffffff40;border-radius:5px;background:#29252f;color:white}
 .live-settings-panel p{margin:0;color:#bcb6c6;font-size:11px}
-.live-stage.live-controls-idle:not(:focus-within) .live-controls{opacity:0;pointer-events:none}
-.live-stage.live-controls-idle:not(:focus-within){cursor:none}
+.live-stage.live-controls-idle .live-controls{opacity:0;pointer-events:none}
+.live-stage.live-controls-idle{cursor:none}
 .video-stage.live-stage:fullscreen,.video-stage.live-stage.live-expanded{width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;border-radius:0;background:#000}
 .video-stage.live-stage:-webkit-full-screen{width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;border-radius:0;background:#000}
 .video-stage.live-stage.live-expanded{position:fixed;inset:0;z-index:1000}
