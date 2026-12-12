@@ -18,7 +18,7 @@ const loginFailureCodes=new Set(['credentials','invalid_playlist','busy','destin
 function createProviderHandler({origin,service,store,network,hls,artwork,metadata,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
  function sameOrigin(req){if(!loginOriginAllowed(req.headers,origin))throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
-  let upstream,playbackRequest=false,loginRequest=false;
+  let upstream,playbackRequest=false,loginRequest=false,playbackStage='';
   try{
    const url=new URL(req.url,origin),route=url.pathname;
    if(route==='/api/provider/login'&&req.method==='POST'){
@@ -81,10 +81,11 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
      if(!['favorites','watchlist'].includes(body.collection)||typeof body.enabled!=='boolean')return send(res,422,{error:'Lista inválida'});
      await store.save(account,item.id,body.collection,body.enabled);return send(res,200,{ok:true});
     }
-    playbackRequest=['play','media'].includes(parts[5]);
+    playbackRequest=['play','media'].includes(parts[5]);if(playbackRequest)playbackStage=parts[5];
     if(parts[5]==='play'&&req.method==='POST'){
-     sameOrigin(req);if(!playLimit(account.id))return send(res,429,{error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'});
-     if(item.extension==='mp4'){await hls.prepareDirect?.(account);const probe=await network.open(item.url,{kind:'media',range:'bytes=0-0'});probe.destroy();return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media',resumeAt:item.resumeAt||0,favorite:!!item.favorite,listed:!!item.listed})}
+     sameOrigin(req);if(!playLimit(account.id)){logger('seven_tv_provider_playback_play_rate_limit');return send(res,429,{code:'play_rate_limit',error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'})}
+     if(item.extension==='mp4'){await hls.prepareDirect?.(account);// A native video GET is the actual request; avoid an extra connection to the source.
+      return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media',resumeAt:item.resumeAt||0,favorite:!!item.favorite,listed:!!item.listed})}
      const id=await hls.start(account,item);return send(res,200,{title:item.title,type:'hls',url:'/api/provider/streams/'+id+'/index.m3u8',stop:'/api/provider/streams/'+id+'/stop',favorite:!!item.favorite,listed:!!item.listed});
     }
     if(parts[5]==='media'&&['GET','HEAD'].includes(req.method)){
@@ -94,7 +95,9 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
       upstream=await network.open(item.url,{kind:'media',range:req.headers.range,method:req.method,signal:controller.signal});
       const contentType=(upstream.headers['content-type']||'').split(';')[0].trim().toLowerCase();
       if(upstream.statusCode!==416&&!['video/mp4','application/octet-stream','binary/octet-stream'].includes(contentType)){upstream.destroy();throw new ProviderError('stream')}
-      const headers={...HEADERS,'Content-Type':'video/mp4','Accept-Ranges':'bytes'};
+      if(upstream.statusCode===416)logger('seven_tv_provider_playback_media_range_416');
+      const headers={...HEADERS,'Content-Type':'video/mp4'};
+      if(upstream.statusCode===206||upstream.headers['accept-ranges']==='bytes')headers['Accept-Ranges']='bytes';
       if(/^\d{1,16}$/.test(upstream.headers['content-length']||''))headers['Content-Length']=upstream.headers['content-length'];
       if(/^bytes (?:\d+-\d+|\*)\/\d+$/.test(upstream.headers['content-range']||''))headers['Content-Range']=upstream.headers['content-range'];
       res.writeHead(upstream.statusCode,headers);if(req.method==='HEAD'||upstream.statusCode===416){upstream.destroy();return res.end()}
@@ -104,7 +107,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    }
    return send(res,404,{error:'Não encontrado'});
   }catch(error){
-   upstream?.destroy();if(res.headersSent){res.destroy();return}
+   upstream?.destroy();if(playbackRequest){const known=['denied','destination','redirect','range','busy','stream','unavailable'];const reason=error instanceof HttpError?'request_'+error.status:error instanceof ProviderError?(known.includes(error.code)?error.code:'provider_error'):'internal';const status=error instanceof ProviderError&&Number.isInteger(error.status)&&error.status>=400&&error.status<=599?'_'+error.status:'';logger('seven_tv_provider_playback_'+playbackStage+'_'+reason+status)}if(res.headersSent){res.destroy();return}
    if(loginRequest){
     const reason=error instanceof HttpError?'request_'+error.status:error instanceof ProviderError?(loginFailureCodes.has(error.code)?error.code:'provider_error'):'internal';
     const status=error instanceof ProviderError&&Number.isInteger(error.status)&&error.status>=400&&error.status<=599?'_'+error.status:'';
@@ -115,7 +118,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    }
    if(error instanceof HttpError)return send(res,error.status,{error:error.message});
    if(error instanceof ProviderError){
-    if(error.status===403&&playbackRequest)return send(res,502,{code:'provider_denied',error:'A fonte recusou a reprodução deste título. Tente novamente mais tarde.'});
+    if(playbackRequest&&['denied','destination','redirect','range','busy','stream','unavailable'].includes(error.code)){const denied=error.code==='denied'&&[401,403,404].includes(error.status);const code=denied?'provider_denied':'play_'+(error.code==='denied'?'unavailable':error.code);return send(res,error.code==='busy'||error.status===503?503:error.code==='range'?416:502,{code,error:'Não foi possível acessar o conteúdo.'})}
     if(['credentials','invalid_playlist'].includes(error.code))return send(res,401,{error:'Não foi possível validar este usuário e senha.'});
     if(error.code==='range')return send(res,416,{error:'Intervalo inválido'});
     return send(res,503,{error:error.code==='busy'?'Aguarde um momento e tente novamente.':'Não foi possível acessar o conteúdo. Tente novamente.'});

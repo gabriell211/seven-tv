@@ -7,6 +7,7 @@ function ahead(video){
 function hlsOptions(live){return {enableWorker:false,maxBufferLength:live?20:30,maxMaxBufferLength:live?40:45,maxBufferSize:32*1024*1024,backBufferLength:live?10:15}}
 function create(options){
  var video=options.video,now=options.now||Date.now,schedule=options.setTimeout||setTimeout,cancel=options.clearTimeout||clearTimeout;
+ var direct=options.direct===true;
  var active=true,wanted=true,pending=true,internalPause=false,failed=false,waitingSince=now(),goal=4,retries=0,retryTimer=null,timer=null,restoring=Number.isFinite(options.startPosition)&&options.startPosition>0?options.startPosition:null,reloading=false,phase='loading',handlers={};
  function emit(next){if(!active)return;if(next)phase=next;options.onState({phase:phase,ahead:ahead(video),target:goal,retries:retries})}
  function pause(){if(!video.paused){internalPause=true;video.pause()}}
@@ -22,7 +23,7 @@ function create(options){
   if(!reloading&&pending&&wanted){
    var seconds=ahead(video),remaining=Number.isFinite(video.duration)?Math.max(0,video.duration-video.currentTime):Infinity;
    var target=Math.min(goal,Math.max(.1,remaining-.1));
-   if(video.readyState>=3&&(seconds>=target||(now()-waitingSince>=8000&&seconds>=1)))attempt();
+   if(direct?video.readyState>=2:video.readyState>=3&&(seconds>=target||(now()-waitingSince>=8000&&seconds>=1)))attempt();
   }
   emit();
  }
@@ -44,8 +45,8 @@ function create(options){
  handlers.play=function(){if(!active)return;wanted=true;if(pending)check()};
  handlers.playing=function(){if(!active)return;if(pending){pause();check()}else emit('playing')};
  handlers.pause=function(){if(!active)return;if(internalPause){internalPause=false;return}if(video.error||reloading)return;wanted=false;pending=false;if(retryTimer!==null){cancel(retryTimer);retryTimer=null;reloading=false}emit('paused')};
- handlers.waiting=function(){wait(8)};
- handlers.seeking=function(){if(wanted)wait(4)};
+ handlers.waiting=function(){if(direct){if(wanted&&!failed&&!reloading)emit('buffering')}else wait(8)};
+ handlers.seeking=function(){if(wanted){if(direct)emit('buffering');else wait(4)}};
  handlers.seeked=check;
  handlers.ended=function(){wanted=false;pending=false;emit('ended')};
  handlers.error=function(){if(video.error&&video.error.code===2)recover('network');else fail()};

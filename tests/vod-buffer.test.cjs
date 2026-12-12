@@ -61,3 +61,10 @@ test('explicit pause during initial buffering prevents autoplay until user resum
  f.controller.requestPlay();assert.equal(v.plays,1);assert.equal(f.controller.wantsPlayback(),true);
  f.controller.requestPause();assert.equal(v.paused,true);assert.equal(f.controller.wantsPlayback(),false);
 });
+
+test('native MP4 starts without a fixed buffer reserve and does not pause on waiting or seek',t=>{
+ const f=fixture(t,{direct:true}),v=f.video;v.readyState=2;v.ranges=[];f.controller.start();
+ assert.equal(v.plays,1);assert.equal(v.paused,false);
+ v.dispatch('waiting');v.dispatch('seeking');assert.equal(v.paused,false);assert.equal(v.plays,1);
+ f.controller.requestPause();v.dispatch('progress');assert.equal(v.paused,true);assert.equal(v.plays,1);
+});
