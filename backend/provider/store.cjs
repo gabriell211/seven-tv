@@ -78,6 +78,21 @@ function createProviderStore(pool,vault){
     ORDER BY title,id LIMIT 41`,params);
    const items=artworkPage(rows.slice(0,40));return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
   },
+  async episodes(account,seriesTitle,{season='',cursor=''}={}){
+   const after=cursorFrom(cursor);
+   const [page,seasons]=await Promise.all([
+    pool.query(`SELECT id,title,kind,category,series_title AS "seriesTitle",season,episode,CASE WHEN artwork_cipher IS NOT NULL THEN id END AS "artworkId"
+     FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND series_title=$3
+     AND ($4='' OR ($4='unknown' AND season IS NULL) OR season::text=$4)
+     AND ($5::text IS NULL OR (title,id)>($5,$6::uuid))
+     AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
+     ORDER BY title,id LIMIT 41`,[account.id,account.generation,seriesTitle,season,after?.[0]??null,after?.[1]??null]),
+    pool.query(`SELECT season,count(*)::int AS count FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND series_title=$3
+     AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
+     GROUP BY season ORDER BY season NULLS LAST`,[account.id,account.generation,seriesTitle])
+   ]);
+   const items=artworkPage(page.rows.slice(0,40));return {items,next:page.rows.length>40?cursorFor(items.at(-1)):null,seasons:seasons.rows};
+  },
   async groups(account,kind='',collection=''){const {rows}=await pool.query(`SELECT DISTINCT category FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND ($3='' OR kind=$3) AND ${collectionFilter('$4')} AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id) ORDER BY category LIMIT 300`,[account.id,account.generation,kind,collection]);return rows.map(r=>r.category)},
   async progress(account,id,position,duration,ended=false){
    if(!UUID.test(id)||!Number.isFinite(position)||!Number.isFinite(duration)||position<0||duration<=0||duration>172800||position>duration+1||typeof ended!=='boolean')throw Error('Invalid progress');
