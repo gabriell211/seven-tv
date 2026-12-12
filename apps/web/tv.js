@@ -143,7 +143,7 @@ function playbackError(error){
  if(error.message==='unavailable')return 'Este título não está mais disponível no catálogo. Escolha outro conteúdo.';
  return 'Não foi possível iniciar este conteúdo. Confira sua conexão ou tente novamente.';
 }
-function play(item,button){
+function play(item,button,fromStart){
  closePlayer();if(item.kind!=='live')window.SevenTVUI.dismissDetails(false);if(item.kind==='live')nodes['player-panel'].removeAttribute('data-focus-scope');else nodes['player-panel'].setAttribute('data-focus-scope','');var sequence=++playSequence,playbackFailure=null;lastFocus=button;playingItem=item;nodes['player-panel'].hidden=false;nodes['preview-placeholder'].hidden=true;nodes['player-panel'].scrollTop=0;nodes['player-title'].textContent=item.title;nodes['player-status'].textContent='';nodes['player-label'].textContent=item.kind==='live'?'':'SEVEN TV';nodes['live-programming'].hidden=item.kind!=='live';setLiveControls(item.kind==='live');setVodControls(item.kind!=='live');syncSelectedChannel();if(item.kind!=='live')nodes['close-player'].focus();else if(button&&document.contains(button)&&button.getClientRects().length)button.focus();
  fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/play',{method:'POST',mode:'same-origin',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Seven-TV-Login':'1'},body:'{}'}).then(playbackResponse).then(function(data){
   if(sequence!==playSequence||nodes['player-panel'].hidden){if(data.stop)fetch(data.stop,{method:'POST',mode:'same-origin',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Seven-TV-Login':'1'},body:'{}'}).catch(function(){});return}
@@ -153,7 +153,7 @@ function play(item,button){
   var isLive=item.kind==='live',currentHls=null;
   nodes.video.preload=isLive?'metadata':'auto';if(isLive)nodes['player-panel'].removeAttribute('data-focus-scope');else nodes['player-panel'].setAttribute('data-focus-scope','');
   nodes['buffer-info'].hidden=isLive;
-  if(!isLive)vod=window.SevenTVVodBuffer.create({video:nodes.video,restorePosition:data.type==='mp4',startPosition:data.type==='mp4'?data.resumeAt:0,onState:function(state){
+  if(!isLive)vod=window.SevenTVVodBuffer.create({video:nodes.video,restorePosition:data.type==='mp4',startPosition:data.type==='mp4'&&!fromStart?data.resumeAt:0,onState:function(state){
    if(sequence!==playSequence)return;
    nodes['buffer-info'].textContent='Vídeo pré-carregado: '+Math.floor(state.ahead)+'s';
    syncVodControls();var messages={loading:'',buffering:'Carregando vídeo…',recovering:'Reconectando…',playing:'',paused:'',gesture:'Pressione reproduzir para começar.',ended:'Reprodução concluída.',error:'Não foi possível recuperar o vídeo. Feche e tente abrir novamente.'};
@@ -186,9 +186,10 @@ function renderGroups(groups,counts){
 function updateCategory(){Array.prototype.forEach.call(nodes['category-list'].querySelectorAll('button'),function(button){button.setAttribute('aria-pressed',String(button.getAttribute('data-category')===category))})}
 function reset(){window.SevenTVUI.dismissDetails();cursor='';history=[];nextCursor=null;load()}
 function bindCatalogCard(button,item){
- function preview(){window.SevenTVUI.showDetails(item,{inline:isVodCatalog(),playEpisode:function(ep,source){play(ep,source)},open:function(){if(item.episodeCount&&item.seriesTitle&&!series){series=item.seriesTitle;nodes['section-title'].textContent=series;nodes['back-series'].hidden=false;reset()}else play(item,button)}},button)}
- button.onclick=function(){if(item.kind==='live'){play(item,button);return}preview()};
- if(isVodCatalog()&&item.kind!=='live')button.addEventListener('focus',function(){if(nodes['player-panel'].hidden&&!window.SevenTVUI.isRestoringDetailsFocus())preview()});
+ function preview(focusPrimary){window.SevenTVUI.showDetails(item,{inline:isVodCatalog(),playEpisode:function(ep,source,fromStart){play(ep,source,fromStart)},open:function(){if(item.episodeCount&&item.seriesTitle&&!series){series=item.seriesTitle;nodes['section-title'].textContent=series;nodes['back-series'].hidden=false;reset()}else play(item,button)}},button,!!focusPrimary)}
+ button.onclick=function(){if(item.kind==='live'){play(item,button);return}preview(true)};
+ if(isVodCatalog()&&item.kind!=='live')button.addEventListener('focus',function(){if(nodes['player-panel'].hidden&&!window.SevenTVUI.isRestoringDetailsFocus())preview(false)});
+ return preview;
 }
 function loadCatalog(){
  if(busy)return;busy=true;window.SevenTVUI.dismissDetails(false);clearTimeout(loadingTimer);nodes.prev.disabled=true;nodes.next.disabled=true;nodes.status.textContent='';nodes.results.textContent='';
@@ -198,6 +199,7 @@ function loadCatalog(){
   if(data.groups){groupsKind=kind;renderGroups(data.groups,data.categoryCounts)}
   if(data.state==='loading'&&!data.items.length){nodes.status.textContent='';loadingTimer=setTimeout(load,2500);return}
   if(data.state==='error'&&!data.items.length){nodes.status.textContent='Não foi possível carregar sua biblioteca. Saia e entre novamente para tentar outra vez.';return}
+  var firstPreview=null;
   data.items.forEach(function(item){
    var button=el('button','');button.type='button';button.className='tv-card '+(item.kind==='live'?'channel-card':'poster-card');
    var artwork=window.SevenTVUI.image(item);
@@ -206,13 +208,13 @@ function loadCatalog(){
    caption.appendChild(el('strong',item.title));caption.appendChild(el('small',item.category||''));
    if(item.episodeCount&&!series){var count=el('span',(item.seasonCount?'T'+item.seasonCount+' · ':'')+item.episodeCount+' episódios');count.className='vod-episode-count';artwork.appendChild(count)}
    button.appendChild(caption);if(isVodCatalog())button.setAttribute('aria-pressed','false');
-   bindCatalogCard(button,item);
+   var preview=bindCatalogCard(button,item);if(!firstPreview&&item.kind!=='live')firstPreview=preview;
    if(item.kind==='live'&&kind==='live'){
     button.setAttribute('data-channel-id',item.id);button.setAttribute('aria-pressed',String(!!playingItem&&playingItem.id===item.id));var liveBadge=el('span','');liveBadge.className='channel-live-badge';liveBadge.hidden=true;liveBadge.setAttribute('data-live-state','unknown');button.appendChild(liveBadge);
     var entry=el('div','');entry.className='channel-entry';entry.appendChild(button);var favorite=el('button',item.favorite?'♥':'♡');favorite.type='button';favorite.className='channel-favorite';favorite.setAttribute('data-channel-favorite',item.id);favorite.setAttribute('aria-pressed',String(!!item.favorite));favorite.setAttribute('aria-label','Favoritar '+item.title);favorite.disabled=favoritePending.has(item.id);favorite.onclick=function(){toggleChannelFavorite(item.id,favorite)};entry.appendChild(favorite);nodes.results.appendChild(entry);
    }else nodes.results.appendChild(button);
   });
-  nodes.status.textContent=data.items.length?'':kind==='live'&&collection==='favorites'?'Nenhum canal favorito nesta categoria.':'Nenhum título encontrado.';nextCursor=data.next;nodes.prev.disabled=!history.length;nodes.next.disabled=!nextCursor;nodes.page.textContent='Página '+(history.length+1);if(isVodCatalog()&&data.items.length&&nodes['player-panel'].hidden&&!document.querySelector('.details-inline:not([hidden])')){var first=nodes.results.querySelector('.poster-card');if(first)first.click()}
+  nodes.status.textContent=data.items.length?'':kind==='live'&&collection==='favorites'?'Nenhum canal favorito nesta categoria.':'Nenhum título encontrado.';nextCursor=data.next;nodes.prev.disabled=!history.length;nodes.next.disabled=!nextCursor;nodes.page.textContent='Página '+(history.length+1);if(isVodCatalog()&&data.items.length&&nodes['player-panel'].hidden&&!document.querySelector('.details-inline:not([hidden])')){if(firstPreview)firstPreview(false)}
  }).catch(function(e){if(e.message!=='session')nodes.status.textContent='Não foi possível consultar a biblioteca. Tente buscar novamente.'}).then(function(){busy=false});
 }
 function load(){
