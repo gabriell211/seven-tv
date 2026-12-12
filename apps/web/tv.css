@@ -146,3 +146,47 @@ body[data-view=movies] .catalog-feed,body[data-view=series] .catalog-feed{min-wi
 @media(min-width:1250px){body[data-view=movies] .workspace,body[data-view=series] .workspace{grid-template-columns:205px minmax(0,1fr)}.catalog-layout.with-details{grid-template-columns:minmax(0,1fr) minmax(280px,29%)}}
 @media(max-width:1000px){.catalog-layout.with-details{grid-template-columns:minmax(0,1fr) minmax(230px,40%)}}
 @media(max-width:800px){.catalog-layout.with-details{display:flex;flex-direction:column-reverse}.catalog-layout.with-details .catalog-feed{width:100%}.details-panel.details-inline{position:relative;top:auto;width:100%;max-height:none;overflow:visible}.details-inline>.artwork{max-height:200px}.vod-modes{gap:8px}.vod-modes button{font-size:11px;padding:7px 9px}}
+
+/* Reference-aligned VOD refinements; live TV is intentionally excluded. */
+:is(body[data-view=movies],body[data-view=series]) .content-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-bottom:10px}
+:is(body[data-view=movies],body[data-view=series]) .section-heading .eyebrow{display:none}
+:is(body[data-view=movies],body[data-view=series]) .section-heading h1{font-size:25px;margin:0;display:flex;align-items:center;gap:9px}
+body[data-view=movies] .section-heading h1:before{content:'🎬';font-size:22px;color:#bf5aff}
+body[data-view=series] .section-heading h1:before{content:'▣';font-size:27px;color:#bf5aff}
+:is(body[data-view=movies],body[data-view=series]) .vod-modes{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap}
+:is(body[data-view=movies],body[data-view=series]) .vod-modes .search{margin:0 0 0 auto;flex:1;max-width:290px;min-width:155px;gap:5px}
+:is(body[data-view=movies],body[data-view=series]) .vod-modes .search input{font-size:12px;padding:7px 9px;max-width:none}
+:is(body[data-view=movies],body[data-view=series]) .vod-modes button{padding:7px 10px;font-size:11px}
+:is(body[data-view=movies],body[data-view=series]) .vod-modes .search button{padding:7px 9px}
+:is(body[data-view=movies],body[data-view=series]) .category-list button{display:flex;align-items:center;gap:7px;padding:7px 8px;min-height:32px;font-size:11px;border-radius:6px}
+:is(body[data-view=movies],body[data-view=series]) .category-list button>span:not(.nav-icon){min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.category-icon.nav-icon{width:16px;height:16px;flex-basis:16px}
+.category-count{font-size:10px;font-weight:700;color:#e9dafa;background:#35234e;border-radius:5px;padding:2px 5px;white-space:nowrap}
+:is(body[data-view=movies],body[data-view=series]) .category-list button[aria-pressed=true] .category-count{background:#ffffff28}
+:is(body[data-view=movies],body[data-view=series]) .details-inline .details-summary{font-size:11px;color:#e2d7f0;margin:5px 0}
+.details-summary:empty{display:none}
+:is(body[data-view=movies],body[data-view=series]) .details-inline .details-copy{padding:0 12px 13px;margin-top:-12px}
+:is(body[data-view=movies],body[data-view=series]) .details-inline .details-actions{margin:9px 0;gap:5px}
+:is(body[data-view=movies],body[data-view=series]) .details-inline .details-actions button{padding:7px 9px}
+:is(body[data-view=movies],body[data-view=series]) .details-inline .details-copy h2{font-size:19px}
+:is(body[data-view=movies],body[data-view=series]) .tv-grid{gap:10px 8px}
+:is(body[data-view=movies],body[data-view=series]) .card-caption{padding:4px 3px;min-height:42px}
+:is(body[data-view=movies],body[data-view=series]) .card-caption strong{font-size:11px}
+:is(body[data-view=movies],body[data-view=series]) .card-caption small{font-size:10px}
+@media(min-width:1350px){
+ :is(body[data-view=movies],body[data-view=series]) .workspace{grid-template-columns:335px minmax(0,1fr)}
+ :is(body[data-view=movies],body[data-view=series]) .sidebar{display:grid;grid-template-columns:145px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px 9px;padding:12px 8px;background:#11101d}
+ :is(body[data-view=movies],body[data-view=series]) .sidebar .tabs{grid-column:1;grid-row:1/3;border:0;border-right:1px solid #33283f;max-height:none;align-content:start;padding:0 7px 0 0}
+ :is(body[data-view=movies],body[data-view=series]) .sidebar .tabs button{font-size:12px;padding:9px 7px;gap:8px}
+ :is(body[data-view=movies],body[data-view=series]) .sidebar .tabs .nav-icon{width:18px;height:18px;flex-basis:18px}
+ :is(body[data-view=movies],body[data-view=series]) .sidebar-label{grid-column:2;grid-row:1;margin:0 2px 3px;font-size:9px;letter-spacing:1px}
+ :is(body[data-view=movies],body[data-view=series]) .category-list{grid-column:2;grid-row:2;padding:0 1px}
+ :is(body[data-view=movies],body[data-view=series]) .catalog-layout.with-details{grid-template-columns:minmax(0,1fr) minmax(255px,28%);gap:10px}
+ :is(body[data-view=movies],body[data-view=series])[data-vod-mode=grid] .tv-grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
+}
+@media(min-width:1600px){
+ :is(body[data-view=movies],body[data-view=series]) .workspace{grid-template-columns:355px minmax(0,1fr)}
+ :is(body[data-view=movies],body[data-view=series]) .sidebar{grid-template-columns:155px minmax(0,1fr)}
+ :is(body[data-view=movies],body[data-view=series])[data-vod-mode=grid] .tv-grid{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+}
+@media(max-width:800px){:is(body[data-view=movies],body[data-view=series]) .vod-modes .search{max-width:none;flex:1 1 100%;order:-1;margin:0}:is(body[data-view=movies],body[data-view=series]) .vod-modes .search select{display:block}}
