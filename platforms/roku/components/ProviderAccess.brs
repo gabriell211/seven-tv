@@ -104,6 +104,7 @@ sub providerResult(result as Object, operation as String)
         end if
         if result.status <> 200 or result.data = invalid
             m.status.text = "Biblioteca indisponível. Tente novamente."
+            m.top.findNode("catalogStatus").text = "Biblioteca indisponível. Tente novamente."
             return
         end if
         if result.data.state = "loading" and result.data.items.Count() = 0
@@ -133,6 +134,7 @@ sub providerResult(result as Object, operation as String)
         end if
         if result.status <> 200 or result.data = invalid
             m.status.text = "Não foi possível iniciar o conteúdo."
+            m.top.findNode("catalogStatus").text = "Não foi possível iniciar o conteúdo."
             return
         end if
         route = result.data.url
@@ -200,7 +202,8 @@ sub providerCatalog(data as Object)
     safe = CreateObject("roRegex", "^/api/provider/items/[a-f0-9-]{36}/art$", "")
     agent = CreateObject("roHttpAgent")
     agent.SetCertificatesFile("common:/certs/ca-bundle.crt")
-    agent.AddCookies([{domain: Mid(m.origin,9), path: "/", name: "__Host-seven_tv_provider", value: m.token}])
+    agent.EnableCookies()
+    agent.AddCookies([{version: 0, domain: Mid(m.origin,9), path: "/", name: "__Host-seven_tv_provider", value: m.token, secure: true}])
     m.grid.SetHttpAgent(agent)
     m.top.findNode("detailArt").SetHttpAgent(agent)
     for each entry in m.catalogItems
@@ -262,11 +265,11 @@ sub focusCatalog()
 end sub
 
 sub channelFocused()
-    if m.channelList.visible and m.channelList.HasFocus() then selectLibraryTitle(m.channelList.itemFocused,false)
+    if not m.busy and m.channelList.visible and m.channelList.HasFocus() then selectLibraryTitle(m.channelList.itemFocused,false)
 end sub
 
 sub posterFocused()
-    if m.grid.visible and m.grid.HasFocus() then selectLibraryTitle(m.grid.itemFocused,false)
+    if not m.busy and m.grid.visible and m.grid.HasFocus() then selectLibraryTitle(m.grid.itemFocused,false)
 end sub
 
 sub channelSelected()
@@ -398,6 +401,7 @@ sub libraryCategorySelect()
 end sub
 
 function libraryKey(key as String) as Boolean
+    if m.busy then return true
     if key = "left"
         if m.detailActions.HasFocus()
             focusCatalog()
