@@ -215,3 +215,36 @@ body[data-view=series] .section-heading h1:before{content:'▣';font-size:27px;c
  .sidebar .primary-menu{display:flex;flex-wrap:wrap;overflow:visible;gap:4px}
  .sidebar .primary-menu button{flex:0 0 auto;padding:7px 9px;gap:6px}
 }
+
+/* Dedicated live video overlay. VOD keeps its original native controls. */
+.video-stage{position:relative;min-width:0}
+.video-stage.live-stage{background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9;color:#fff}
+.player-panel .video-stage.live-stage video{width:100%;height:100%;max-height:none;aspect-ratio:auto;object-fit:contain;border-radius:0;background:#000}
+.player-panel .video-stage.live-cover video{object-fit:cover}
+.live-controls{position:absolute;inset:auto 0 0;z-index:2;padding:clamp(7px,1.2vw,15px);background:linear-gradient(transparent,rgba(0,0,0,.85));transition:opacity .18s ease;display:flex;flex-direction:column;gap:clamp(7px,1.6vw,18px)}
+.live-edge-line{height:clamp(3px,.48vw,6px);background:linear-gradient(90deg,#ff003d,#ff2485);border-radius:20px}
+.live-control-row{display:flex;gap:clamp(3px,.85vw,13px);align-items:center;min-width:0}
+.live-control-row button{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:28px;height:clamp(32px,3.3vw,51px);padding:clamp(4px,.7vw,10px);border:0;border-radius:5px;background:transparent;color:white;line-height:1}
+.live-control-row button:hover,.live-control-row button:focus-visible,.live-control-row button[aria-pressed=true]{background:#ffffff23}
+.live-control-row button:focus-visible,.live-settings-panel select:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.live-control-row svg{width:clamp(19px,2.5vw,36px);height:clamp(19px,2.5vw,36px);display:block}
+.live-control-spacer{flex:1;min-width:0}
+.live-control-row .live-indicator{gap:7px;font-size:clamp(11px,1.4vw,21px);white-space:nowrap;font-weight:500}
+.live-indicator>span:first-child{width:9px;height:9px;background:#ff003d;border-radius:50%;flex:0 0 auto}
+#live-toggle-icon{font-size:clamp(19px,2.4vw,35px);font-weight:800}
+#live-mute[aria-pressed=true]{opacity:.62}
+#live-volume{width:clamp(35px,6vw,95px);min-width:0;accent-color:#fff;cursor:pointer;margin:0}
+.live-quality-label{position:absolute;right:0;top:4px;background:#ed003d;color:#fff;font-size:9px;font-weight:800;padding:2px 3px;border-radius:3px}
+.live-quality-label:empty{display:none}
+.live-settings-panel{position:absolute;bottom:calc(100% + 5px);right:12px;max-width:calc(100% - 24px);width:230px;border:1px solid #ffffff30;border-radius:8px;background:#15131bef;padding:13px;display:grid;gap:7px}
+.live-settings-panel label{font-size:12px;font-weight:650}
+.live-settings-panel select{width:100%;padding:8px;border:1px solid #ffffff40;border-radius:5px;background:#29252f;color:white}
+.live-settings-panel p{margin:0;color:#bcb6c6;font-size:11px}
+.live-stage.live-controls-idle:not(:focus-within) .live-controls{opacity:0;pointer-events:none}
+.live-stage.live-controls-idle:not(:focus-within){cursor:none}
+.video-stage.live-stage:fullscreen,.video-stage.live-stage:-webkit-full-screen,.video-stage.live-stage.live-expanded{width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;border-radius:0;background:#000}
+.video-stage.live-stage.live-expanded{position:fixed;inset:0;z-index:1000}
+body.live-fullscreen-open{overflow:hidden}
+.video-stage.live-expanded .live-controls,.video-stage:fullscreen .live-controls{padding:clamp(12px,1.4vw,24px)}
+@media(max-width:600px){#live-volume{display:none}.live-control-row{gap:1px}.live-control-row button{min-width:24px;padding:4px}.live-control-row svg{width:20px;height:20px}.live-control-row .live-indicator{gap:4px}.live-indicator>span:first-child{width:6px;height:6px}}
+@media(prefers-reduced-motion:reduce){.live-controls{transition:none}}
