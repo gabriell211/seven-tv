@@ -37,7 +37,13 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
     const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
-    if(parts[5]==='info'&&req.method==='GET')return send(res,200,metadata?await metadata.get(account,item):{available:false});
+    if(parts[5]==='info'&&req.method==='GET')return send(res,200,{...(metadata?await metadata.get(account,item):{available:false}),favorite:!!item.favorite,listed:!!item.listed});
+    if(parts[5]==='episodes'&&req.method==='GET'){
+     if(item.kind!=='series'||!item.seriesTitle)return send(res,404,{error:'Série indisponível'});
+     const season=url.searchParams.get('season')||'',cursor=url.searchParams.get('cursor')||'';
+     if(!/^(?:|unknown|[0-9]{1,9})$/.test(season)||cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
+     try{return send(res,200,await store.episodes(account,item.seriesTitle,{season,cursor}))}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
+    }
     if(parts[5]==='art'&&['GET','HEAD'].includes(req.method)){
      if(!item.artworkUrl||!artwork)return send(res,404,{error:'Imagem indisponível'});
      try{const art=await artwork.get(item.artworkUrl);res.writeHead(200,{...HEADERS,'Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)}catch{return send(res,404,{error:'Imagem indisponível'})}
