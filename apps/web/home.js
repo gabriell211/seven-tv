@@ -1,9 +1,9 @@
 (function(){
 'use strict';
 function el(tag,text,cls){var n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n}
-function image(item,cls){
- var box=el('span','',cls||'artwork'),fallback=el('span',item.kind==='live'?'▣':'7','artwork-fallback');fallback.appendChild(el('small','SEVEN TV'));box.appendChild(fallback);
- if(typeof item.artwork==='string'&&/^\/api\/provider\/items\/[a-f0-9-]{36}\/art$/.test(item.artwork)){var img=el('img');img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';img.onload=function(){fallback.hidden=true};img.onerror=function(){img.remove();fallback.hidden=false};img.src=item.artwork;box.appendChild(img)}return box;
+function image(item,cls,eager){
+ var box=el('span','',cls||'artwork'),fallback=el('span',item.kind==='live'?'▣':'7','artwork-fallback');if(item.kind!=='live'){fallback.textContent='';fallback.classList.add('poster-fallback');fallback.appendChild(el('strong',item.seriesTitle||item.title||'Seven TV'));fallback.appendChild(el('small','SEVEN TV'))}else fallback.appendChild(el('small','SEVEN TV'));box.appendChild(fallback);
+ if(typeof item.artwork==='string'&&/^\/api\/provider\/items\/[a-f0-9-]{36}\/art$/.test(item.artwork)){var img=el('img');img.alt='';img.loading=eager?'eager':'lazy';img.decoding='async';img.referrerPolicy='no-referrer';img.onload=function(){if(img.naturalWidth>0&&img.naturalHeight>0)fallback.hidden=true;else{img.remove();fallback.hidden=false}};img.onerror=function(){img.remove();fallback.hidden=false};img.src=item.artwork;box.appendChild(img)}return box;
 }
 var paths={home:'M3 10 12 3l9 7v10H5V10m4 10v-7h6v7',live:'M4 6h16v13H4zM8 2l4 4 4-4',movies:'M3 8h18v13H3zM3 8l-1-4 18-3 1 5M7 3l3 4m4-5 3 4',series:'M3 4h18v14H3zM8 22h8m-4-4v4',kids:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M8 9h.01M16 9h.01M7 14q5 6 10 0',sports:'M7 2h10v8q0 6-5 6t-5-6zM7 4H3v4q0 5 5 5m9-9h4v4q0 5-5 5m-4 3v5m-5 0h10',favorites:'M12 21 3 12C-3 4 7-1 12 6 17-1 27 4 21 12z',watchlist:'M12 3v18M3 12h18',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M9 2h6l1 4 4 1 2 5-3 3v5l-5 2-3-3H6l-4-5 2-4V5z',search:'M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16m6-2 6 6',bell:'M5 17h14l-2-4V8a5 5 0 0 0-10 0v5zM10 21h4',user:'M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10M3 22q0-9 9-9t9 9'};
 function icon(name){var span=el('span','','nav-icon');span.setAttribute('aria-hidden','true');span.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="'+(paths[name]||paths.movies)+'"/></svg>';return span}
@@ -13,7 +13,7 @@ function render(data,callbacks){
  var hero=el('section','','home-hero'),art=el('div','','hero-art'),copy=el('div','','hero-copy'),dots=el('div','','hero-dots');hero.setAttribute('aria-label','Destaques');hero.appendChild(art);hero.appendChild(copy);
  function show(index){selected=(index+slides.length)%slides.length;var item=slides[selected];art.textContent='';copy.textContent='';dots.textContent='';
   if(!item){copy.appendChild(el('span','SEVEN TV','hero-tag'));copy.appendChild(el('h1','Seu próximo play começa aqui'));copy.appendChild(el('p','Explore a sua biblioteca.'));return}
-  art.appendChild(image(item));copy.appendChild(el('span',item.kind==='series'?'Série em destaque':'Filme em destaque','hero-tag'));copy.appendChild(el('h1',item.title));copy.appendChild(el('p',item.category||'Disponível na sua biblioteca'));
+  art.appendChild(image(item,null,true));copy.appendChild(el('span',item.kind==='series'?'Série em destaque':'Filme em destaque','hero-tag'));copy.appendChild(el('h1',item.title));copy.appendChild(el('p',item.category||'Disponível na sua biblioteca'));
   var actions=el('div','','hero-actions'),watch=el('button',item.episodeCount?'Ver episódios':'▶ Assistir agora','primary'),info=el('button','Mais informações','quiet');watch.type=info.type='button';watch.onclick=function(){callbacks.open(item,watch)};info.onclick=function(){details(item,callbacks,info)};actions.appendChild(watch);actions.appendChild(info);copy.appendChild(actions);
   slides.forEach(function(s,i){var dot=el('button','','hero-dot');dot.type='button';dot.setAttribute('aria-label','Destaque '+(i+1));dot.setAttribute('aria-pressed',String(i===selected));dot.onclick=function(){show(i)};dots.appendChild(dot)});
  }
@@ -36,7 +36,7 @@ function details(item,callbacks,previous){
  dialog.textContent='';dialog.classList.toggle('details-inline',inline);
  if(inline){layout.appendChild(dialog);layout.classList.add('with-details');dialog.setAttribute('role','region');dialog.removeAttribute('aria-modal');dialog.removeAttribute('data-focus-scope');if(previous){previous.setAttribute('aria-pressed','true')}}
  else{shell.appendChild(dialog);dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('data-focus-scope','')}
- var art=image(item);dialog.appendChild(art);var text=el('div','','details-copy');text.appendChild(el('h2',item.title));text.appendChild(el('p',item.category||''));if(grouped&&!inline)text.appendChild(el('p',item.episodeCount+' episódios na biblioteca'));
+ var art=image(item,null,true);dialog.appendChild(art);var text=el('div','','details-copy');text.appendChild(el('h2',item.title));text.appendChild(el('p',item.category||''));if(grouped&&!inline)text.appendChild(el('p',item.episodeCount+' episódios na biblioteca'));
  var summary=el('p','','details-summary');if(inline)text.appendChild(summary);
  var metadata=el('div','','title-metadata');metadata.setAttribute('aria-live','polite');
  var cancelled=false,controller=new AbortController(),episodeController=null;

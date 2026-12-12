@@ -1,6 +1,7 @@
 'use strict';
 const {ProviderError}=require('./network.cjs');
 const {parseGuide}=require('./epg.cjs');
+const {createCoverDirectory}=require('./covers.cjs');
 const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 function text(value,max=600){return typeof value==='string'?value.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,max):''}
 function cleanInfo(info={}){
@@ -24,7 +25,9 @@ function createMetadata({network,store,clock=Date.now,maxBytes=32*1024*1024}={})
   const entry={expires:clock()+3600000,promise:(async()=>{const rows=await json(credentials,'get_series');if(!Array.isArray(rows)||rows.length>50000)throw new ProviderError('metadata');const map=new Map();for(const row of rows)if(typeof row.name==='string'&&/^\d{1,16}$/.test(String(row.series_id)))map.set(normalize(row.name),String(row.series_id));return map})()};
   directories.set(account.id,entry);try{return await entry.promise}catch(error){directories.delete(account.id);throw error}
  }
+ const covers=createCoverDirectory({clock,validate:(url,kind)=>network.validate(url,kind),load:async(account,action)=>json(await store.credentials(account),action)});
  return {
+  cover(account,item){return covers.get(account,item)},
   async guide(account,item){
    if(closed||item.kind!=='live')return {available:false,current:null,next:null};
    const id=/\/(\d{1,16})(?:\.[a-z0-9]+)?$/i.exec(new URL(item.url).pathname)?.[1];
@@ -54,7 +57,7 @@ function createMetadata({network,store,clock=Date.now,maxBytes=32*1024*1024}={})
     }catch{return saved?.data||{available:false}}
    })().finally(()=>inflight.delete(requestKey));inflight.set(requestKey,promise);return promise;
   },
-  async close(){closed=true;for(const controller of controllers)controller.abort();await Promise.allSettled([...inflight.values()]);directories.clear();guides.clear()}
+  async close(){closed=true;covers.close();for(const controller of controllers)controller.abort();await Promise.allSettled([...inflight.values()]);directories.clear();guides.clear()}
  };
 }
 module.exports={createMetadata,cleanInfo};

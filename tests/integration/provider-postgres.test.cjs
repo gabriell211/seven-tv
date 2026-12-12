@@ -26,7 +26,7 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  assert.deepEqual(await store.groups(account),['Drama','Series']);
  const item=await store.item(account,first.items[0].id);assert.equal(item.url,entries[0].url);assert.equal(item.artworkUrl,entries[0].artworkUrl);assert.equal(first.items[0].artwork,'/api/provider/items/'+item.id+'/art');
  assert.doesNotMatch(JSON.stringify(first),/images.test|artwork_cipher/);
- assert.ok(folders.items[0].artwork);assert.equal(episodes.items[0].artwork,episodes.items[1].artwork);
+ assert.ok(folders.items[0].artwork);assert.equal(episodes.items[0].artwork,episodes.items[1].artwork);assert.deepEqual(await store.alternateArtwork(account,await store.item(account,episodes.items[1].id)),[entries[45].artworkUrl]);
  assert.deepEqual(await store.groups(account,'movies'),['Drama']);assert.deepEqual(await store.groups(account,'series'),['Series']);
  assert.equal((await store.list(account,{kind:'movies',category:'Drama'})).items.length,40);
  assert.equal((await store.list(account,{kind:'movies',category:'Series'})).items.length,0);
@@ -52,7 +52,7 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  account=await store.find(cookie);assert.equal(account.generation,generation);assert.equal(account.state,'error');assert.equal((await store.list(account,{kind:'movies'})).items.length,40);
  account=await store.find(cookie);assert.equal(account.total,47);assert.ok(await store.item(account,item.id));
  assert.equal((await store.list(account,{kind:'series'})).items.length,1);assert.deepEqual(await store.groups(account),['Drama','Series']);
- await store.import(b,[{...entries[0],artworkUrl:null}]);const withoutArt=await store.home(await store.find(otherCookie));assert.equal(withoutArt.movies.length,1);assert.equal(withoutArt.movies[0].artwork,null);assert.equal((await store.list(await store.find(otherCookie),{kind:'movies'})).items.length,1);
+ await store.import(b,[{...entries[0],artworkUrl:null}]);const withoutArt=await store.home(await store.find(otherCookie));assert.equal(withoutArt.movies.length,1);assert.equal(withoutArt.movies[0].artwork,'/api/provider/items/'+withoutArt.movies[0].id+'/art');assert.equal((await store.item(await store.find(otherCookie),withoutArt.movies[0].id)).artworkUrl,null);assert.equal((await store.list(await store.find(otherCookie),{kind:'movies'})).items.length,1);
  await store.import(a,entries);account=await store.find(cookie);
  assert.notEqual(account.generation,generation);assert.equal(account.total,47);assert.equal((await store.continueWatching(account))[0].resumeAt,200);assert.equal((await store.list(account,{collection:'watchlist'})).items.length,1);assert.ok(await store.item(account,item.id));
  assert.equal((await store.list(account,{kind:'movies',query:'Movie 00'})).items.length,1);

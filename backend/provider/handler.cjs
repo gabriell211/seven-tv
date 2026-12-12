@@ -62,8 +62,14 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
      try{return send(res,200,await store.episodes(account,item.seriesTitle,{season,cursor}))}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
     }
     if(parts[5]==='art'&&['GET','HEAD'].includes(req.method)){
-     if(!item.artworkUrl||!artwork)return send(res,404,{error:'Imagem indisponível'});
-     try{const art=await artwork.get(item.artworkUrl);res.writeHead(200,{...HEADERS,'Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)}catch{return send(res,404,{error:'Imagem indisponível'})}
+     if(!artwork)return send(res,404,{error:'Imagem indisponível'});
+     const seen=new Set();
+     async function tryCover(url){if(!url||seen.has(url))return null;seen.add(url);try{return await artwork.get(url)}catch{return null}}
+     let art=await tryCover(item.artworkUrl);
+     if(!art&&metadata?.cover&&item.kind!=='live')try{art=await tryCover(await metadata.cover(account,item))}catch{}
+     if(!art&&store.alternateArtwork&&item.kind==='series')try{for(const url of await store.alternateArtwork(account,item)){art=await tryCover(url);if(art)break}}catch{}
+     if(!art)return send(res,404,{error:'Imagem indisponível'});
+     res.writeHead(200,{...HEADERS,'Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)
     }
     if(parts[5]==='progress'&&req.method==='POST'){
      sameOrigin(req);const b=await readJson(req);

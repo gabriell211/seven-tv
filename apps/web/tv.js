@@ -200,11 +200,7 @@ function loadCatalog(){
   if(data.state==='error'&&!data.items.length){nodes.status.textContent='Não foi possível carregar sua biblioteca. Saia e entre novamente para tentar outra vez.';return}
   data.items.forEach(function(item){
    var button=el('button','');button.type='button';button.className='tv-card '+(item.kind==='live'?'channel-card':'poster-card');
-   var artwork=el('span','');artwork.className='artwork';
-   var fallback=el('span',item.kind==='live'?'▣':item.episodeCount&&item.seriesTitle&&!series?'▤':'▷');fallback.className='artwork-fallback';fallback.appendChild(el('small','SEVEN TV'));artwork.appendChild(fallback);
-   if(typeof item.artwork==='string'&&/^\/api\/provider\/items\/[a-f0-9-]{36}\/art$/.test(item.artwork)){
-    var img=el('img','');img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';img.onload=function(){fallback.hidden=true};img.onerror=function(){img.remove();fallback.hidden=false};img.src=item.artwork;artwork.appendChild(img);
-   }
+   var artwork=window.SevenTVUI.image(item);
    button.appendChild(artwork);var caption=el('span','');caption.className='card-caption';
    if(item.kind!=='live')caption.appendChild(el('span',item.episodeCount&&item.seriesTitle&&!series?'SÉRIE':names[item.kind]||'VÍDEO')).className='kind';
    caption.appendChild(el('strong',item.title));caption.appendChild(el('small',item.category||''));
