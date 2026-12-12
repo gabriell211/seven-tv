@@ -15,6 +15,9 @@
 <field id="cursor" type="string"/>
 <field id="selectedId" type="string"/>
 <field id="stopPath" type="string"/>
+<field id="collection" type="string"/>
+<field id="saveCollection" type="string"/>
+<field id="enabled" type="boolean"/>
 <field id="result" type="assocarray" alwaysNotify="true"/>
 </interface>
 </component>
