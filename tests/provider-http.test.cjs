@@ -87,3 +87,18 @@ test('series episodes endpoint scopes the season and selected episode playback',
  const play=await request('/api/provider/items/'+episodeId+'/play',{method:'POST',headers});assert.equal(play.status,200);assert.equal((await play.json()).url,'/api/provider/items/'+episodeId+'/media');
  const media=await request('/api/provider/items/'+episodeId+'/media',{headers:{...headers,Range:'bytes=0-18'}});assert.equal(media.status,206);assert.equal(await media.text(),'private-media-bytes');
 });
+
+test('playback failures expose safe diagnostic codes and never leak source URLs or credentials',async t=>{
+ for(const scenario of [{reason:'denied',status:401,code:'provider_denied',http:502},{reason:'destination',status:null,code:'play_destination',http:502},{reason:'redirect',status:null,code:'play_redirect',http:502},{reason:'unavailable',status:503,code:'play_unavailable',http:503}]){
+  const logs=[],request=await fixture(t,{logger:line=>logs.push(line),network:{open:async()=>{throw new ProviderError(scenario.reason,scenario.status)}}});
+  const response=await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}});
+  assert.equal(response.status,scenario.http);const body=await response.json();assert.equal(body.code,scenario.code);
+  assert.match(logs[0],new RegExp('^seven_tv_provider_playback_play_'+scenario.reason+(scenario.status?'_'+scenario.status:'')+'$'));
+  assert.doesNotMatch(JSON.stringify({body,logs}),/private\.test|secret|https:/);
+ }
+});
+test('unsatisfiable MP4 probe is not reported as successful playback',async t=>{
+ const logs=[],request=await fixture(t,{logger:line=>logs.push(line),network:{open:async()=>{const r=Readable.from([]);r.statusCode=416;return r}}});
+ const response=await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}});
+ assert.equal(response.status,416);assert.equal((await response.json()).code,'play_range');assert.deepEqual(logs,['seven_tv_provider_playback_play_range_416']);
+});
