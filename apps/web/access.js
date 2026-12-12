@@ -11,7 +11,7 @@ function showAccount(data){
 fetch('/api/auth/readiness',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(r){if(r&&r.loginEnabled===true){provider=r.providerLoginEnabled===true;enabled=true;submit.disabled=false;loginStatus.textContent='Informe seu usuário e senha.';form.action=provider?'/api/provider/login':'/api/auth/login';return fetch(provider?'/api/provider/me':'/api/auth/me',{credentials:'same-origin',cache:'no-store'}).then(function(m){return m.ok?m.json():null}).then(function(m){if(m){if(provider)location.replace('tv.html');else showAccount(m)}})}}).catch(function(){});
 form.addEventListener('submit',function(e){
   e.preventDefault();if(!enabled||submit.disabled)return;
-  submit.disabled=true;loginStatus.textContent='Verificando...';
+  submit.disabled=true;loginStatus.textContent='';
   var username=document.getElementById('username').value,password=document.getElementById('password').value;
   fetch(provider?'/api/provider/login':'/api/auth/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:username,password:password})}).then(function(r){
     if(!r.ok){loginStatus.textContent=r.status===401?'Usuário ou senha inválidos.':r.status===429?'Muitas tentativas. Aguarde um minuto.':'Acesso temporariamente indisponível.';return null}return r.json()
