@@ -91,3 +91,58 @@ body[data-layout=live] button:focus-visible,body[data-layout=live] input:focus-v
  body[data-layout=live] .preview-placeholder{min-height:210px!important}
  body[data-layout=live][data-live-mode=grid] .tv-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
 }
+
+/* Movies and series: compact cinematic catalog, persistent categories and inline details. */
+body[data-view=movies],body[data-view=series]{background:#0d0d17}
+body[data-view=movies] .content,body[data-view=series] .content{padding:18px clamp(12px,1.3vw,24px) 24px}
+body[data-view=movies] .content-toolbar,body[data-view=series] .content-toolbar{flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.vod-description{margin:3px 0;color:#b9adcc;font-size:12px}
+.vod-modes{width:100%;justify-content:space-between}
+.vod-modes>div{display:flex;flex-wrap:wrap;gap:5px}
+body[data-view=movies] .category-list button[aria-pressed=true],body[data-view=series] .category-list button[aria-pressed=true]{background:linear-gradient(100deg,#8418ed,#5324aa);color:white}
+body[data-view=movies] .search input,body[data-view=series] .search input{background:#191725;border-color:#40364f}
+body[data-view=movies] .search button,body[data-view=series] .search button{background:#6125a6}
+body[data-view=movies] .tv-grid,body[data-view=series] .tv-grid{grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:12px 9px}
+body[data-view=movies] .poster-card,body[data-view=series] .poster-card{background:transparent;border:1px solid transparent;border-radius:8px;overflow:hidden}
+body[data-view=movies] .poster-card:hover,body[data-view=series] .poster-card:hover{transform:none;border-color:#9e4cda}
+.poster-card[aria-pressed=true]{border-color:#d279ff!important;box-shadow:0 0 0 1px #a344ec}
+body[data-view=movies] .poster-card .artwork,body[data-view=series] .poster-card .artwork{border:1px solid #382d45;border-radius:7px;aspect-ratio:2/3;background:#20172c}
+body[data-view=movies] .card-caption,body[data-view=series] .card-caption{padding:6px 4px;min-height:48px;gap:3px}
+body[data-view=movies] .card-caption .kind,body[data-view=series] .card-caption .kind{display:none}
+body[data-view=movies] .card-caption strong,body[data-view=series] .card-caption strong{font-size:12px}
+.vod-episode-count{position:absolute;bottom:6px;left:5px;right:5px;border-radius:5px;background:#100d19db;padding:3px 4px;text-align:center;color:#eee7f7;font-size:10px}
+body[data-vod-mode=list][data-view=movies] .tv-grid,body[data-vod-mode=list][data-view=series] .tv-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+body[data-vod-mode=list] .poster-card{display:flex;align-items:center;text-align:left;min-height:92px;gap:8px;padding:6px;background:#171321;border-color:#322940}
+body[data-vod-mode=list] .poster-card .artwork{flex:0 0 57px;width:57px;height:84px}
+body[data-vod-mode=list] .poster-card .card-caption{min-width:0;flex:1}
+body[data-vod-mode=list] .vod-episode-count{font-size:8px}
+.catalog-layout.with-details{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,31%);gap:14px;align-items:start}
+.catalog-feed{min-width:0}
+.details-panel.details-inline{position:sticky;top:12px;inset:auto;z-index:2;display:block;min-width:0;max-height:calc(100vh - 32px);overflow:auto;scrollbar-width:thin;box-shadow:none;background:#14121f;border:1px solid #3d304c;border-radius:10px;padding:0;grid-column:2;grid-row:1}
+.details-inline>.artwork{display:block;height:auto;width:100%;aspect-ratio:16/10;max-height:230px;border-radius:9px 9px 0 0}
+.details-inline>.artwork img{object-fit:cover;object-position:center 23%}
+.details-inline>.artwork:after{content:'';position:absolute;inset:40% 0 0;background:linear-gradient(transparent,#14121f)}
+.details-inline .details-copy{padding:0 13px 14px;position:relative}
+.details-inline .details-copy h2{margin:0 0 6px;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
+.details-inline .details-copy p{margin:5px 0;font-size:12px;line-height:1.45}
+.details-inline .details-actions{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.details-inline .details-actions button{margin:0;font-size:11px;padding:9px 10px}
+.details-inline .details-actions button[aria-pressed=true]{background:#5620a2;border-color:#a65df3}
+.details-inline .details-actions .primary{flex:1 1 auto}
+.details-inline .details-close{position:absolute;top:9px;right:9px;margin:0;width:30px;height:30px;padding:0;background:#15111cbb;color:white;font-size:20px;z-index:3}
+.details-feedback:empty{display:none}
+.details-episodes{border-top:1px solid #382b48;margin-top:12px;padding-top:10px}
+.details-episodes h3{margin:0 0 8px;font-size:14px}
+.episode-tabs{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+.details-inline .episode-tabs button{margin:0;padding:6px 8px;font-size:11px}
+.episode-tabs button[aria-pressed=true]{background:#7725d2;border-color:#b45cff;color:#fff}
+.episode-list{display:grid;gap:6px}
+.details-inline .episode-row{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:#211c2d;color:white;border:1px solid #3c304d;border-radius:6px;padding:5px;margin:0}
+.details-inline .episode-row:hover{border-color:#b45cff}
+.details-inline .episode-row .artwork{display:block;flex:0 0 62px;width:62px;height:42px;aspect-ratio:auto;border-radius:4px}
+.episode-label{display:grid;gap:3px;flex:1;min-width:0}
+.episode-label strong{font-size:11px}.episode-label small{font-size:10px;color:#b9adcc;overflow-wrap:anywhere}
+.episode-play{color:#dca0ff;font-size:13px}
+@media(min-width:1250px){body[data-view=movies] .workspace,body[data-view=series] .workspace{grid-template-columns:205px minmax(0,1fr)}.catalog-layout.with-details{grid-template-columns:minmax(0,1fr) minmax(280px,29%)}}
+@media(max-width:1000px){.catalog-layout.with-details{grid-template-columns:minmax(0,1fr) minmax(230px,40%)}}
+@media(max-width:800px){.catalog-layout.with-details{display:flex;flex-direction:column-reverse}.catalog-layout.with-details .catalog-feed{width:100%}.details-panel.details-inline{position:relative;top:auto;width:100%;max-height:none;overflow:visible}.details-inline>.artwork{max-height:200px}.vod-modes{gap:8px}.vod-modes button{font-size:11px;padding:7px 9px}}
