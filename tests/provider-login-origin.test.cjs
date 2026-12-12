@@ -42,3 +42,25 @@ test('legacy login preserves origin protection, distinguishes upstream denial an
  assert.ok(logs.includes('seven_tv_provider_login_request_403'));
  assert.ok(!logs.join(' ').includes('fixture-secret'));
 });
+
+test('legacy authenticated playback requires a session and protected POST',async t=>{
+ const id='12345678-1234-4234-8234-123456789abc';
+ let starts=0;
+ const handler=createProviderHandler({origin,playLimit:()=>true,store:{
+ find:async cookie=>cookie==='fixture=1'?{id}:null,
+ item:async()=>({id,title:'Synthetic video',extension:'ts',kind:'live'})
+ },hls:{start:async()=>{starts++;return id}}});
+ const server=http.createServer(handler);
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const url='http://127.0.0.1:'+server.address().port+'/api/provider/items/'+id+'/play';
+ const post=headers=>fetch(url,{method:'POST',headers,body:'{}'});
+ assert.equal((await post({...legacy,origin:'null'})).status,401);
+ assert.equal((await post({origin:'null',cookie:'fixture=1'})).status,403);
+ assert.equal((await post({...legacy,origin:'https://other.test',cookie:'fixture=1'})).status,403);
+ assert.equal(starts,0);
+ const ok=await post({...legacy,origin:'null',cookie:'fixture=1'});
+ assert.equal(ok.status,200);
+ assert.equal((await ok.json()).type,'hls');
+ assert.equal(starts,1);
+});
