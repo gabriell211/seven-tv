@@ -84,7 +84,8 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     playbackRequest=['play','media'].includes(parts[5]);if(playbackRequest)playbackStage=parts[5];
     if(parts[5]==='play'&&req.method==='POST'){
      sameOrigin(req);if(!playLimit(account.id)){logger('seven_tv_provider_playback_play_rate_limit');return send(res,429,{code:'play_rate_limit',error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'})}
-     if(item.extension==='mp4'){await hls.prepareDirect?.(account);const probe=await network.open(item.url,{kind:'media',range:'bytes=0-0'});const status=probe.statusCode;probe.destroy();if(status!==200&&status!==206)throw new ProviderError('range',status);return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media',resumeAt:item.resumeAt||0,favorite:!!item.favorite,listed:!!item.listed})}
+     if(item.extension==='mp4'){await hls.prepareDirect?.(account);// A native video GET is the actual request; avoid an extra connection to the source.
+      return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media',resumeAt:item.resumeAt||0,favorite:!!item.favorite,listed:!!item.listed})}
      const id=await hls.start(account,item);return send(res,200,{title:item.title,type:'hls',url:'/api/provider/streams/'+id+'/index.m3u8',stop:'/api/provider/streams/'+id+'/stop',favorite:!!item.favorite,listed:!!item.listed});
     }
     if(parts[5]==='media'&&['GET','HEAD'].includes(req.method)){
@@ -94,7 +95,9 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
       upstream=await network.open(item.url,{kind:'media',range:req.headers.range,method:req.method,signal:controller.signal});
       const contentType=(upstream.headers['content-type']||'').split(';')[0].trim().toLowerCase();
       if(upstream.statusCode!==416&&!['video/mp4','application/octet-stream','binary/octet-stream'].includes(contentType)){upstream.destroy();throw new ProviderError('stream')}
-      const headers={...HEADERS,'Content-Type':'video/mp4','Accept-Ranges':'bytes'};
+      if(upstream.statusCode===416)logger('seven_tv_provider_playback_media_range_416');
+      const headers={...HEADERS,'Content-Type':'video/mp4'};
+      if(upstream.statusCode===206||upstream.headers['accept-ranges']==='bytes')headers['Accept-Ranges']='bytes';
       if(/^\d{1,16}$/.test(upstream.headers['content-length']||''))headers['Content-Length']=upstream.headers['content-length'];
       if(/^bytes (?:\d+-\d+|\*)\/\d+$/.test(upstream.headers['content-range']||''))headers['Content-Range']=upstream.headers['content-range'];
       res.writeHead(upstream.statusCode,headers);if(req.method==='HEAD'||upstream.statusCode===416){upstream.destroy();return res.end()}
