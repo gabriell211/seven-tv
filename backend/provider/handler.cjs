@@ -4,14 +4,27 @@ const {send,readJson,HttpError,createLimiter}=require('../http/handler.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {ProviderError}=require('./network.cjs');
 const {HEADERS}=require('./hls.cjs');
+// Legacy hosted TV browsers may omit Origin or serialize it as null.
+ // A non-safelisted header plus JSON requires a CORS preflight from another origin.
+ // This service must never grant cross-origin preflight access to this route.
+function loginOriginAllowed(headers,origin){
+ const supplied=headers.origin,site=headers['sec-fetch-site'];
+ if(site&&site!=='same-origin')return false;
+ if(supplied===origin)return true;
+ if(supplied!==undefined&&supplied!=='null')return false;
+ return headers['x-seven-tv-login']==='1'&&/^application\/json(?:\s*;|$)/i.test(headers['content-type']||'');
+}
+const loginFailureCodes=new Set(['credentials','invalid_playlist','busy','destination','redirect','denied','unavailable']);
 function createProviderHandler({origin,service,store,network,hls,artwork,metadata,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
- function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
+ function sameOrigin(req){if(!loginOriginAllowed(req.headers,origin))throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
-  let upstream,playbackRequest=false;
+  let upstream,playbackRequest=false,loginRequest=false;
   try{
    const url=new URL(req.url,origin),route=url.pathname;
    if(route==='/api/provider/login'&&req.method==='POST'){
-    sameOrigin(req);if(!limit(req.socket.remoteAddress||'unknown'))return send(res,429,{error:'Muitas tentativas. Aguarde um minuto.'},{'Retry-After':'60'});
+    loginRequest=true;
+    if(!loginOriginAllowed(req.headers,origin))throw new HttpError(403,'Origem não autorizada');
+    if(!limit(req.socket.remoteAddress||'unknown'))return send(res,429,{error:'Muitas tentativas. Aguarde um minuto.'},{'Retry-After':'60'});
     const body=await readJson(req),result=await service.login(body.username,body.password);
     return send(res,200,{ok:true,redirect:'/tv.html'},{'Set-Cookie':result.cookie});
    }
@@ -84,6 +97,14 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    return send(res,404,{error:'Não encontrado'});
   }catch(error){
    upstream?.destroy();if(res.headersSent){res.destroy();return}
+   if(loginRequest){
+    const reason=error instanceof HttpError?'request_'+error.status:error instanceof ProviderError?(loginFailureCodes.has(error.code)?error.code:'provider_error'):'internal';
+    const status=error instanceof ProviderError&&Number.isInteger(error.status)&&error.status>=400&&error.status<=599?'_'+error.status:'';
+    logger('seven_tv_provider_login_'+reason+status);
+    if(error instanceof HttpError&&error.status===403)return send(res,403,{code:'login_origin',error:'Origem não autorizada'});
+    if(error instanceof ProviderError&&error.code==='denied')return send(res,503,{code:'provider_denied',error:'O servidor do fornecedor recusou a consulta.'});
+    if(error instanceof ProviderError&&error.code==='busy')return send(res,503,{code:'provider_busy',error:'Servidor ocupado.'});
+   }
    if(error instanceof HttpError)return send(res,error.status,{error:error.message});
    if(error instanceof ProviderError){
     if(error.status===403&&playbackRequest)return send(res,502,{code:'provider_denied',error:'A fonte recusou a reprodução deste título. Tente novamente mais tarde.'});
@@ -95,4 +116,4 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
   }
  };
 }
-module.exports={createProviderHandler};
+module.exports={createProviderHandler,loginOriginAllowed};
