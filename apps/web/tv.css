@@ -274,3 +274,9 @@ body.live-fullscreen-open{overflow:hidden}
 .vod-cinema.vod-idle{cursor:none}
 @media(max-width:600px){#vod-volume{display:none}.vod-control-row button{padding:7px}.vod-control-row{gap:4px}.vod-controls{padding:10px}.vod-cinema .player-actions{max-width:60%;gap:4px}}
 @media(prefers-reduced-motion:reduce){.vod-controls,.vod-cinema .player-heading{transition:none}}
+
+/* Unverified catalog entries must not be advertised as confirmed live. */
+.channel-live-badge[data-live-state]:not([data-live-state=live]){background:#454052}
+#player-label[data-live-state]:not([data-live-state=live]){color:#bdb1cf}
+#live-edge[data-live-state]:not([data-live-state=live])>span:first-child{background:#a49bad;box-shadow:none}
+.live-programming p>span+span{margin-top:8px}

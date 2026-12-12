@@ -46,12 +46,14 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    }
    const parts=route.split('/');
    if(parts.length===6&&parts[3]==='streams'&&UUID.test(parts[4])){
+    if(parts[5]==='status'&&req.method==='GET'){const status=await hls.status?.(account,parts[4]);return status?send(res,200,status):send(res,404,{state:'unavailable'})}
     if(parts[5]==='stop'&&req.method==='POST'){sameOrigin(req);await hls.stop(account,parts[4]);return send(res,200,{ok:true})}
     if(['GET','HEAD'].includes(req.method)&&await hls.serve(req,res,account,parts[4],parts[5]))return;
     return send(res,404,{error:'Transmissão indisponível'});
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
     const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
+    if(parts[5]==='epg'&&req.method==='GET'){if(item.kind!=='live')return send(res,404,{error:'Canal indisponível'});return send(res,200,metadata?.guide?await metadata.guide(account,item):{available:false,current:null,next:null})}
     if(parts[5]==='info'&&req.method==='GET')return send(res,200,{...(metadata?await metadata.get(account,item):{available:false}),favorite:!!item.favorite,listed:!!item.listed});
     if(parts[5]==='episodes'&&req.method==='GET'){
      if(item.kind!=='series'||!item.seriesTitle)return send(res,404,{error:'Série indisponível'});
