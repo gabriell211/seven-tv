@@ -27,7 +27,9 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     if(!['','kids','sports','favorites','watchlist'].includes(filters.collection)||!['','live','movies','series'].includes(filters.kind)||filters.query.length>100||filters.category.length>120||filters.series.length>300||filters.cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
     if(!account.generation)return send(res,200,{state:account.state,total:account.total,items:[],next:null,groups:[]});
     let page;try{page=await store.list(account,filters)}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
-    return send(res,200,{...page,state:account.state,total:account.total,groups:url.searchParams.get('groups')==='1'?await store.groups(account,filters.kind,filters.collection):undefined});
+    const includeGroups=url.searchParams.get('groups')==='1';
+    const counts=includeGroups&&url.searchParams.get('counts')==='1'&&['movies','series'].includes(filters.kind)?await store.categoryCounts(account,filters.kind,filters.collection):null;
+    return send(res,200,{...page,state:account.state,total:account.total,groups:includeGroups?(counts?counts.groups.map(group=>group.category):await store.groups(account,filters.kind,filters.collection)):undefined,categoryCounts:counts||undefined});
    }
    const parts=route.split('/');
    if(parts.length===6&&parts[3]==='streams'&&UUID.test(parts[4])){
@@ -37,7 +39,13 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
     const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
-    if(parts[5]==='info'&&req.method==='GET')return send(res,200,metadata?await metadata.get(account,item):{available:false});
+    if(parts[5]==='info'&&req.method==='GET')return send(res,200,{...(metadata?await metadata.get(account,item):{available:false}),favorite:!!item.favorite,listed:!!item.listed});
+    if(parts[5]==='episodes'&&req.method==='GET'){
+     if(item.kind!=='series'||!item.seriesTitle)return send(res,404,{error:'Série indisponível'});
+     const season=url.searchParams.get('season')||'',cursor=url.searchParams.get('cursor')||'';
+     if(!/^(?:|unknown|[0-9]{1,9})$/.test(season)||cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
+     try{return send(res,200,await store.episodes(account,item.seriesTitle,{season,cursor}))}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
+    }
     if(parts[5]==='art'&&['GET','HEAD'].includes(req.method)){
      if(!item.artworkUrl||!artwork)return send(res,404,{error:'Imagem indisponível'});
      try{const art=await artwork.get(item.artworkUrl);res.writeHead(200,{...HEADERS,'Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)}catch{return send(res,404,{error:'Imagem indisponível'})}

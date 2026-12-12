@@ -30,16 +30,53 @@ function render(data,callbacks){
 }
 var dismissDetails=function(){return false};
 function details(item,callbacks,previous){
- var dialog=document.getElementById('details-panel');dialog.textContent='';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.appendChild(image(item));var text=el('div','','details-copy');text.appendChild(el('h2',item.title));text.appendChild(el('p',item.category||''));if(item.episodeCount)text.appendChild(el('p',item.episodeCount+' episódios na biblioteca'));
- var metadata=el('div','','title-metadata');metadata.setAttribute('aria-live','polite');text.appendChild(metadata);
- var cancelled=false,controller=new AbortController();function hide(){cancelled=true;controller.abort();dialog.hidden=true}
- var watch=el('button',item.episodeCount?'Ver episódios':'Assistir agora','primary'),close=el('button','Fechar informações','quiet');watch.type=close.type='button';watch.onclick=function(){hide();callbacks.open(item,previous)};close.onclick=function(){hide();if(previous&&document.contains(previous))previous.focus()};dismissDetails=function(){if(dialog.hidden)return false;close.onclick();return true};text.appendChild(watch);text.appendChild(close);dialog.appendChild(text);dialog.hidden=false;close.focus();
+ dismissDetails();
+ var dialog=document.getElementById('details-panel'),inline=!!callbacks.inline,layout=document.querySelector('.catalog-layout'),shell=document.querySelector('.tv-shell'),grouped=!!(item.episodeCount&&item.seriesTitle);
+ dialog.textContent='';dialog.classList.toggle('details-inline',inline);
+ if(inline){layout.appendChild(dialog);layout.classList.add('with-details');dialog.setAttribute('role','region');dialog.removeAttribute('aria-modal');dialog.removeAttribute('data-focus-scope');if(previous){previous.setAttribute('aria-pressed','true')}}
+ else{shell.appendChild(dialog);dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('data-focus-scope','')}
+ var art=image(item);dialog.appendChild(art);var text=el('div','','details-copy');text.appendChild(el('h2',item.title));text.appendChild(el('p',item.category||''));if(grouped&&!inline)text.appendChild(el('p',item.episodeCount+' episódios na biblioteca'));
+ var summary=el('p','','details-summary');if(inline)text.appendChild(summary);
+ var metadata=el('div','','title-metadata');metadata.setAttribute('aria-live','polite');
+ var cancelled=false,controller=new AbortController(),episodeController=null;
+ function hide(restore){cancelled=true;controller.abort();if(episodeController)episodeController.abort();dialog.hidden=true;layout.classList.remove('with-details');dialog.classList.remove('details-inline');shell.appendChild(dialog);if(previous){previous.setAttribute('aria-pressed','false');if(restore&&document.contains(previous))previous.focus()}}
+ var actions=el('div','','details-actions'),watch=el('button',grouped?'Ver episódios':'▶ Assistir agora','primary'),close=el('button',inline?'×':'Fechar informações','quiet details-close');
+ watch.type=close.type='button';close.setAttribute('aria-label','Fechar informações');close.onclick=function(){hide(true)};dismissDetails=function(){if(dialog.hidden)return false;hide(true);return true};
+ watch.onclick=function(){if(inline&&grouped){episodeSection.scrollIntoView({block:'nearest'});var first=episodeSection.querySelector('button:not([disabled])');if(first)first.focus();return}hide(false);callbacks.open(item,previous)};
+ actions.appendChild(watch);
+ var saves={};
+ if(inline){[['watchlist','＋ Minha Lista','✓ Na Minha Lista'],['favorites','♡','♥']].forEach(function(entry){
+  var b=el('button',entry[1],'quiet');b.type='button';b.disabled=true;b.setAttribute('aria-label',entry[0]==='favorites'?'Favoritar título':'Minha Lista');b.setAttribute('aria-pressed','false');saves[entry[0]]={button:b,set:function(value){b.setAttribute('aria-pressed',String(value));b.textContent=value?entry[2]:entry[1]}};
+  b.onclick=function(){var enabled=b.getAttribute('aria-pressed')!=='true';b.disabled=true;fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/save',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({collection:entry[0],enabled:enabled})}).then(function(r){if(!r.ok)throw Error('save');if(!cancelled){saves[entry[0]].set(enabled);item[entry[0]==='favorites'?'favorite':'listed']=enabled;feedback.textContent=''}}).catch(function(){if(!cancelled)feedback.textContent='Não foi possível salvar. Tente novamente.'}).then(function(){if(!cancelled)b.disabled=false})};actions.appendChild(b)
+ })}
+ var feedback=el('p','','details-feedback');feedback.setAttribute('role','status');text.appendChild(actions);text.appendChild(feedback);text.appendChild(metadata);if(!inline)text.appendChild(close);else dialog.appendChild(close);
+ var episodeSection=el('section','','details-episodes');
+ if(inline&&grouped){
+  episodeSection.appendChild(el('h3','Episódios'));var tabs=el('div','','episode-tabs'),list=el('div','','episode-list'),more=el('button','Mais episódios','quiet');more.type='button';more.hidden=true;
+  tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Temporadas');episodeSection.appendChild(tabs);episodeSection.appendChild(list);episodeSection.appendChild(more);text.appendChild(episodeSection);
+  var season='',next=null;
+  function loadEpisodes(append){
+   if(episodeController)episodeController.abort();var request=new AbortController();episodeController=request;more.disabled=true;if(!append)list.textContent='';
+   var params=new URLSearchParams({season:season,cursor:append?next||'':''});
+   fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/episodes?'+params.toString(),{credentials:'same-origin',signal:request.signal}).then(function(r){if(!r.ok)throw Error('episodes');return r.json()}).then(function(data){
+    if(cancelled||request!==episodeController)return;
+    if(!season&&data.seasons.length){season=data.seasons[0].season===null?'unknown':String(data.seasons[0].season);loadEpisodes(false);return}
+    tabs.textContent='';data.seasons.forEach(function(s){var value=s.season===null?'unknown':String(s.season),b=el('button',s.season===null?'Sem temporada':'Temporada '+s.season,'quiet');b.type='button';b.setAttribute('aria-pressed',String(season===value));b.onclick=function(){season=value;next=null;loadEpisodes(false)};tabs.appendChild(b)});
+    data.items.sort(function(a,b){return (a.episode||0)-(b.episode||0)||a.title.localeCompare(b.title,'pt-BR')}).forEach(function(ep){var b=el('button','','episode-row');b.type='button';b.appendChild(image(ep));var label=el('span','','episode-label');label.appendChild(el('strong',ep.episode?'Episódio '+ep.episode:ep.title));if(ep.episode)label.appendChild(el('small',ep.title));b.appendChild(label);b.appendChild(el('span','▶','episode-play'));b.onclick=function(){hide(false);callbacks.playEpisode(ep,previous)};list.appendChild(b)});
+    if(!append&&!data.items.length)list.appendChild(el('p','Nenhum episódio disponível.'));
+    next=data.next;more.textContent='Mais episódios';more.hidden=!next;more.disabled=false;
+   }).catch(function(){if(!cancelled&&request===episodeController){if(!append)list.textContent='Não foi possível consultar os episódios.';more.textContent='Tentar novamente';more.hidden=false;more.disabled=false}});
+  }
+  more.onclick=function(){loadEpisodes(!!next)};loadEpisodes(false);
+ }
+ dialog.appendChild(text);dialog.hidden=false;if(!inline)close.focus();
  fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/info',{credentials:'same-origin',signal:controller.signal}).then(function(r){if(!r.ok)throw Error('metadata');return r.json()}).then(function(data){
-  if(cancelled)return;metadata.textContent='';if(!data.available){metadata.appendChild(el('p','Este título ainda não tem informações adicionais no servidor.'));return}
-  var badges=[];if(data.year)badges.push(data.year);if(data.durationMinutes)badges.push(data.durationMinutes+' min'+(item.episodeCount?' por episódio':''));if(data.rating)badges.push('★ '+data.rating+'/10');if(data.age)badges.push(data.age);if(badges.length)metadata.appendChild(el('p',badges.join(' · '),'metadata-badges'));
+  if(cancelled)return;metadata.textContent='';if(inline){saves.favorites.set(!!data.favorite);saves.watchlist.set(!!data.listed);saves.favorites.button.disabled=false;saves.watchlist.button.disabled=false}
+  if(!data.available){metadata.appendChild(el('p','Este título ainda não tem informações adicionais no servidor.'));return}
+  var badges=[];if(data.year)badges.push(data.year);if(grouped&&item.seasonCount)badges.push(item.seasonCount+' temporada'+(item.seasonCount===1?'':'s'));else if(data.durationMinutes)badges.push(data.durationMinutes+' min'+(grouped?' por episódio':''));if(data.rating)badges.push('★ '+data.rating+'/10');if(data.age)badges.push(data.age);if(inline){summary.textContent=badges.join(' · ')}else if(badges.length)metadata.appendChild(el('p',badges.join(' · '),'metadata-badges'));
   if(data.synopsis)metadata.appendChild(el('p',data.synopsis,'metadata-synopsis'));
   [['Gênero',data.genre],['Elenco',data.cast],['Direção',data.director],['País',data.country]].forEach(function(entry){if(!entry[1])return;var line=el('p','');line.appendChild(el('strong',entry[0]+': '));line.appendChild(document.createTextNode(entry[1]));metadata.appendChild(line)});
- }).catch(function(){if(!cancelled)metadata.textContent='Não foi possível carregar as informações. Tente novamente.'});
+ }).catch(function(){if(!cancelled){metadata.textContent='Não foi possível carregar as informações. Tente novamente.';if(inline&&typeof item.favorite==='boolean'){saves.favorites.set(item.favorite);saves.watchlist.set(!!item.listed);saves.favorites.button.disabled=false;saves.watchlist.button.disabled=false}}});
 }
 window.SevenTVUI={image:image,icon:icon,renderHome:render,showDetails:details,dismissDetails:function(){return dismissDetails()}};
 })();

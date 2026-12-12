@@ -62,7 +62,7 @@ function createProviderStore(pool,vault){
    if(kind==='series'&&!series){
     const {rows}=await pool.query(`WITH folders AS (
      SELECT min(id::text)::uuid AS id,coalesce(series_title,title) AS title,'series'::text AS kind,min(category) AS category,
-      max(extension) AS extension,max(series_title) AS "seriesTitle",count(*)::int AS "episodeCount",min(id::text) FILTER(WHERE artwork_cipher IS NOT NULL) AS "artworkId"
+      max(extension) AS extension,max(series_title) AS "seriesTitle",count(*)::int AS "episodeCount",count(DISTINCT season)::int AS "seasonCount",min(id::text) FILTER(WHERE artwork_cipher IS NOT NULL) AS "artworkId"
      FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind=$3 AND search LIKE $4 AND ($5='' OR category=$5) AND ${collectionFilter('$8')}
       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      GROUP BY coalesce(series_title,title)
@@ -77,6 +77,28 @@ function createProviderStore(pool,vault){
      AND ($6::text IS NULL OR (title,id)>($6,$7::uuid)) AND ($8='' OR series_title=$8) AND ($9<>'featured' OR artwork_cipher IS NOT NULL OR NOT EXISTS(SELECT 1 FROM seven_tv_provider_items pictured WHERE pictured.account_id=$1 AND pictured.generation=$2 AND pictured.kind=$3 AND pictured.artwork_cipher IS NOT NULL)) AND ${collectionFilter('$9')}
     ORDER BY title,id LIMIT 41`,params);
    const items=artworkPage(rows.slice(0,40));return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
+  },
+  async episodes(account,seriesTitle,{season='',cursor=''}={}){
+   const after=cursorFrom(cursor);
+   const [page,seasons]=await Promise.all([
+    pool.query(`SELECT id,title,kind,category,series_title AS "seriesTitle",season,episode,CASE WHEN artwork_cipher IS NOT NULL THEN id END AS "artworkId"
+     FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND series_title=$3
+     AND ($4='' OR ($4='unknown' AND season IS NULL) OR season::text=$4)
+     AND ($5::text IS NULL OR (title,id)>($5,$6::uuid))
+     AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
+     ORDER BY title,id LIMIT 41`,[account.id,account.generation,seriesTitle,season,after?.[0]??null,after?.[1]??null]),
+    pool.query(`SELECT season,count(*)::int AS count FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND series_title=$3
+     AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
+     GROUP BY season ORDER BY season NULLS LAST`,[account.id,account.generation,seriesTitle])
+   ]);
+   const items=artworkPage(page.rows.slice(0,40));return {items,next:page.rows.length>40?cursorFor(items.at(-1)):null,seasons:seasons.rows};
+  },
+  async categoryCounts(account,kind,collection=''){
+   const {rows}=await pool.query(`SELECT category, count(DISTINCT CASE WHEN $3='series' THEN coalesce(series_title,title) ELSE id::text END)::int AS count
+    FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind=$3 AND ${collectionFilter('$4')}
+    AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
+    GROUP BY GROUPING SETS ((category),()) ORDER BY category NULLS LAST`,[account.id,account.generation,kind,collection]);
+   return {total:rows.find(row=>row.category===null)?.count||0,groups:rows.filter(row=>row.category!==null).slice(0,300)};
   },
   async groups(account,kind='',collection=''){const {rows}=await pool.query(`SELECT DISTINCT category FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND ($3='' OR kind=$3) AND ${collectionFilter('$4')} AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id) ORDER BY category LIMIT 300`,[account.id,account.generation,kind,collection]);return rows.map(r=>r.category)},
   async progress(account,id,position,duration,ended=false){
