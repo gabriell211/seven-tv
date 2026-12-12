@@ -65,8 +65,25 @@ function createProviderStore(pool,vault){
     await conn.query("UPDATE seven_tv_provider_accounts SET state='error',updated_at=now() WHERE id=$1",[accountId]).catch(()=>{broken=true});throw error;
    }finally{if(locked)await conn.query('SELECT pg_advisory_unlock(hashtextextended($1,71570194))',[accountId]).catch(()=>{broken=true});conn.release(broken)}
   },
-  async list(account,{kind='',query='',category='',cursor='',series='',collection=''}={}){
+  async list(account,{kind='',query='',category='',cursor='',series='',collection='',groupSeries=false}={}){
    const after=cursorFrom(cursor),params=[account.id,account.generation,kind,'%'+normalize(query).replace(/[\\%_]/g,'\\$&')+'%',category,after?.[0]??null,after?.[1]??null,series,collection];
+   if(groupSeries&&!kind&&!series&&!collection&&query.trim()){
+    // Keep distinct channels and films with identical titles. Only series are grouped.
+    const {rows}=await pool.query(`WITH matches AS (
+     SELECT min(id::text)::uuid AS id,kind,coalesce(series_title,title) AS title,
+       min(category) AS category,max(series_title) AS "seriesTitle",
+       CASE WHEN kind='series' THEN count(*)::int END AS "episodeCount",
+       CASE WHEN kind='series' THEN count(DISTINCT season)::int END AS "seasonCount",
+       min(id::text) FILTER (WHERE artwork_cipher IS NOT NULL) AS "artworkId"
+     FROM seven_tv_provider_items
+     WHERE account_id=$1 AND generation=$2 AND search LIKE $3 AND ($4='' OR category=$4)
+       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
+     GROUP BY kind,coalesce(series_title,title),CASE WHEN kind='series' THEN NULL ELSE id END
+    ) SELECT * FROM matches WHERE ($5::text IS NULL OR (title,id)>($5,$6::uuid))
+      ORDER BY title,id LIMIT 41`,[account.id,account.generation,...params.slice(3,7)]);
+    const items=artworkPage(rows.slice(0,40));
+    return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
+   }
    if(kind==='series'&&!series){
     const {rows}=await pool.query(`WITH folders AS (
      SELECT min(id::text)::uuid AS id,coalesce(series_title,title) AS title,'series'::text AS kind,min(category) AS category,

@@ -39,6 +39,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     const filters=Object.fromEntries(['kind','query','category','cursor','series','collection'].map(k=>[k,url.searchParams.get(k)||'']));
     if(!['','kids','sports','favorites','watchlist'].includes(filters.collection)||!['','live','movies','series'].includes(filters.kind)||filters.query.length>100||filters.category.length>120||filters.series.length>300||filters.cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
     if(!account.generation)return send(res,200,{state:account.state,total:account.total,items:[],next:null,groups:[]});
+    if(url.searchParams.get('groupSeries')==='1'&&!filters.kind&&filters.query.trim()&&!filters.collection&&!filters.series)filters.groupSeries=true;
     let page;try{page=await store.list(account,filters)}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
     const includeGroups=url.searchParams.get('groups')==='1';
     const counts=includeGroups&&url.searchParams.get('counts')==='1'&&['movies','series'].includes(filters.kind)?await store.categoryCounts(account,filters.kind,filters.collection):null;

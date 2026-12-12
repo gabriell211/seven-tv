@@ -9,7 +9,7 @@ function fixture(){
  const video={hidden:false,duration:100,currentTime:50,paused:false,ended:false};
  const nodes={'player-panel':panel,video};
  const ctx=vm.createContext({nodes,playingItem:{kind:'series'},vod:null,document:{},clearTimeout:id=>timers.delete(id),setTimeout(fn,ms){assert.equal(ms,3500);timers.set(++counter,fn);return counter}});
- vm.runInContext(source.slice(source.indexOf('var vodHideTimer=null,'),source.indexOf('function closePlayer(){')),ctx);
+ vm.runInContext(source.slice(source.indexOf('var vodHideTimer'),source.indexOf('function closePlayer(')),ctx);
  return {ctx,video,classes,timers,fire(){const f=[...timers.values()];timers.clear();f.forEach(fn=>fn())}};
 }
 test('VOD timeline clamps seeks and formats duration without touching live streams',()=>{
@@ -22,5 +22,5 @@ test('cinema hides controls in playback and wakes without activating hidden focu
  let prevented=0,stopped=0;f.ctx.wakeVodControlsOnKey({keyCode:13,preventDefault(){prevented++},stopPropagation(){stopped++}});
  assert.equal(prevented,1);assert.equal(stopped,1);assert.equal(f.classes.has('vod-idle'),false);
  f.video.paused=true;f.fire();assert.equal(f.classes.has('vod-idle'),false);
- assert.match(css,/\.vod-cinema\.vod-idle \.vod-controls/);assert.match(html,/id="vod-seek" type="range"/);
+ assert.match(css,/\.vod-cinema\.vod-idle \.vod-controls/);assert.match(html,/id="vod-seek"\s+type="range"/);
 });
