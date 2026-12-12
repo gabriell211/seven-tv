@@ -9,6 +9,31 @@
         <Label id="description" translation="[55,185]" width="1170" height="105" wrap="true"/>
         <Label id="status" translation="[55,300]" width="1170" height="75" wrap="true"/>
         <LabelList id="menu" translation="[55,390]" itemSize="[1150,48]" numRows="6"/>
+        <Group id="subscriptionContact" visible="false" translation="[905,170]">
+            <Rectangle width="320" height="390" color="0x241A36FF"/>
+            <Label translation="[15,12]" width="290" height="45" horizAlign="center" text="Ainda não é assinante?"/>
+            <Poster translation="[45,65]" width="230" height="230" uri="pkg:/subscription-qr.png"/>
+            <Label translation="[10,305]" width="300" height="70" horizAlign="center" wrap="true" text="WhatsApp: (48) 98433-9063"/>
+        </Group>
+        <Group id="library" visible="false">
+            <Rectangle translation="[32,93]" width="188" height="588" color="0x171222FF"/>
+            <Rectangle translation="[230,93]" width="218" height="588" color="0x1D1728FF"/>
+            <Rectangle translation="[950,93]" width="298" height="588" color="0x1D1728FF"/>
+            <Label translation="[46,103]" width="165" height="35" text="MENU" color="0xB9A4CFFF"/>
+            <LabelList id="nav" translation="[42,148]" itemSize="[168,44]" numRows="10" color="0xF4EDFFFF"/>
+            <Label id="categoryTitle" translation="[241,103]" width="195" height="35" text="CATEGORIAS" color="0xB9A4CFFF"/>
+            <LabelList id="categories" translation="[240,148]" itemSize="[198,40]" numRows="12"/>
+            <Label id="catalogTitle" translation="[462,94]" width="475" height="42" text="Canais ao vivo"/>
+            <Label id="catalogStatus" translation="[462,139]" width="475" height="32" color="0xB9A4CFFF"/>
+            <LabelList id="channelList" translation="[462,185]" itemSize="[475,43]" numRows="10" visible="false"/>
+            <PosterGrid id="posterGrid" translation="[468,188]" basePosterSize="[108,155]" itemSpacing="[10,16]" numColumns="4" numRows="2" caption1NumLines="1" caption2NumLines="0" visible="false"/>
+            <Poster id="detailArt" translation="[961,106]" width="276" height="180" loadDisplayMode="scaleToFit"/>
+            <Label id="detailTitle" translation="[965,298]" width="268" height="70" wrap="true"/>
+            <Label id="detailCategory" translation="[965,370]" width="268" height="38" color="0xC4A5E7FF"/>
+            <Label id="detailSynopsis" translation="[965,410]" width="268" height="128" wrap="true" color="0xDDD1E8FF"/>
+            <LabelList id="detailActions" translation="[965,548]" itemSize="[268,40]" numRows="3"/>
+            <Label id="pageInfo" translation="[462,650]" width="470" height="30" color="0xB9A4CFFF"/>
+        </Group>
         <Timer id="pollTimer" duration="5" repeat="false"/>
         <Video id="video" width="1280" height="720" visible="false"/>
     </children>

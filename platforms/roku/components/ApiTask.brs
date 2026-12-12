@@ -32,8 +32,21 @@ sub request()
         route = "/api/provider/login"
         body = FormatJson({username: m.top.username, password: m.top.password})
     else if op = "provider-catalog"
-        route = "/api/provider/catalog?kind=" + transfer.Escape(m.top.kind) + "&category=" + transfer.Escape(m.top.category) + "&query=" + transfer.Escape(m.top.query) + "&series=" + transfer.Escape(m.top.series) + "&cursor=" + transfer.Escape(m.top.cursor) + "&groups=1"
+        route = "/api/provider/catalog?kind=" + transfer.Escape(m.top.kind) + "&category=" + transfer.Escape(m.top.category) + "&query=" + transfer.Escape(m.top.query) + "&series=" + transfer.Escape(m.top.series) + "&cursor=" + transfer.Escape(m.top.cursor) + "&collection=" + transfer.Escape(m.top.collection) + "&groups=1&counts=1"
         getRequest = true
+    else if op = "provider-info" or op = "provider-save"
+        uuid = CreateObject("roRegex", "^[a-f0-9-]{36}$", "")
+        if not uuid.IsMatch(m.top.selectedId)
+            m.top.result = {status: 400}
+            return
+        end if
+        if op = "provider-info"
+            route = "/api/provider/items/" + m.top.selectedId + "/info"
+            getRequest = true
+        else
+            route = "/api/provider/items/" + m.top.selectedId + "/save"
+            body = FormatJson({collection: m.top.saveCollection, enabled: m.top.enabled})
+        end if
     else if op = "provider-play"
         uuid = CreateObject("roRegex", "^[a-f0-9-]{36}$", "")
         if not uuid.IsMatch(m.top.selectedId)

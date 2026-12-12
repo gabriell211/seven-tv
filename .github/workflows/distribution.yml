@@ -1,0 +1,117 @@
+name: Seven TV Distribution
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/distribution.yml'
+      - 'platforms/**'
+      - 'scripts/prepare_*.py'
+      - 'apps/web/subscription-qr.svg'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/distribution.yml'
+      - 'platforms/**'
+      - 'scripts/prepare_*.py'
+      - 'apps/web/subscription-qr.svg'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SEVEN_TV_SITE_URL: https://79.176.23.46
+  VERSION: '0.3.0'
+jobs:
+  android-tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+      - run: gradle -p platforms/android assembleDebug -PsevenTvOrigin="$SEVEN_TV_SITE_URL"
+      - run: |
+          mkdir -p release
+          cp platforms/android/app/build/outputs/apk/debug/app-debug.apk "release/Seven-TV-Android-TV-$VERSION.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-TV
+          path: release/*
+          if-no-files-found: error
+  roku-tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npx --yes brighterscript@0.73.8 --root-dir platforms/roku --create-package false --copy-to-staging false
+      - run: |
+          python3 scripts/prepare_roku.py
+          unzip -t dist/seven-tv-roku.zip
+          mkdir -p release
+          cp dist/seven-tv-roku.zip "release/Seven-TV-Roku-TV-$VERSION-dev.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Roku-TV
+          path: release/*
+          if-no-files-found: error
+  lg-tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 scripts/prepare_tv.py
+      - run: npm install --global @webos-tools/cli@3.2.6
+      - run: |
+          ares-package dist/webos --outdir dist
+          mkdir -p release
+          cp dist/*.ipk "release/Seven-TV-LG-TV-webOS-$VERSION.ipk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LG-TV-webOS
+          path: release/*
+          if-no-files-found: error
+  samsung-tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 scripts/prepare_tv.py
+          mkdir -p release
+          (cd dist/tizen && zip -qr "../../release/Seven-TV-Samsung-TV-Tizen-$VERSION-source.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Samsung-TV-Tizen
+          path: release/*
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [android-tv, roku-tv, lg-tv, samsung-tv]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          sha256sum *.apk *.ipk *.zip > SHA256SUMS.txt
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Version already exists; refusing to overwrite immutable release."
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Seven TV $VERSION — Smart TVs" --prerelease --notes "Pacotes de teste: Android TV/Google TV/Fire TV (APK debug), LG webOS (IPK Developer Mode), Roku (ZIP sideload), Samsung Tizen (código para assinatura WGT). Origem HTTPS de produção. Roku mantém interface SceneGraph própria; homologação física e certificação das lojas pendentes." *
