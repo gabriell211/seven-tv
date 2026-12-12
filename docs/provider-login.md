@@ -73,9 +73,9 @@ A interface web/Android usa categorias laterais e grade de capas para filmes e s
 
 A entrada abre Início, com menu roxo, destaque de um título real, atalhos e fileiras da biblioteca. Os rótulos de destaque da interface seguem a referência visual; a seleção é feita do catálogo, sem uma medição de audiência. O banner abre o filme ou os episódios da série. Os atalhos Infantil e Esportes filtram as categorias fornecidas pelo servidor; a categoria infantil não substitui classificação ou controle parental.
 
-Favoritos e Minha Lista são salvos por conta. Canais, filmes e episódios podem ser adicionados no player. As listas ignoram títulos excluídos e preservam os registros entre importações de mesma identidade. A tela de configurações informa conexão, biblioteca e o comportamento do buffer.
+Favoritos e Minha Lista são salvos por conta. Canais, filmes e episódios podem ser adicionados no player. As listas ignoram títulos excluídos e preservam os registros entre importações de mesma identidade. A preferência de lista ou grade fica apenas no aparelho e pode ser restaurada em Configurações.
 
-Para MP4 com duração conhecida, a reprodução salva posição a cada 10 segundos, na pausa, na busca e ao fechar. As gravações são serializadas e o cliente aguarda o último envio antes de sair da conta. Continuar assistindo aparece acima de Filmes em alta, com filme ou episódio, capa e barra de progresso. O play restaura a posição após os metadados carregarem. Um título concluído, ou que chegou ao último segundo, deixa de aparecer; títulos excluídos também somem. O histórico é vinculado à conta. O remux HLS de janela móvel não oferece retomada arbitrária de MKV/AVI nesta versão.
+Para MP4 com duração conhecida, a reprodução salva posição a cada 10 segundos, na pausa, na busca e ao fechar. As gravações são serializadas e o cliente aguarda o último envio antes de sair da conta. Continuar assistindo aparece antes dos canais em destaque, com filme ou episódio, capa e barra de progresso. O play restaura a posição após os metadados carregarem. Um título concluído, ou que chegou ao último segundo, deixa de aparecer; títulos excluídos também somem. O histórico é vinculado à conta. O remux HLS de janela móvel não oferece retomada arbitrária de MKV/AVI nesta versão.
 
 O resumo pesado da página inicial tem cache por conta e geração por 60 segundos, com no máximo 50 entradas. Alterações de listas e exclusões invalidam o resumo. O histórico é lido novamente em cada abertura do início.
 
@@ -84,3 +84,12 @@ O resumo pesado da página inicial tem cache por conta e geração por 60 segund
 Mais informações consulta player_api.php do próprio servidor configurado, usando as credenciais cifradas da conta. Filmes usam get_vod_info com o identificador da mídia. Séries usam get_series e correspondência exata do nome normalizado para obter o series_id e consultar get_series_info. A interface apresenta sinopse, ano, gênero, duração, avaliação, elenco, direção, país e classificação quando fornecidos. Os campos ausentes ficam omitidos. Títulos sem ficha têm aviso de indisponibilidade, sem sinopses inventadas.
 
 As fichas ficam no PostgreSQL por conta, atualizam após 24 horas e mantêm a cópia anterior em caso de falha da origem. O diretório de séries tem cache de uma hora para até cinco contas. Até quatro fichas são consultadas simultaneamente, com limite de 32 MiB por resposta e prazo de 25 segundos. A API entrega somente campos descritivos validados; URLs privadas, credenciais e dados brutos do fornecedor permanecem no servidor. A rota de informações exige sessão e título visível. O catálogo também abre essa ficha antes da reprodução de filmes e episódios.
+
+
+## Navegação e busca
+
+A lupa abre a pesquisa em toda a biblioteca. O filtro Tudo agrupa episódios de uma mesma série e mantém filmes e canais distintos, mesmo quando têm nomes iguais. Os filtros Canais, Filmes e Séries restringem a pesquisa. A busca de cada seção continua local à seção. O botão Voltar fecha primeiro o painel em uso, limpa uma busca ativa e permite voltar à página anterior.
+
+O módulo tv-library.js controla consultas, filtros, paginação e preferências de tela. A troca de seção cancela requisições e atualizações pendentes. Uma falha de conexão permite repetir a consulta. O controle remoto usa tv-navigation.js e o player fica em tv.js.
+
+O teste de navegador usa Node 22+, playwright-core, Chrome e FFmpeg com um vídeo sintético. Defina TV_CHROMIUM com o caminho do executável e execute `node --test tests/browser/*.cjs`. Nenhum serviço de mídia ou login real é necessário.

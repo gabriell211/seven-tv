@@ -21,6 +21,14 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  const first=await store.list(account,{kind:'movies'});assert.equal(first.items.length,40);assert.ok(first.next);assert.doesNotMatch(JSON.stringify(first),/private-test-password|url_cipher|https:/);
  const second=await store.list(account,{kind:'movies',cursor:first.next});assert.equal(second.items.length,5);assert.equal(second.next,null);
  assert.equal((await store.list(account,{query:'Movie 42'})).items.length,1);
+ const globalSearch=await store.list(account,{query:'serie',groupSeries:true});
+ assert.equal(globalSearch.items.length,1);assert.equal(globalSearch.items[0].episodeCount,2);
+ assert.equal(globalSearch.items[0].title,'Série A');
+ const page=await store.list(account,{query:'Movie',groupSeries:true});
+ assert.equal(page.items.length,40);assert.ok(page.next);
+ const rest=await store.list(account,{query:'Movie',groupSeries:true,cursor:page.next});
+ assert.equal(rest.items.length,5);assert.equal(new Set([...page.items,...rest.items].map(i=>i.id)).size,45);
+ assert.equal((await store.list(account,{query:'%',groupSeries:true})).items.length,0);
  const folders=await store.list(account,{kind:'series'});assert.equal(folders.items.length,1);assert.equal(folders.items[0].episodeCount,2);
  const episodes=await store.list(account,{kind:'series',series:'Série A'});assert.equal(episodes.items.length,2);
  assert.deepEqual(await store.groups(account),['Drama','Series']);

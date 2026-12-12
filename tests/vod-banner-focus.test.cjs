@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const tv=fs.readFileSync(require.resolve('../apps/web/tv.js'),'utf8');
-const home=fs.readFileSync(require.resolve('../apps/web/home.js'),'utf8');
+const tv=fs.readFileSync(require.resolve('../apps/web/tv-library.js'),'utf8');
+const home=fs.readFileSync(require.resolve('../apps/web/home.js'),'utf8').replace(/\s/g,'');
 const binder=tv.slice(tv.indexOf('function bindCatalogCard('),tv.indexOf('function loadCatalog('));
 function fixture(){
  let catalog=true,restoring=false;const calls=[],actions=[],nodes={'player-panel':{hidden:true}};
@@ -24,7 +24,7 @@ test('preview replacement cancels old requests without restoring focus and ignor
  assert.match(home,/if\(inline&&previous&&activeInlineSource===previous&&!dialog.hidden\)\{if\(focusPrimary&&activePrimary\)activePrimary.focus\(\);return;\}/);
  assert.match(home,/dismissDetails\(false\);activeInlineSource=inline\?previous:null/);
  assert.match(home,/cancelled=true;activeInlineSource=null;activePrimary=null;controller.abort\(\);if\(episodeController\)episodeController.abort\(\)/);
- assert.match(home,/restoringDetailsFocus=true;try\{previous.focus\(\)\}finally\{restoringDetailsFocus=false\}/);
+ assert.match(home,/restoringDetailsFocus=true;try\{previous.focus\(\);?\}finally\{restoringDetailsFocus=false;?\}/);
 });
 
 test('OK moves focus to primary action without starting playback',()=>{
@@ -37,6 +37,6 @@ test('movie OK focuses Assistir agora and only the primary action opens the corr
  assert.deepEqual(f.calls,[['movie-a',true,a.button,false],['movie-b',true,b.button,false],['movie-b',true,b.button,true]]);
  f.actions.at(-1)();
  assert.deepEqual(f.calls.at(-1),['play','movie-b']);
- assert.match(home,/grouped\?'Ver episódios':'▶ Assistir agora'/);
+ assert.match(home,/grouped\?'Verepisódios':'Assistiragora'/);
  assert.match(home,/hide\(false\);callbacks.open\(item,previous\)/);
 });

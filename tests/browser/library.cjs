@@ -1,0 +1,212 @@
+'use strict';
+const { chromium } = require('playwright-core');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const test = require('node:test');
+const web = path.join(__dirname, '../../apps/web');
+function title(n, kind, name, extra = {}) {
+  const id = 'aaaaaaaa-aaaa-4aaa-aaaa-' + String(n).padStart(12, '0');
+  return {
+    id,
+    kind,
+    title: name,
+    category: 'Destaques',
+    artwork: '/api/provider/items/' + id + '/art',
+    ...extra,
+  };
+}
+const movie = title(1, 'movies', 'Horizonte'),
+  channel = title(2, 'live', 'Canal 7');
+const series = title(3, 'series', 'Estação Sul', {
+  seriesTitle: 'Estação Sul',
+  episodeCount: 2,
+  seasonCount: 1,
+});
+const episode = title(4, 'series', 'Estação Sul S01 E01', {
+  seriesTitle: series.title,
+  season: 1,
+  episode: 1,
+});
+const home = {
+  state: 'ready',
+  movies: [movie],
+  series: [series],
+  channels: [channel],
+  counts: { live: 1, series: 1, movies: 1 },
+};
+test('TV library, focus, recovery and remote selection on a simulated device', async (t) => {
+  const browser = await chromium.launch({
+    executablePath: process.env.TV_CHROMIUM || undefined,
+    args: ['--disable-gpu'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    userAgent: 'webOS Smart-TV',
+    viewport: { width: 1280, height: 720 },
+  });
+  const errors = [],
+    plays = [],
+    queries = [];
+  page.on('pageerror', (error) => {
+    errors.push(error);
+    console.error(error);
+  });
+  page.setDefaultTimeout(4500);
+  let offline = false,
+    canPlay = false;
+  const { execFileSync } = require('node:child_process');
+  const clip = execFileSync('ffmpeg', [
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc=size=160x90:rate=10',
+    '-t',
+    '12',
+    '-an',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:v',
+    'libvpx-vp9',
+    '-threads',
+    '1',
+    '-movflags',
+    'frag_keyframe+empty_moov',
+    '-f',
+    'mp4',
+    'pipe:1',
+  ]);
+  await page.route('**/*', async (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === '/hls.min.js') return route.fulfill({ body: '', contentType: 'text/javascript' });
+    if (/^\/[a-z0-9.-]+\.(css|svg|html|js)$/.test(pathname))
+      return route.fulfill({ path: path.join(web, path.basename(pathname)) });
+    if (pathname.endsWith('/home')) return route.fulfill({ json: home });
+    if (pathname.endsWith('/catalog')) {
+      const kind = searchParams.get('kind');
+      queries.push(Object.fromEntries(searchParams));
+      if (offline) return route.fulfill({ status: 503, json: {} });
+      const items = [channel, movie, series].filter((item) => !kind || item.kind === kind);
+      return route.fulfill({ json: { items, groups: ['Destaques'], state: 'ready', next: null } });
+    }
+    if (pathname.endsWith('/info'))
+      return route.fulfill({ json: { available: true, synopsis: 'Uma viagem pelo sul do Brasil.' } });
+    if (pathname.endsWith('/episodes'))
+      return route.fulfill({ json: { items: [episode], seasons: [{ season: 1, count: 1 }] } });
+    if (pathname.endsWith('/play')) {
+      plays.push(pathname.split('/')[4]);
+      if (canPlay)
+        return route.fulfill({
+          json: { type: 'mp4', url: '/api/provider/items/' + movie.id + '/media', resumeAt: 0 },
+        });
+      return route.fulfill({ status: 502, json: { code: 'play_destination' } });
+    }
+    if (pathname.endsWith('/media')) return route.fulfill({ body: clip, contentType: 'video/mp4' });
+    if (pathname.endsWith('/progress')) return route.fulfill({ json: { ok: true } });
+    return route.fulfill({ status: 404, body: '' });
+  });
+  const visible = (selector) => page.locator(selector).first().waitFor({ state: 'visible' });
+  const key = (code) =>
+    page.evaluate(
+      (code) =>
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { keyCode: code, which: code, bubbles: true, cancelable: true })
+        ),
+      code
+    );
+  const click = (selector) => page.locator(selector).first().click();
+  const snap = async (name) => {
+    if (process.env.TV_SNAPSHOTS)
+      await page.screenshot({ path: path.join(process.env.TV_SNAPSHOTS, name + '.png') });
+  };
+  await page.goto('https://tv.test/tv.html');
+  await visible('.hero-actions');
+  await snap('home');
+  await click('.hero-arrow.right');
+  assert.equal(await page.textContent('.hero-copy h1'), series.title);
+  await click('.hero-actions .primary');
+  await visible('.episode-row');
+  assert.equal(await page.textContent('.details-actions .primary'), 'Reproduzir');
+  await key(461);
+  await click('#header-search');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'q');
+  await page.fill('#q', '  teste  ');
+  await page.press('#q', 'Enter');
+  await visible('.tv-card');
+  assert.equal(queries.at(-1).groupSeries, '1');
+  assert.equal(queries.at(-1).query, 'teste');
+  assert.equal(await page.locator('.tv-card').count(), 3);
+  await snap('search');
+  await click('[data-scope=series]');
+  await visible('.tv-card');
+  assert.equal(queries.at(-1).kind, 'series');
+  await click('.tv-card');
+  await visible('.episode-row');
+  await key(13);
+  await visible('#vod-retry');
+  assert.deepEqual(plays, [episode.id]);
+  await key(461);
+  await key(461);
+  assert.equal(await page.inputValue('#q'), '');
+  await click('[data-nav=movies]');
+  await visible('.details-inline');
+  await snap('movies');
+  await click('.tv-card');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Assistir agora');
+  await key(13);
+  await visible('#vod-retry');
+  assert.equal(plays.at(-1), movie.id);
+  await key(461);
+  canPlay = true;
+  await click('.tv-card');
+  await key(13);
+  await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
+  await key(19);
+  await page.waitForFunction(() => document.getElementById('video').paused);
+  await key(415);
+  await page.waitForFunction(() => !document.getElementById('video').paused);
+  await key(461);
+  assert.equal(await page.isHidden('#player-panel'), true);
+  canPlay = false;
+  await click('#vod-list');
+  await click('[data-nav=live]');
+  await visible('.channel-card');
+  await snap('live');
+  await click('.channel-card');
+  await visible('#vod-retry');
+  const count = queries.length;
+  await click('#vod-retry');
+  await visible('#vod-retry');
+  assert.equal(count, queries.length);
+  assert.deepEqual(plays.slice(-2), [channel.id, channel.id]);
+  await key(461);
+  offline = true;
+  await click('[data-nav=series]');
+  await visible('#library-retry');
+  offline = false;
+  await click('#library-retry');
+  await visible('.tv-card');
+  await page.reload();
+  await visible('.hero-actions');
+  await click('[data-nav=series]');
+  await visible('.episode-row');
+  assert.equal(await page.getAttribute('body', 'data-vod-mode'), 'list');
+  await click('[data-nav=settings]');
+  await click('#settings-reset');
+  await click('[data-nav=movies]');
+  await visible('.tv-card');
+  assert.equal(await page.getAttribute('body', 'data-vod-mode'), 'grid');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const section of ['movies', 'home', 'live', 'settings', 'search']) {
+    await click(section === 'search' ? '#header-search' : '[data-nav=' + section + ']');
+    if (['movies', 'live'].includes(section)) await visible('.tv-card');
+    await snap('mobile-' + section);
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      section + ' overflows'
+    );
+  }
+  assert.deepEqual(errors, []);
+});
