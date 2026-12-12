@@ -14,7 +14,7 @@ body[data-view=home]{background:radial-gradient(ellipse at 80% 0,#271544,transpa
 .title-metadata p{font-size:14px;line-height:1.6;margin:10px 0}.title-metadata .metadata-badges{color:#d6b4ff;font-weight:600}.title-metadata .metadata-synopsis{color:#eee8f7}.title-metadata strong{color:#ded1eb}
 @media(min-width:801px){
  .sidebar{position:sticky;top:0;height:calc(100vh - 76px);min-height:0;display:flex;flex-direction:column;overflow:hidden}
- .sidebar .tabs{flex:0 0 auto;max-height:55vh;overflow-y:auto}
+ .sidebar .tabs{flex:0 0 auto;max-height:none;overflow:visible}
  .sidebar-label{flex:0 0 auto}
  .category-list{flex:1 1 auto;min-height:0;max-height:none;grid-auto-rows:min-content;overflow-y:auto;overscroll-behavior:contain}
 }
@@ -190,3 +190,28 @@ body[data-view=series] .section-heading h1:before{content:'▣';font-size:27px;c
  :is(body[data-view=movies],body[data-view=series])[data-vod-mode=grid] .tv-grid{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
 }
 @media(max-width:800px){:is(body[data-view=movies],body[data-view=series]) .vod-modes .search{max-width:none;flex:1 1 100%;order:-1;margin:0}:is(body[data-view=movies],body[data-view=series]) .vod-modes .search select{display:block}}
+
+/* Keep the complete primary menu visible; only category lists scroll. */
+@media(min-width:801px){
+ .sidebar .primary-menu{gap:clamp(2px,.55vh,6px);padding-bottom:clamp(7px,1.5vh,18px);align-content:start}
+ .sidebar .primary-menu button{min-width:0;min-height:0;padding-block:clamp(5px,1.1vh,11px);padding-inline:clamp(7px,1vw,14px);line-height:1.25;gap:clamp(8px,1vw,16px);font-size:clamp(11px,1.8vh,15px)}
+ .sidebar .primary-menu .nav-icon{width:clamp(16px,2.7vh,24px);height:clamp(16px,2.7vh,24px);flex-basis:clamp(16px,2.7vh,24px)}
+ .sidebar .primary-menu button>span:last-child{min-width:0;overflow-wrap:normal}
+ body[data-view=home] .sidebar .primary-menu,body[data-view=settings] .sidebar .primary-menu,body[data-view=favorites] .sidebar .primary-menu,body[data-view=watchlist] .sidebar .primary-menu{border-bottom:0}
+}
+@media(min-width:1350px){
+ :is(body[data-view=movies],body[data-view=series]) .sidebar .primary-menu{padding:0 7px 0 0;gap:4px}
+ :is(body[data-view=movies],body[data-view=series]) .sidebar .primary-menu button{font-size:12px;gap:7px;padding:8px 7px}
+ :is(body[data-view=movies],body[data-view=series]) .sidebar .primary-menu .nav-icon{width:18px;height:18px;flex-basis:18px}
+}
+@media(min-width:801px) and (max-height:520px){
+ .sidebar{padding-top:6px;padding-bottom:6px}
+ .sidebar .primary-menu{gap:1px;padding-bottom:5px}
+ .sidebar .primary-menu button{padding-block:3px;font-size:11px;gap:7px}
+ .sidebar .primary-menu .nav-icon{width:16px;height:16px;flex-basis:16px}
+ .sidebar-label{margin-top:6px;margin-bottom:5px}
+}
+@media(max-width:800px){
+ .sidebar .primary-menu{display:flex;flex-wrap:wrap;overflow:visible;gap:4px}
+ .sidebar .primary-menu button{flex:0 0 auto;padding:7px 9px;gap:6px}
+}
