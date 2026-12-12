@@ -28,6 +28,10 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  assert.doesNotMatch(JSON.stringify(first),/images.test|artwork_cipher/);
  assert.ok(folders.items[0].artwork);assert.equal(episodes.items[0].artwork,episodes.items[1].artwork);
  assert.deepEqual(await store.groups(account,'movies'),['Drama']);assert.deepEqual(await store.groups(account,'series'),['Series']);
+ assert.equal((await store.list(account,{kind:'movies',category:'Drama'})).items.length,40);
+ assert.equal((await store.list(account,{kind:'movies',category:'Series'})).items.length,0);
+ assert.equal((await store.list(account,{kind:'series',category:'Series'})).items.length,1);
+ assert.equal((await store.list(account,{kind:'series',category:'Drama'})).items.length,0);
  const cipher=(await pool.query('SELECT artwork_cipher FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3',[a,account.generation,item.id])).rows[0].artwork_cipher;assert.equal(cipher.includes('images.test'),false);
  const other=await store.find(otherCookie);assert.equal(await store.item({...other,generation:account.generation},item.id),null);
  assert.deepEqual(await store.credentials(account),credentials);

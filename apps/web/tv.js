@@ -104,6 +104,11 @@ function navigate(next,options){
  document.body.setAttribute('data-view',view);document.body.setAttribute('data-layout',kind==='live'?'live':view==='home'?'home':'vod');
  nodes['home-view'].hidden=view!=='home';nodes['catalog-view'].hidden=view==='home'||view==='settings';nodes['content-toolbar'].hidden=view==='home'||view==='settings';nodes['settings-view'].hidden=view!=='settings';
  var genres=['live','movies','series','kids','sports'].indexOf(view)>=0;nodes['category-heading'].hidden=!genres;nodes['category-list'].hidden=!genres;
+ if(genres){
+  var categoryLabel={live:'Categorias dos canais',movies:'Categorias de filmes',series:'Categorias de séries',kids:'Categorias infantis',sports:'Categorias de esportes'}[view];
+  nodes['category-heading'].textContent=categoryLabel;nodes['category-list'].setAttribute('aria-label',categoryLabel);
+  nodes['category-list'].scrollTop=0;
+ }
  Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'),function(button){var name=button.getAttribute('data-nav');button.setAttribute('aria-pressed',String(name===view));button.hidden=genres&&['home','live','movies','series',view].indexOf(name)<0});
  nodes['section-title'].textContent=series||({live:'Canais ao vivo',movies:'Filmes',series:'Séries',kids:'Infantil',sports:'Esportes',favorites:'Favoritos',watchlist:'Minha Lista'}[view]||'Sua biblioteca');
  nodes['back-series'].hidden=!series;nodes['preview-placeholder'].hidden=kind!=='live';load();
