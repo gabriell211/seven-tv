@@ -32,7 +32,7 @@ test('catalog and media expose local paths only and never forward upstream cooki
 });
 
 
-test('confirmed upstream 403 hides MP4 and HLS items, while other errors keep them visible',async t=>{
+test('upstream 403 keeps MP4 and HLS items visible and reports a temporary source failure',async t=>{
  for(const mode of ['mp4-play','mp4-media','hls-play','temporary'])await t.test(mode,async t=>{
   let hidden=false;const account={id:'owner',generation:'generation',sessionId:'session'};
   const store={find:async()=>account,item:async()=>hidden?null:{id,title:'Movie',extension:mode==='hls-play'?'ts':'mp4',url:'https://private.test/user/secret/video'},exclude:async(a,itemId)=>{assert.equal(a.id,'owner');assert.equal(itemId,id);hidden=true},list:async()=>({items:hidden?[]:[{id}],next:null})};
@@ -40,10 +40,12 @@ test('confirmed upstream 403 hides MP4 and HLS items, while other errors keep th
   const request=await fixture(t,{store,network:{open:fail},hls:{start:fail,prepareDirect:async()=>{}}});
   const route='/api/provider/items/'+id+(mode==='mp4-media'?'/media':'/play');
   const response=await request(route,{method:mode==='mp4-media'?'GET':'POST',headers:{Cookie:'owner'}});
-  assert.equal(response.status,mode==='temporary'?503:410);assert.doesNotMatch(await response.text(),/403|private.test|secret/);
+  assert.equal(response.status,mode==='temporary'?503:502);const body=await response.json();
+  if(mode!=='temporary')assert.equal(body.code,'provider_denied');
+  assert.doesNotMatch(JSON.stringify(body),/403|private.test|secret/);
   const catalog=await (await request('/api/provider/catalog',{headers:{Cookie:'owner'}})).json();
-  assert.equal(catalog.items.length,mode==='temporary'?1:0);
-  if(mode!=='temporary')assert.equal((await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}})).status,404);
+  assert.equal(catalog.items.length,1);assert.equal(hidden,false);
+  if(mode!=='temporary')assert.equal((await request('/api/provider/items/'+id+'/play',{method:'POST',headers:{Cookie:'owner'}})).status,502);
  });
 });
 
