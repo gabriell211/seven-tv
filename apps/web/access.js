@@ -1,6 +1,6 @@
 (function(){'use strict';
 var qr=document.getElementById('subscribe-qr'),status=document.getElementById('qr-status'),form=document.getElementById('login'),submit=document.getElementById('login-submit'),loginStatus=document.getElementById('login-status'),enabled=false,provider=false;
-function ready(){if(qr.naturalWidth>0){qr.hidden=false;status.textContent='Escaneie com seu celular e escolha sua assinatura.'}}
+function ready(){if(qr.naturalWidth>0){qr.hidden=false;status.textContent='Escaneie com seu celular para falar pelo WhatsApp e assinar o Seven TV.'}}
 qr.addEventListener('load',ready);if(qr.complete)ready();
 qr.addEventListener('error',function(){qr.hidden=true});
 function showAccount(data){
