@@ -1,5 +1,6 @@
 sub init()
     m.menu = m.top.findNode("menu")
+    initLibrary()
     m.heading = m.top.findNode("heading")
     m.description = m.top.findNode("description")
     m.status = m.top.findNode("status")
@@ -61,6 +62,9 @@ sub startRequest(operation as String)
         m.task.cursor = m.cursor
         m.task.selectedId = m.selectedId
         m.task.stopPath = m.stopPath
+        m.task.collection = m.collection
+        m.task.enabled = m.saveEnabled
+        m.task.saveCollection = m.saveCollection
     end if
     m.task.ObserveField("result", "requestFinished")
     m.task.control = "RUN"
@@ -225,7 +229,11 @@ sub stopVideo()
     m.video.control = "stop"
     m.video.visible = false
     m.video.content = invalid
-    m.menu.SetFocus(true)
+    if m.provider and m.top.findNode("library").visible
+        focusCatalog()
+    else
+        m.menu.SetFocus(true)
+    end if
 end sub
 
 function onKeyEvent(key as String, press as Boolean) as Boolean
@@ -233,5 +241,6 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         stopVideo()
         return true
     end if
+    if press and m.provider and not m.video.visible and m.top.findNode("library").visible then return libraryKey(key)
     return false
 end function
