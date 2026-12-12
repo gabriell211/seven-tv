@@ -7,7 +7,7 @@ const {HEADERS}=require('./hls.cjs');
 function createProviderHandler({origin,service,store,network,hls,artwork,metadata,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
  function sameOrigin(req){if(req.headers.origin!==origin)throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
-  let upstream;
+  let upstream,playbackRequest=false;
   try{
    const url=new URL(req.url,origin),route=url.pathname;
    if(route==='/api/provider/login'&&req.method==='POST'){
@@ -52,6 +52,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
      if(!['favorites','watchlist'].includes(body.collection)||typeof body.enabled!=='boolean')return send(res,422,{error:'Lista inválida'});
      await store.save(account,item.id,body.collection,body.enabled);return send(res,200,{ok:true});
     }
+    playbackRequest=['play','media'].includes(parts[5]);
     if(parts[5]==='play'&&req.method==='POST'){
      sameOrigin(req);if(!playLimit(account.id))return send(res,429,{error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'});
      if(item.extension==='mp4'){await hls.prepareDirect?.(account);const probe=await network.open(item.url,{kind:'media',range:'bytes=0-0'});probe.destroy();return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media',resumeAt:item.resumeAt||0,favorite:!!item.favorite,listed:!!item.listed})}
@@ -77,7 +78,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    upstream?.destroy();if(res.headersSent){res.destroy();return}
    if(error instanceof HttpError)return send(res,error.status,{error:error.message});
    if(error instanceof ProviderError){
-    if(error.status===403)return send(res,502,{code:'provider_denied',error:'A fonte recusou a reprodução deste título. Tente novamente mais tarde.'});
+    if(error.status===403&&playbackRequest)return send(res,502,{code:'provider_denied',error:'A fonte recusou a reprodução deste título. Tente novamente mais tarde.'});
     if(['credentials','invalid_playlist'].includes(error.code))return send(res,401,{error:'Não foi possível validar este usuário e senha.'});
     if(error.code==='range')return send(res,416,{error:'Intervalo inválido'});
     return send(res,503,{error:error.code==='busy'?'Aguarde um momento e tente novamente.':'Não foi possível acessar o conteúdo. Tente novamente.'});
