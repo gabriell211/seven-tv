@@ -29,9 +29,30 @@ function render(data,callbacks){
  if(data.state==='loading')root.appendChild(el('p','Atualizando a biblioteca...','home-note'));
 }
 var dismissDetails=function(){return false},restoringDetailsFocus=false,activeInlineSource=null;
-function details(item,callbacks,previous){
+// Prefer the first regular season. A missing season 1 falls back only to an available season.
+function firstSeriesEpisode(item,signal){
+ function read(season){
+  var params=new URLSearchParams({season:String(season)});
+  return fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/episodes?'+params.toString(),{credentials:'same-origin',signal:signal}).then(function(r){if(!r.ok)throw Error('episodes');return r.json()});
+ }
+ function first(data){
+  var ep=Array.isArray(data.items)&&data.items[0];
+  if(ep&&ep.kind==='series'&&ep.seriesTitle===item.seriesTitle&&/^[a-f0-9-]{36}$/.test(ep.id))return ep;
+  return null;
+ }
+ return read(1).then(function(data){
+  var ep=first(data);if(ep)return ep;
+  var seasons=Array.isArray(data.seasons)?data.seasons.map(function(s){return s.season}).filter(function(s){return s===null||(Number.isInteger(s)&&s>=0&&s!==1)}):[];
+  var regular=seasons.filter(function(s){return s>0}).sort(function(a,b){return a-b});
+  var fallback=regular.length?regular[0]:seasons.indexOf(0)!==-1?0:seasons.indexOf(null)!==-1?'unknown':null;
+  if(fallback===null)return null;
+  return read(fallback).then(first);
+ });
+}
+var activePrimary=null;
+function details(item,callbacks,previous,focusPrimary){
  var dialog=document.getElementById('details-panel'),inline=!!callbacks.inline,layout=document.querySelector('.catalog-layout'),shell=document.querySelector('.tv-shell'),grouped=!!(item.episodeCount&&item.seriesTitle);
- if(inline&&previous&&activeInlineSource===previous&&!dialog.hidden)return;
+ if(inline&&previous&&activeInlineSource===previous&&!dialog.hidden){if(focusPrimary&&activePrimary)activePrimary.focus();return;}
  dismissDetails(false);activeInlineSource=inline?previous:null;
  dialog.textContent='';dialog.classList.toggle('details-inline',inline);
  if(inline){layout.appendChild(dialog);layout.classList.add('with-details');dialog.setAttribute('role','region');dialog.removeAttribute('aria-modal');dialog.removeAttribute('data-focus-scope');if(previous){previous.setAttribute('aria-pressed','true')}}
@@ -40,10 +61,22 @@ function details(item,callbacks,previous){
  var summary=el('p','','details-summary');if(inline)text.appendChild(summary);
  var metadata=el('div','','title-metadata');metadata.setAttribute('aria-live','polite');
  var cancelled=false,controller=new AbortController(),episodeController=null;
- function hide(restore){cancelled=true;activeInlineSource=null;controller.abort();if(episodeController)episodeController.abort();dialog.hidden=true;layout.classList.remove('with-details');dialog.classList.remove('details-inline');shell.appendChild(dialog);if(previous){previous.setAttribute('aria-pressed','false');if(restore&&document.contains(previous)){restoringDetailsFocus=true;try{previous.focus()}finally{restoringDetailsFocus=false}}}}
- var actions=el('div','','details-actions'),watch=el('button',grouped?'Ver episódios':'▶ Assistir agora','primary'),close=el('button',inline?'×':'Fechar informações','quiet details-close');
+ function hide(restore){cancelled=true;activeInlineSource=null;activePrimary=null;controller.abort();if(episodeController)episodeController.abort();dialog.hidden=true;layout.classList.remove('with-details');dialog.classList.remove('details-inline');shell.appendChild(dialog);if(previous){previous.setAttribute('aria-pressed','false');if(restore&&document.contains(previous)){restoringDetailsFocus=true;try{previous.focus()}finally{restoringDetailsFocus=false}}}}
+ var actions=el('div','','details-actions'),watch=el('button',inline&&grouped?'Reproduzir':grouped?'Ver episódios':'▶ Assistir agora','primary'),close=el('button',inline?'×':'Fechar informações','quiet details-close');
  watch.type=close.type='button';close.setAttribute('aria-label','Fechar informações');close.onclick=function(){hide(true)};dismissDetails=function(restore){if(dialog.hidden)return false;hide(restore!==false);return true};
- watch.onclick=function(){if(inline&&grouped){episodeSection.scrollIntoView({block:'nearest'});var first=episodeSection.querySelector('button:not([disabled])');if(first)first.focus();return}hide(false);callbacks.open(item,previous)};
+ var openingFirst=false;activePrimary=inline?watch:null;
+ watch.onclick=function(){
+  if(inline&&grouped){
+   if(openingFirst)return;openingFirst=true;watch.setAttribute('aria-busy','true');feedback.textContent='';
+   firstSeriesEpisode(item,controller.signal).then(function(ep){
+    if(cancelled)return;
+    if(!ep){feedback.textContent='Nenhum episódio disponível.';return}
+    hide(false);callbacks.playEpisode(ep,previous,true);
+   }).catch(function(){if(!cancelled)feedback.textContent='Não foi possível iniciar a série. Tente novamente.'}).then(function(){if(!cancelled){openingFirst=false;watch.removeAttribute('aria-busy')}});
+   return
+  }
+  hide(false);callbacks.open(item,previous)
+ };
  actions.appendChild(watch);
  var saves={};
  if(inline){[['watchlist','＋ Minha Lista','✓ Na Minha Lista'],['favorites','♡','♥']].forEach(function(entry){
@@ -70,7 +103,7 @@ function details(item,callbacks,previous){
   }
   more.onclick=function(){loadEpisodes(!!next)};loadEpisodes(false);
  }
- dialog.appendChild(text);dialog.hidden=false;if(!inline)close.focus();
+ dialog.appendChild(text);dialog.hidden=false;if(!inline)close.focus();else if(focusPrimary)watch.focus();
  fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/info',{credentials:'same-origin',signal:controller.signal}).then(function(r){if(!r.ok)throw Error('metadata');return r.json()}).then(function(data){
   if(cancelled)return;metadata.textContent='';if(inline){saves.favorites.set(!!data.favorite);saves.watchlist.set(!!data.listed);saves.favorites.button.disabled=false;saves.watchlist.button.disabled=false}
   if(!data.available){metadata.appendChild(el('p','Este título ainda não tem informações adicionais no servidor.'));return}
