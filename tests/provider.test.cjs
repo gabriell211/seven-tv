@@ -86,3 +86,20 @@ test('artwork destinations have their own host policy and never inherit media re
  const redirect=networkFixture([{status:302,headers:{location:'https://93.184.216.34/cover'}}],undefined,{artworkHosts:['images.test']});
  await assert.rejects(redirect.network.open('https://images.test/cover',{kind:'artwork'}));assert.equal(redirect.calls.length,1);
 });
+
+test('rejected media redirect records only hostname, port and reason and never opens target',async()=>{
+ const logs=[],f=networkFixture([{status:302,headers:{location:'https://unapproved.test/movie/user/password/123?token=secret'}}],undefined,{logger:line=>logs.push(line)});
+ await assert.rejects(f.network.open('https://media.test/video'),{code:'destination'});
+ assert.equal(f.calls.length,1);
+ assert.deepEqual(logs,['seven_tv_provider_media_destination_rejected reason=host_not_allowed host=unapproved.test port=443 stage=redirect']);
+ assert.doesNotMatch(logs.join(' '),/password|secret|token|\/movie/);
+});
+test('media diagnostics distinguish port and nonpublic DNS blocks',async()=>{
+ const logs=[],f=networkFixture([],async()=>[{address:'10.0.0.1',family:4}],{logger:line=>logs.push(line)});
+ await assert.rejects(f.network.open('https://media.test:8888/video'),{code:'destination'});
+ await assert.rejects(f.network.open('https://media.test/video'),{code:'destination'});
+ await assert.rejects(f.network.open('https://media.test/video'),{code:'destination'});
+ assert.equal(f.calls.length,0);assert.equal(logs.length,2);
+ assert.match(logs[0],/reason=port host=media.test port=8888 stage=initial/);
+ assert.match(logs[1],/reason=nonpublic_dns host=media.test port=443 stage=initial/);
+});
