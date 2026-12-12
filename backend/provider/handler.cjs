@@ -27,7 +27,9 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     if(!['','kids','sports','favorites','watchlist'].includes(filters.collection)||!['','live','movies','series'].includes(filters.kind)||filters.query.length>100||filters.category.length>120||filters.series.length>300||filters.cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
     if(!account.generation)return send(res,200,{state:account.state,total:account.total,items:[],next:null,groups:[]});
     let page;try{page=await store.list(account,filters)}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
-    return send(res,200,{...page,state:account.state,total:account.total,groups:url.searchParams.get('groups')==='1'?await store.groups(account,filters.kind,filters.collection):undefined});
+    const includeGroups=url.searchParams.get('groups')==='1';
+    const counts=includeGroups&&url.searchParams.get('counts')==='1'&&['movies','series'].includes(filters.kind)?await store.categoryCounts(account,filters.kind,filters.collection):null;
+    return send(res,200,{...page,state:account.state,total:account.total,groups:includeGroups?(counts?counts.groups.map(group=>group.category):await store.groups(account,filters.kind,filters.collection)):undefined,categoryCounts:counts||undefined});
    }
    const parts=route.split('/');
    if(parts.length===6&&parts[3]==='streams'&&UUID.test(parts[4])){
