@@ -94,6 +94,22 @@
       video.canPlayType('application/vnd.apple.mpegurl') || video.canPlayType('application/x-mpegURL')
     );
   }
+  function hasHlsEngine() {
+    try {
+      return !!(window.Hls && window.Hls.isSupported());
+    } catch (error) {
+      return false;
+    }
+  }
+  function vodMode(type) {
+    return window.SevenTVVodBuffer.playbackMode(nodes.video, navigator.userAgent, type, hasHlsEngine());
+  }
+  var engines = {
+    native: 'Nativo do navegador',
+    mse: 'Modo de compatibilidade',
+    unsupported: 'Indisponível neste navegador',
+  };
+  document.getElementById('vod-engine').textContent = 'HLS · ' + engines[vodMode('hls').engine];
   function playVideo(video, onError) {
     try {
       var result = video.play();
@@ -753,27 +769,71 @@
         syncVodControls();
         var isLive = item.kind === 'live',
           currentHls = null;
+        var mode = isLive ? null : vodMode(data.type);
+        var useHlsJs = isLive
+          ? data.type === 'hls' && !(lgWebOS && nativeHls(nodes.video)) && hasHlsEngine()
+          : mode.engine === 'mse';
+        if (
+          isLive
+            ? data.type === 'hls' && !useHlsJs && !nativeHls(nodes.video)
+            : mode.engine === 'unsupported'
+        )
+          throw Error('format');
+        function attachHls() {
+          hls = currentHls = new window.Hls(window.SevenTVVodBuffer.hlsOptions(isLive));
+          hls.loadSource(data.url);
+          hls.attachMedia(nodes.video);
+          if (isLive) {
+            hls.on(window.Hls.Events.MANIFEST_PARSED, refreshLiveQuality);
+            hls.on(window.Hls.Events.LEVEL_SWITCHED, syncLiveControls);
+          }
+          hls.on(window.Hls.Events.BUFFER_APPENDED, function () {
+            if (sequence === playSequence && vod) vod.loaded();
+          });
+          hls.on(window.Hls.Events.ERROR, function (event, error) {
+            if (!error.fatal || sequence !== playSequence) return;
+            if (vod) {
+              if (error.type === window.Hls.ErrorTypes.NETWORK_ERROR) vod.recover('network');
+              else if (error.type === window.Hls.ErrorTypes.MEDIA_ERROR) vod.recover('media');
+              else vod.fail();
+            } else liveFailure('A transmissão foi interrompida.');
+          });
+        }
+        function activateCompatibility() {
+          if (sequence !== playSequence || currentHls) return;
+          nodes.video.removeAttribute('src');
+          nodes.video.load();
+          attachHls();
+        }
+        var lastPhase = '';
         nodes.video.preload = isLive ? 'metadata' : 'auto';
         nodes['buffer-info'].hidden = isLive;
         if (!isLive)
           vod = window.SevenTVVodBuffer.create({
             video: nodes.video,
-            direct: data.type === 'mp4',
+            direct: mode.engine === 'native',
+            startImmediately: mode.startImmediately,
+            onFallback: mode.fallback ? activateCompatibility : null,
             restorePosition: data.type === 'mp4',
             startPosition: data.type === 'mp4' && !fromStart ? data.resumeAt : 0,
             onState: function (state) {
               if (sequence !== playSequence) return;
               nodes['buffer-info'].textContent = 'Vídeo pré-carregado: ' + Math.floor(state.ahead) + 's';
               syncVodControls();
+              if (state.phase === 'gesture' && lastPhase !== 'gesture') {
+                showVodControls();
+                nodes['vod-toggle'].focus();
+              }
+              lastPhase = state.phase;
               var messages = {
                 loading: '',
                 buffering: 'Carregando vídeo…',
                 recovering: 'Reconectando…',
                 playing: '',
                 paused: '',
-                gesture: 'Pressione reproduzir para começar.',
+                gesture: 'Pressione OK em Reproduzir para começar.',
                 ended: 'Reprodução concluída.',
-                error: 'Não foi possível recuperar o vídeo. Feche e tente abrir novamente.',
+                error: 'Não foi possível iniciar o vídeo. Tente novamente.',
               };
               if (state.phase === 'error') {
                 var code = nodes.video.error && nodes.video.error.code;
@@ -797,7 +857,7 @@
                 nodes.video.load();
                 return;
               }
-              fetch('/api/provider/items/' + encodeURIComponent(item.id) + '/play', {
+              return fetch('/api/provider/items/' + encodeURIComponent(item.id) + '/play', {
                 method: 'POST',
                 mode: 'same-origin',
                 credentials: 'same-origin',
@@ -870,31 +930,7 @@
               });
             },
           });
-        if (
-          data.type === 'hls' &&
-          !(lgWebOS && nativeHls(nodes.video)) &&
-          window.Hls &&
-          window.Hls.isSupported()
-        ) {
-          hls = currentHls = new window.Hls(window.SevenTVVodBuffer.hlsOptions(isLive));
-          hls.loadSource(data.url);
-          hls.attachMedia(nodes.video);
-          if (isLive) {
-            hls.on(window.Hls.Events.MANIFEST_PARSED, refreshLiveQuality);
-            hls.on(window.Hls.Events.LEVEL_SWITCHED, syncLiveControls);
-          }
-          hls.on(window.Hls.Events.BUFFER_APPENDED, function () {
-            if (sequence === playSequence && vod) vod.loaded();
-          });
-          hls.on(window.Hls.Events.ERROR, function (event, error) {
-            if (!error.fatal || sequence !== playSequence) return;
-            if (vod) {
-              if (error.type === window.Hls.ErrorTypes.NETWORK_ERROR) vod.recover('network');
-              else if (error.type === window.Hls.ErrorTypes.MEDIA_ERROR) vod.recover('media');
-              else vod.fail();
-            } else liveFailure('A transmissão foi interrompida.');
-          });
-        } else if (data.type === 'hls' && !nativeHls(nodes.video)) throw Error('format');
+        if (useHlsJs) attachHls();
         else {
           nodes.video.src = data.url;
           nodes.video.load();
@@ -904,8 +940,10 @@
           syncLiveControls();
           startLiveMonitoring(data, item);
         }
-        if (vod) vod.start();
-        else {
+        if (vod) {
+          if (document.activeElement === nodes['close-player']) nodes['vod-toggle'].focus();
+          vod.start();
+        } else {
           nodes['player-status'].textContent = 'Pressione reproduzir para começar.';
           playVideo(nodes.video);
         }
