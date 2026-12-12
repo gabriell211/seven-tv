@@ -112,12 +112,12 @@ body[data-view=movies] .card-caption .kind,body[data-view=series] .card-caption 
 body[data-view=movies] .card-caption strong,body[data-view=series] .card-caption strong{font-size:12px}
 .vod-episode-count{position:absolute;bottom:6px;left:5px;right:5px;border-radius:5px;background:#100d19db;padding:3px 4px;text-align:center;color:#eee7f7;font-size:10px}
 body[data-vod-mode=list][data-view=movies] .tv-grid,body[data-vod-mode=list][data-view=series] .tv-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
-body[data-vod-mode=list] .poster-card{display:flex;align-items:center;text-align:left;min-height:92px;gap:8px;padding:6px;background:#171321;border-color:#322940}
-body[data-vod-mode=list] .poster-card .artwork{flex:0 0 57px;width:57px;height:84px}
-body[data-vod-mode=list] .poster-card .card-caption{min-width:0;flex:1}
-body[data-vod-mode=list] .vod-episode-count{font-size:8px}
+body[data-view=movies][data-vod-mode=list] .poster-card,body[data-view=series][data-vod-mode=list] .poster-card{display:flex;align-items:center;text-align:left;min-height:92px;gap:8px;padding:6px;background:#171321;border-color:#322940}
+body[data-view=movies][data-vod-mode=list] .poster-card .artwork,body[data-view=series][data-vod-mode=list] .poster-card .artwork{flex:0 0 57px;width:57px;height:84px}
+body[data-view=movies][data-vod-mode=list] .poster-card .card-caption,body[data-view=series][data-vod-mode=list] .poster-card .card-caption{min-width:0;flex:1}
+body[data-view=movies][data-vod-mode=list] .vod-episode-count,body[data-view=series][data-vod-mode=list] .vod-episode-count{font-size:8px}
 .catalog-layout.with-details{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,31%);gap:14px;align-items:start}
-.catalog-feed{min-width:0}
+body[data-view=movies] .catalog-feed,body[data-view=series] .catalog-feed{min-width:0}
 .details-panel.details-inline{position:sticky;top:12px;inset:auto;z-index:2;display:block;min-width:0;max-height:calc(100vh - 32px);overflow:auto;scrollbar-width:thin;box-shadow:none;background:#14121f;border:1px solid #3d304c;border-radius:10px;padding:0;grid-column:2;grid-row:1}
 .details-inline>.artwork{display:block;height:auto;width:100%;aspect-ratio:16/10;max-height:230px;border-radius:9px 9px 0 0}
 .details-inline>.artwork img{object-fit:cover;object-position:center 23%}
