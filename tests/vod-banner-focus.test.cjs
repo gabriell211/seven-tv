@@ -4,11 +4,11 @@ const tv=fs.readFileSync(require.resolve('../apps/web/tv.js'),'utf8');
 const home=fs.readFileSync(require.resolve('../apps/web/home.js'),'utf8');
 const binder=tv.slice(tv.indexOf('function bindCatalogCard('),tv.indexOf('function loadCatalog('));
 function fixture(){
- let catalog=true,restoring=false;const calls=[],nodes={'player-panel':{hidden:true}};
- const ctx=vm.createContext({nodes,isVodCatalog:()=>catalog,window:{SevenTVUI:{showDetails:(item,opts,button,focusPrimary)=>calls.push([item.id,opts.inline,button,focusPrimary]),isRestoringDetailsFocus:()=>restoring}},play:item=>calls.push(['play',item.id])});
+ let catalog=true,restoring=false;const calls=[],actions=[],nodes={'player-panel':{hidden:true}};
+ const ctx=vm.createContext({nodes,isVodCatalog:()=>catalog,window:{SevenTVUI:{showDetails:(item,opts,button,focusPrimary)=>{calls.push([item.id,opts.inline,button,focusPrimary]);actions.push(opts.open)},isRestoringDetailsFocus:()=>restoring}},play:item=>calls.push(['play',item.id])});
  vm.runInContext(binder,ctx);
  function card(id,kind){const events={},button={addEventListener:(name,fn)=>events[name]=fn};ctx.bindCatalogCard(button,{id,kind});return {button,focus:()=>events.focus?.(),click:()=>button.onclick()}}
- return {card,calls,nodes,setCatalog:v=>catalog=v,setRestoring:v=>restoring=v};
+ return {card,calls,actions,nodes,setCatalog:v=>catalog=v,setRestoring:v=>restoring=v};
 }
 test('moving focus across movie and series cards updates the corresponding inline preview without playback',()=>{
  const f=fixture(),a=f.card('a','movies'),b=f.card('b','series');a.focus();b.focus();assert.deepEqual(f.calls,[['a',true,a.button,false],['b',true,b.button,false]]);
@@ -29,4 +29,14 @@ test('preview replacement cancels old requests without restoring focus and ignor
 
 test('OK moves focus to primary action without starting playback',()=>{
  const f=fixture(),a=f.card('series','series');a.focus();a.click();assert.deepEqual(f.calls,[['series',true,a.button,false],['series',true,a.button,true]]);
+});
+
+test('movie OK focuses Assistir agora and only the primary action opens the correct film',()=>{
+ const f=fixture(),a=f.card('movie-a','movies'),b=f.card('movie-b','movies');
+ a.focus();b.focus();b.click();
+ assert.deepEqual(f.calls,[['movie-a',true,a.button,false],['movie-b',true,b.button,false],['movie-b',true,b.button,true]]);
+ f.actions.at(-1)();
+ assert.deepEqual(f.calls.at(-1),['play','movie-b']);
+ assert.match(home,/grouped\?'Ver episódios':'▶ Assistir agora'/);
+ assert.match(home,/hide\(false\);callbacks.open\(item,previous\)/);
 });
