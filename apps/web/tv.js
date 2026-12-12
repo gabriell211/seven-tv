@@ -16,20 +16,20 @@ function liveActive(){return !!playingItem&&playingItem.kind==='live'}
 var liveStatusTimer=null,liveGuideTimer=null,liveStatusEpoch=0;
 function renderLiveState(state){
  if(!liveActive())return;
- var labels={checking:'Verificando',live:'● AO VIVO',interrupted:'Interrompido',ended:'Encerrado',unavailable:'Indisponível',unknown:'Não confirmado'};
- if(!Object.prototype.hasOwnProperty.call(labels,state))state='unknown';
- nodes['player-label'].textContent=labels[state];nodes['player-label'].setAttribute('data-live-state',state);
- nodes['live-edge'].setAttribute('data-live-state',state);nodes['live-edge'].lastElementChild.textContent=state==='live'?'Ao vivo':labels[state];
+ var confirmed=state==='live';
+ nodes['player-label'].textContent=confirmed?'● AO VIVO':'';nodes['player-label'].hidden=!confirmed;
+ nodes['live-edge'].hidden=!confirmed;
  Array.prototype.forEach.call(nodes.results.querySelectorAll('[data-channel-id]'),function(button){
   var badge=button.querySelector('.channel-live-badge');if(!badge)return;
-  var selected=button.getAttribute('data-channel-id')===playingItem.id;
-  badge.textContent=selected?labels[state]:'Canal';badge.setAttribute('data-live-state',selected?state:'unknown');
+  var visible=confirmed&&button.getAttribute('data-channel-id')===playingItem.id;
+  badge.textContent=visible?'● AO VIVO':'';badge.hidden=!visible;
+  badge.setAttribute('data-live-state',visible?'live':'unknown');
  });
 }
 function resetLiveMonitoring(){
  liveStatusEpoch++;clearTimeout(liveStatusTimer);clearTimeout(liveGuideTimer);
- Array.prototype.forEach.call(nodes.results.querySelectorAll('.channel-live-badge'),function(badge){badge.textContent='Canal';badge.setAttribute('data-live-state','unknown')});
- nodes['player-label'].removeAttribute('data-live-state');nodes['live-edge'].removeAttribute('data-live-state');nodes['live-edge'].lastElementChild.textContent='Ao vivo';
+ Array.prototype.forEach.call(nodes.results.querySelectorAll('.channel-live-badge'),function(badge){badge.textContent='';badge.hidden=true;badge.setAttribute('data-live-state','unknown')});
+ nodes['player-label'].hidden=liveActive();nodes['live-edge'].hidden=true;
  nodes['live-programming'].querySelector('p').textContent='Guia de programação indisponível para este catálogo.';
 }
 function renderGuide(data){
@@ -144,7 +144,7 @@ function playbackError(error){
  return 'Não foi possível iniciar este conteúdo. Confira sua conexão ou tente novamente.';
 }
 function play(item,button){
- closePlayer();if(item.kind!=='live')window.SevenTVUI.dismissDetails(false);if(item.kind==='live')nodes['player-panel'].removeAttribute('data-focus-scope');else nodes['player-panel'].setAttribute('data-focus-scope','');var sequence=++playSequence,playbackFailure=null;lastFocus=button;playingItem=item;nodes['player-panel'].hidden=false;nodes['preview-placeholder'].hidden=true;nodes['player-panel'].scrollTop=0;nodes['player-title'].textContent=item.title;nodes['player-status'].textContent='';nodes['player-label'].textContent=item.kind==='live'?'Verificando':'SEVEN TV';nodes['live-programming'].hidden=item.kind!=='live';setLiveControls(item.kind==='live');setVodControls(item.kind!=='live');syncSelectedChannel();if(item.kind!=='live')nodes['close-player'].focus();else if(button&&document.contains(button)&&button.getClientRects().length)button.focus();
+ closePlayer();if(item.kind!=='live')window.SevenTVUI.dismissDetails(false);if(item.kind==='live')nodes['player-panel'].removeAttribute('data-focus-scope');else nodes['player-panel'].setAttribute('data-focus-scope','');var sequence=++playSequence,playbackFailure=null;lastFocus=button;playingItem=item;nodes['player-panel'].hidden=false;nodes['preview-placeholder'].hidden=true;nodes['player-panel'].scrollTop=0;nodes['player-title'].textContent=item.title;nodes['player-status'].textContent='';nodes['player-label'].textContent=item.kind==='live'?'':'SEVEN TV';nodes['live-programming'].hidden=item.kind!=='live';setLiveControls(item.kind==='live');setVodControls(item.kind!=='live');syncSelectedChannel();if(item.kind!=='live')nodes['close-player'].focus();else if(button&&document.contains(button)&&button.getClientRects().length)button.focus();
  fetch('/api/provider/items/'+encodeURIComponent(item.id)+'/play',{method:'POST',mode:'same-origin',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Seven-TV-Login':'1'},body:'{}'}).then(playbackResponse).then(function(data){
   if(sequence!==playSequence||nodes['player-panel'].hidden){if(data.stop)fetch(data.stop,{method:'POST',mode:'same-origin',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Seven-TV-Login':'1'},body:'{}'}).catch(function(){});return}
   if(!/^\/api\/provider\/(?:items|streams)\/[a-f0-9-]{36}\/(?:media|index\.m3u8)$/.test(data.url))throw Error('source');
@@ -212,7 +212,7 @@ function loadCatalog(){
    button.appendChild(caption);if(isVodCatalog())button.setAttribute('aria-pressed','false');
    bindCatalogCard(button,item);
    if(item.kind==='live'&&kind==='live'){
-    button.setAttribute('data-channel-id',item.id);button.setAttribute('aria-pressed',String(!!playingItem&&playingItem.id===item.id));var liveBadge=el('span','Canal');liveBadge.className='channel-live-badge';liveBadge.setAttribute('data-live-state','unknown');button.appendChild(liveBadge);
+    button.setAttribute('data-channel-id',item.id);button.setAttribute('aria-pressed',String(!!playingItem&&playingItem.id===item.id));var liveBadge=el('span','');liveBadge.className='channel-live-badge';liveBadge.hidden=true;liveBadge.setAttribute('data-live-state','unknown');button.appendChild(liveBadge);
     var entry=el('div','');entry.className='channel-entry';entry.appendChild(button);var favorite=el('button',item.favorite?'♥':'♡');favorite.type='button';favorite.className='channel-favorite';favorite.setAttribute('data-channel-favorite',item.id);favorite.setAttribute('aria-pressed',String(!!item.favorite));favorite.setAttribute('aria-label','Favoritar '+item.title);favorite.disabled=favoritePending.has(item.id);favorite.onclick=function(){toggleChannelFavorite(item.id,favorite)};entry.appendChild(favorite);nodes.results.appendChild(entry);
    }else nodes.results.appendChild(button);
   });
