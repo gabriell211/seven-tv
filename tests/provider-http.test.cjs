@@ -108,7 +108,17 @@ test('MP4 opens directly without probing, streams range bytes, and rejects unaut
  assert.equal(response.status,206);assert.equal(response.headers.get('content-range'),'bytes 0-4/10');assert.equal(await response.text(),'video');assert.deepEqual(calls,['bytes=0-4']);
 });
 test('unsatisfiable media range is forwarded without pretending it is playable',async t=>{
- const logs=[],request=await fixture(t,{logger:line=>logs.push(line),network:{open:async()=>{const r=Readable.from([]);r.statusCode=416;r.headers={'content-range':'bytes */100'};return r}}});
+ const logs=[],request=await fixture(t,{logger:line=>logs.push(line),network:{open:async()=>{const r=Readable.from(['denied']);r.statusCode=416;r.headers={'content-range':'bytes */100','content-length':'6'};return r}}});
  const response=await request('/api/provider/items/'+id+'/media',{headers:{Cookie:'owner',Range:'bytes=200-'}});
- assert.equal(response.status,416);assert.equal(response.headers.get('content-range'),'bytes */100');assert.deepEqual(logs,['seven_tv_provider_playback_media_range_416']);
+ assert.equal(response.status,416);assert.equal(response.headers.get('content-length'),'0');assert.equal(await response.text(),'');assert.equal(response.headers.get('content-range'),'bytes */100');assert.deepEqual(logs,['seven_tv_provider_playback_media_range_416']);
+});
+
+test('partial event playlist duration cannot replace a resumable position',async t=>{
+ const store={find:async()=>({id:'owner'}),item:async()=>({id,kind:'series',extension:'mkv'})};
+ const request=await fixture(t,{store});
+ const response=await request('/api/provider/items/'+id+'/progress',{
+  method:'POST',headers:{Cookie:'owner','Content-Type':'application/json'},
+  body:JSON.stringify({position:20,duration:24,completed:false})
+ });
+ assert.equal(response.status,422);
 });

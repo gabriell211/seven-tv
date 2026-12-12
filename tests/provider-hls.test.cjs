@@ -32,6 +32,16 @@ test('HLS remux produces protected playlists and segments, owns jobs and cleans 
  const hls=createProviderHls({network:{open:async()=>{const stream=Readable.from([fixture.stdout]);stream.statusCode=200;return stream}}});
  t.after(()=>hls.close());const owner={id:'owner',sessionId:'session'},item={id:'item',kind:'live',url:'https://private.test/user/password/live'};
  const id=await hls.start(owner,item);
+ const other={...owner,sessionId:'second-device'};
+ assert.equal(await hls.serve({}, {}, other,id,'index.m3u8'),false);
+ assert.equal(await hls.serve({}, {}, other,id,'seg-0.ts'),false);
+ assert.equal(await hls.status(other,id),null);
+ await hls.stop(other,id);
+ await hls.logout(other);
+ for(const open of [()=>hls.start(other,item),()=>hls.start(other,{...item,id:'another'}),()=>hls.prepareDirect(other)]){
+  await assert.rejects(open,e=>e instanceof ProviderError&&e.code==='busy');
+ }
+ assert.equal(await hls.start(owner,item),id);
  const server=http.createServer(async(req,res)=>{if(!await hls.serve(req,res,req.headers.cookie==='owner'?owner:{id:'other'},id,req.url.slice(1))){res.writeHead(404);res.end()}});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const root='http://127.0.0.1:'+server.address().port;

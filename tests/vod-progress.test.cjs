@@ -21,3 +21,18 @@ test('pending progress is serialized and only the newest position follows an in-
 test('failed progress can be retried and a closed tracker no longer reacts to media events',async()=>{
  let attempts=0;const v=video(),c=create({video:v,send:async()=>{if(++attempts===1)throw Error('offline')}});v.currentTime=30;await c.flush();assert.equal(attempts,1);await c.flush();assert.equal(attempts,2);await c.close();const count=attempts;v.emit('pause');v.emit('timeupdate');await tick();assert.equal(attempts,count);
 });
+test('closing sends the latest position even if the previous request fails',async()=>{
+ const v=video(),sent=[];
+ let rejectFirst;
+ const tracker=create({video:v,send:body=>{
+  sent.push(body.position);
+  if(sent.length===1)return new Promise((_,reject)=>{rejectFirst=reject});
+  throw Error('still offline');
+ }});
+ v.currentTime=15;v.emit('timeupdate');await tick();
+ v.currentTime=90;
+ const closed=tracker.close();
+ rejectFirst(Error('interrupted'));
+ await closed;
+ assert.deepEqual(sent,[15,90]);
+});
