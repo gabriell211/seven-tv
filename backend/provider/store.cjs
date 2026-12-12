@@ -62,7 +62,7 @@ function createProviderStore(pool,vault){
    if(kind==='series'&&!series){
     const {rows}=await pool.query(`WITH folders AS (
      SELECT min(id::text)::uuid AS id,coalesce(series_title,title) AS title,'series'::text AS kind,min(category) AS category,
-      max(extension) AS extension,max(series_title) AS "seriesTitle",count(*)::int AS "episodeCount",min(id::text) FILTER(WHERE artwork_cipher IS NOT NULL) AS "artworkId"
+      max(extension) AS extension,max(series_title) AS "seriesTitle",count(*)::int AS "episodeCount",count(DISTINCT season)::int AS "seasonCount",min(id::text) FILTER(WHERE artwork_cipher IS NOT NULL) AS "artworkId"
      FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind=$3 AND search LIKE $4 AND ($5='' OR category=$5) AND ${collectionFilter('$8')}
       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      GROUP BY coalesce(series_title,title)
@@ -92,6 +92,13 @@ function createProviderStore(pool,vault){
      GROUP BY season ORDER BY season NULLS LAST`,[account.id,account.generation,seriesTitle])
    ]);
    const items=artworkPage(page.rows.slice(0,40));return {items,next:page.rows.length>40?cursorFor(items.at(-1)):null,seasons:seasons.rows};
+  },
+  async categoryCounts(account,kind,collection=''){
+   const {rows}=await pool.query(`SELECT category, count(DISTINCT CASE WHEN $3='series' THEN coalesce(series_title,title) ELSE id::text END)::int AS count
+    FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind=$3 AND ${collectionFilter('$4')}
+    AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
+    GROUP BY GROUPING SETS ((category),()) ORDER BY category NULLS LAST`,[account.id,account.generation,kind,collection]);
+   return {total:rows.find(row=>row.category===null)?.count||0,groups:rows.filter(row=>row.category!==null).slice(0,300)};
   },
   async groups(account,kind='',collection=''){const {rows}=await pool.query(`SELECT DISTINCT category FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND ($3='' OR kind=$3) AND ${collectionFilter('$4')} AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id) ORDER BY category LIMIT 300`,[account.id,account.generation,kind,collection]);return rows.map(r=>r.category)},
   async progress(account,id,position,duration,ended=false){
