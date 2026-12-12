@@ -17,7 +17,7 @@ function episodeCursorFrom(value){
  return r;
 }
 function collectionFilter(param){return `(${param}='' OR (${param}='featured' AND category !~* '(adult|xxx|private)') OR (${param}='kids' AND category ~* '(infanti|desenho|anima[çc]|fam[ií]lia)') OR (${param}='sports' AND category ~* '(esport|sport|espn|premiere|nba|futebol|cazetv|zapping)') OR (${param} IN ('favorites','watchlist') AND EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=seven_tv_provider_items.account_id AND saved.item_id=seven_tv_provider_items.id AND saved.collection=${param})))`}
-function artworkPage(rows){return rows.map(row=>{const {artworkId,...item}=row;return {...item,artwork:artworkId?'/api/provider/items/'+artworkId+'/art':null}})}
+function artworkPage(rows){return rows.map(row=>{const {artworkId,...item}=row;const target=artworkId||(['movies','series'].includes(item.kind)?item.id:null);return {...item,artwork:target?'/api/provider/items/'+target+'/art':null}})}
 function createProviderStore(pool,vault){
  const homeCache=new Map();function invalidateHome(id){for(const key of homeCache.keys())if(key.startsWith(id+':'))homeCache.delete(key)}
  return {
@@ -144,6 +144,14 @@ function createProviderStore(pool,vault){
    }
    const [data,continueWatching]=await Promise.all([entry.promise,this.continueWatching(account)]);
    return {...data,state:account.state,total:account.total,continueWatching};
+  },
+  async alternateArtwork(account,item){
+   if(item.kind!=='series'||!item.seriesTitle)return [];
+   const {rows}=await pool.query(`SELECT id,artwork_cipher FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND series_title=$3 AND id<>$4 AND artwork_cipher IS NOT NULL
+    AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
+    ORDER BY season NULLS LAST,episode NULLS LAST,id LIMIT 6`,[account.id,account.generation,item.seriesTitle,item.id]);
+   const urls=new Set();for(const row of rows){try{const url=vault.open(row.artwork_cipher,account.id+':'+row.id+':artwork');if(url!==item.artworkUrl)urls.add(url)}catch{}}
+   return [...urls].slice(0,2);
   },
   async item(account,id){
    if(!UUID.test(id))return null;
