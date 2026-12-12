@@ -4,6 +4,7 @@ const {spawn}=require('node:child_process'),{randomUUID}=require('node:crypto');
 const {pipeline}=require('node:stream/promises');
 const {setTimeout:wait}=require('node:timers/promises');
 const {validatePlaylist}=require('../live/hls.cjs');
+const {observeManifest}=require('./live-status.cjs');
 const {parseRange}=require('../playback/media.cjs');
 const {ProviderError}=require('./network.cjs');
 const HEADERS={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'};
@@ -85,13 +86,26 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
      job.pipe=pipeline(job.response,job.child.stdin).catch(()=>{});
      const deadline=clock()+30000;
      while(clock()<deadline&&!job.failed&&!job.stopping){
-      try{validatePlaylist(await fs.readFile(path.join(job.dir,'index.m3u8'),'utf8'));return}catch{}
+      try{const manifest=validatePlaylist(await fs.readFile(path.join(job.dir,'index.m3u8'),'utf8'));if(job.kind==='live')job.observation=observeManifest(null,manifest,clock());return}catch{}
       await wait(200);
      }
      throw new ProviderError('stream');
     }catch(error){job.failed=true;await stop(job);throw error instanceof ProviderError?error:new ProviderError('stream')}
    })();
    await job.ready;return job.id;
+  },
+  async status(account,id){
+   const job=jobs.get(id);
+   if(!job||job.accountId!==account.id||job.sessionId!==account.sessionId||job.kind!=='live')return null;
+   if(job.failed||job.stopping)return {state:'interrupted'};
+   let file;
+   try{
+    file=await fs.open(path.join(job.dir,'index.m3u8'),constants.O_RDONLY|constants.O_NOFOLLOW);
+    const stat=await file.stat();if(!stat.isFile()||stat.size>262144)throw Error('manifest');
+    const manifest=await file.readFile('utf8');
+    job.observation=observeManifest(job.observation,manifest,clock());
+    return {state:job.observation.state};
+   }catch{return {state:'interrupted'}}finally{await file?.close().catch(()=>{})}
   },
   async serve(req,res,account,id,name){
    const job=jobs.get(id);
