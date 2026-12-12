@@ -45,15 +45,15 @@ Os testes cobrem parser incremental, formato inválido, limites, cifragem e cont
 
 ## Títulos recusados pelo fornecedor
 
-Um HTTP 403 confirmado durante a preparação ou leitura da mídia registra uma exclusão por cliente e título. Esses títulos deixam de aparecer na busca, paginação, episódios, grupos e total visível, inclusive depois de novas importações. Uma série sem episódios disponíveis também desaparece. A checagem MP4 usa somente um Range mínimo antes de liberar o player. Falhas temporárias, incompatibilidade de codec e erros de origem do navegador não excluem títulos. Web e Roku atualizam a lista quando um título é removido.
+Uma recusa de mídia pelo fornecedor mantém o título no catálogo. O MP4 abre diretamente pelo vídeo do navegador e o servidor encaminha o intervalo solicitado. Uma resposta 416 mantém o intervalo informado pela origem e descarta o corpo de erro. Falhas no canal oferecem a opção de tentar novamente sem reconstruir a lista.
 
-Os itens já identificados são verificados e retirados na implantação; novos casos são ocultados quando a reprodução detecta o 403. O serviço não percorre centenas de milhares de vídeos antecipadamente, o que ocuparia as conexões da assinatura.
+Cada transmissão HLS pertence à sessão que a iniciou. O limite atual é de uma transmissão HLS por conta. Se outra sessão tentar reutilizá-la, trocá-la ou abrir um MP4 pelo player durante a transmissão, o servidor sinaliza que está ocupado e preserva a reprodução em curso.
 
 ## Buffer de filmes e séries no player web e Android
 
-O player pré-carrega o vídeo e aguarda uma reserva inicial de 4 segundos. Após uma falta de dados, recompõe até 8 segundos antes de retomar. Vídeos curtos e navegadores que limitam o preload têm saída adaptativa: depois de 8 segundos de espera, uma reserva de pelo menos 1 segundo pode iniciar a reprodução. A pausa manual e a busca enquanto pausado são respeitadas.
+Para HLS, o player pré-carrega o vídeo e aguarda uma reserva inicial de 4 segundos. Após uma falta de dados, recompõe até 8 segundos antes de retomar. Vídeos curtos e navegadores que limitam o preload têm saída adaptativa: depois de 8 segundos de espera, uma reserva de pelo menos 1 segundo pode iniciar a reprodução. A pausa manual e a busca enquanto pausado são respeitadas.
 
-MP4 usa o buffer nativo com preload automático e Range. Uma falha de rede pode tentar duas reconexões, com intervalos de 1 e 2 segundos, restaurando a posição após os metadados carregarem. O acesso ao título é revalidado; um título excluído encerra o player e atualiza a biblioteca. Erros de codec pedem uma nova tentativa manual em vez de repetir conexões.
+MP4 usa o buffer nativo com preload automático e Range. Uma falha de rede pode tentar duas reconexões, com intervalos de 1 e 2 segundos, restaurando a posição após os metadados carregarem. O servidor revalida o acesso a cada solicitação de mídia. Erros de codec pedem uma nova tentativa manual em vez de repetir conexões.
 
 Para HLS de VOD, Hls.js busca uma reserva de 30 segundos, limita a frente a 45 segundos e mantém 15 segundos anteriores, com alvo de memória de 32 MiB. A janela disponível depende do remux e da origem; esses valores não garantem que o fornecedor entregue dados nessa velocidade. O remux de MKV/AVI guarda segmentos no volume `provider_hls` até a sessão terminar, sujeito ao limite e ao espaço livre descritos acima. HLS recupera rede e mídia no motor, com duas tentativas por reprodução. Fechar ou trocar o título elimina temporizadores e callbacks anteriores. O Roku continua utilizando o buffer nativo do aparelho.
 

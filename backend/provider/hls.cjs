@@ -24,6 +24,15 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
  if(!path.isAbsolute(directory)||!Number.isSafeInteger(maxVodBytes)||maxVodBytes<1024**3||maxVodBytes>16*1024**3)throw Error('Invalid provider HLS storage');
  const root=path.resolve(directory);
  const jobs=new Map(),pendingAccounts=new Set();let closing=false,pendingReservations=0,pendingJobs=0,storageReady;
+ function owns(job,account){
+  return !!job && job.accountId===account.id && job.sessionId===account.sessionId;
+ }
+ // An active HLS slot belongs to its session, even on a shared account.
+ function currentJob(account){
+  const job=[...jobs.values()].find(entry=>entry.accountId===account.id);
+  if(pendingAccounts.has(account.id)||(job&&!owns(job,account)))throw new ProviderError('busy');
+  return job;
+ }
  async function ensureStorage(){
   if(!storageReady)storageReady=(async()=>{
    await fs.mkdir(root,{recursive:true,mode:0o700});
@@ -57,7 +66,7 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
  return {
   async start(account,item){
    if(closing)throw new ProviderError('busy');
-   const current=[...jobs.values()].find(j=>j.accountId===account.id);
+   const current=currentJob(account);
    if(current?.itemId===item.id&&!current.failed){current.touched=clock();await current.ready;return current.id}
    if(current)await stop(current);
    if(jobs.size+pendingJobs>=maxJobs||pendingAccounts.has(account.id))throw new ProviderError('busy');
@@ -75,8 +84,11 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
    }finally{if(vod)pendingReservations-=maxVodBytes;pendingJobs--;pendingAccounts.delete(account.id)}
    job.ready=(async()=>{
     try{
-     job.dir=await fs.mkdtemp(path.join(root,'seven-tv-hls-'));await fs.chmod(job.dir,0o700);
+     job.dir=await fs.mkdtemp(path.join(root,'seven-tv-hls-'));
+     if(job.stopping){await fs.rm(job.dir,{recursive:true,force:true});throw new ProviderError('stream')}
+     await fs.chmod(job.dir,0o700);
      job.response=await network.open(item.url,{kind:'media',signal:job.controller.signal});
+     if(job.stopping){job.response.destroy();throw new ProviderError('stream')}
      if(job.response.statusCode!==200)throw new ProviderError();
      const args=ffmpegArgs(item,job.dir);
      // Upstream URLs and credentials never enter the child process arguments.
@@ -96,7 +108,7 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
   },
   async status(account,id){
    const job=jobs.get(id);
-   if(!job||job.accountId!==account.id||job.sessionId!==account.sessionId||job.kind!=='live')return null;
+   if(!owns(job,account)||job.kind!=='live')return null;
    if(job.failed||job.stopping)return {state:'interrupted'};
    let file;
    try{
@@ -109,7 +121,7 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
   },
   async serve(req,res,account,id,name){
    const job=jobs.get(id);
-   if(!job||job.accountId!==account.id||job.failed||!(name==='index.m3u8'||/^seg-\d{1,15}\.ts$/.test(name)))return false;
+   if(!owns(job,account)||job.failed||!(name==='index.m3u8'||/^seg-\d{1,15}\.ts$/.test(name)))return false;
    job.touched=clock();let file;
    try{
     file=await fs.open(path.join(job.dir,name),constants.O_RDONLY|constants.O_NOFOLLOW);
@@ -125,9 +137,9 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
     return true;
    }catch{if(res.headersSent){res.destroy();return true}return false}finally{await file?.close().catch(()=>{})}
   },
-  async stop(account,id){const job=jobs.get(id);if(job&&job.accountId===account.id&&job.sessionId===account.sessionId)await stop(job)},
-  async logout(account){await Promise.all([...jobs.values()].filter(j=>j.accountId===account.id&&j.sessionId===account.sessionId).map(stop))},
-  async prepareDirect(account){await Promise.all([...jobs.values()].filter(j=>j.accountId===account.id).map(stop))},
+  async stop(account,id){const job=jobs.get(id);if(owns(job,account))await stop(job)},
+  async logout(account){await Promise.all([...jobs.values()].filter(j=>owns(j,account)).map(stop))},
+  async prepareDirect(account){await stop(currentJob(account))},
   async close(){closing=true;clearInterval(gc);await Promise.all([...jobs.values()].map(stop))}
  };
 }

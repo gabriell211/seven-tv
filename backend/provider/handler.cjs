@@ -73,7 +73,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     }
     if(parts[5]==='progress'&&req.method==='POST'){
      sameOrigin(req);const b=await readJson(req);
-     if(item.kind==='live'||!Number.isFinite(b.position)||!Number.isFinite(b.duration)||b.position<0||b.duration<=0||b.duration>172800||b.position>b.duration+1||typeof b.completed!=='boolean')return send(res,422,{error:'Progresso inválido'});
+     if(item.kind==='live'||item.extension!=='mp4'||!Number.isFinite(b.position)||!Number.isFinite(b.duration)||b.position<0||b.duration<=0||b.duration>172800||b.position>b.duration+1||typeof b.completed!=='boolean')return send(res,422,{error:'Progresso inválido'});
      await store.progress(account,item.id,b.position,b.duration,b.completed);return send(res,200,{ok:true});
     }
     if(parts[5]==='save'&&req.method==='POST'){
@@ -98,7 +98,8 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
       if(upstream.statusCode===416)logger('seven_tv_provider_playback_media_range_416');
       const headers={...HEADERS,'Content-Type':'video/mp4'};
       if(upstream.statusCode===206||upstream.headers['accept-ranges']==='bytes')headers['Accept-Ranges']='bytes';
-      if(/^\d{1,16}$/.test(upstream.headers['content-length']||''))headers['Content-Length']=upstream.headers['content-length'];
+      if(upstream.statusCode===416)headers['Content-Length']='0';
+      else if(/^\d{1,16}$/.test(upstream.headers['content-length']||''))headers['Content-Length']=upstream.headers['content-length'];
       if(/^bytes (?:\d+-\d+|\*)\/\d+$/.test(upstream.headers['content-range']||''))headers['Content-Range']=upstream.headers['content-range'];
       res.writeHead(upstream.statusCode,headers);if(req.method==='HEAD'||upstream.statusCode===416){upstream.destroy();return res.end()}
       await pipeline(upstream,res);return;
