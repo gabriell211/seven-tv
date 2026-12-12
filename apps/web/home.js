@@ -28,10 +28,11 @@ function render(data,callbacks){
  row('Canais em destaque',data.channels,'live','channels');row('Continuar assistindo',data.continueWatching||[],null,'continue');row('Filmes em alta',data.movies,'movies');row('Séries populares',data.series,'series');
  if(data.state==='loading')root.appendChild(el('p','Atualizando a biblioteca...','home-note'));
 }
-var dismissDetails=function(){return false};
+var dismissDetails=function(){return false},restoringDetailsFocus=false,activeInlineSource=null;
 function details(item,callbacks,previous){
- dismissDetails();
  var dialog=document.getElementById('details-panel'),inline=!!callbacks.inline,layout=document.querySelector('.catalog-layout'),shell=document.querySelector('.tv-shell'),grouped=!!(item.episodeCount&&item.seriesTitle);
+ if(inline&&previous&&activeInlineSource===previous&&!dialog.hidden)return;
+ dismissDetails(false);activeInlineSource=inline?previous:null;
  dialog.textContent='';dialog.classList.toggle('details-inline',inline);
  if(inline){layout.appendChild(dialog);layout.classList.add('with-details');dialog.setAttribute('role','region');dialog.removeAttribute('aria-modal');dialog.removeAttribute('data-focus-scope');if(previous){previous.setAttribute('aria-pressed','true')}}
  else{shell.appendChild(dialog);dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('data-focus-scope','')}
@@ -39,9 +40,9 @@ function details(item,callbacks,previous){
  var summary=el('p','','details-summary');if(inline)text.appendChild(summary);
  var metadata=el('div','','title-metadata');metadata.setAttribute('aria-live','polite');
  var cancelled=false,controller=new AbortController(),episodeController=null;
- function hide(restore){cancelled=true;controller.abort();if(episodeController)episodeController.abort();dialog.hidden=true;layout.classList.remove('with-details');dialog.classList.remove('details-inline');shell.appendChild(dialog);if(previous){previous.setAttribute('aria-pressed','false');if(restore&&document.contains(previous))previous.focus()}}
+ function hide(restore){cancelled=true;activeInlineSource=null;controller.abort();if(episodeController)episodeController.abort();dialog.hidden=true;layout.classList.remove('with-details');dialog.classList.remove('details-inline');shell.appendChild(dialog);if(previous){previous.setAttribute('aria-pressed','false');if(restore&&document.contains(previous)){restoringDetailsFocus=true;try{previous.focus()}finally{restoringDetailsFocus=false}}}}
  var actions=el('div','','details-actions'),watch=el('button',grouped?'Ver episódios':'▶ Assistir agora','primary'),close=el('button',inline?'×':'Fechar informações','quiet details-close');
- watch.type=close.type='button';close.setAttribute('aria-label','Fechar informações');close.onclick=function(){hide(true)};dismissDetails=function(){if(dialog.hidden)return false;hide(true);return true};
+ watch.type=close.type='button';close.setAttribute('aria-label','Fechar informações');close.onclick=function(){hide(true)};dismissDetails=function(restore){if(dialog.hidden)return false;hide(restore!==false);return true};
  watch.onclick=function(){if(inline&&grouped){episodeSection.scrollIntoView({block:'nearest'});var first=episodeSection.querySelector('button:not([disabled])');if(first)first.focus();return}hide(false);callbacks.open(item,previous)};
  actions.appendChild(watch);
  var saves={};
@@ -78,5 +79,5 @@ function details(item,callbacks,previous){
   [['Gênero',data.genre],['Elenco',data.cast],['Direção',data.director],['País',data.country]].forEach(function(entry){if(!entry[1])return;var line=el('p','');line.appendChild(el('strong',entry[0]+': '));line.appendChild(document.createTextNode(entry[1]));metadata.appendChild(line)});
  }).catch(function(){if(!cancelled){metadata.textContent='Não foi possível carregar as informações. Tente novamente.';if(inline&&typeof item.favorite==='boolean'){saves.favorites.set(item.favorite);saves.watchlist.set(!!item.listed);saves.favorites.button.disabled=false;saves.watchlist.button.disabled=false}}});
 }
-window.SevenTVUI={image:image,icon:icon,renderHome:render,showDetails:details,dismissDetails:function(){return dismissDetails()}};
+window.SevenTVUI={image:image,icon:icon,renderHome:render,showDetails:details,isRestoringDetailsFocus:function(){return restoringDetailsFocus},dismissDetails:function(restore){return dismissDetails(restore)}};
 })();
