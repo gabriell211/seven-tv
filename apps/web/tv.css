@@ -219,8 +219,8 @@ body[data-view=series] .section-heading h1:before{content:'▣';font-size:27px;c
 /* Dedicated live video overlay. VOD keeps its original native controls. */
 .video-stage{position:relative;min-width:0}
 .video-stage.live-stage{background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9;color:#fff}
-.player-panel .video-stage.live-stage video{width:100%;height:100%;max-height:none;aspect-ratio:auto;object-fit:contain;border-radius:0;background:#000}
-.player-panel .video-stage.live-cover video{object-fit:cover}
+.video-stage.live-stage video{width:100%;height:100%;max-height:none;aspect-ratio:auto;object-fit:contain;border-radius:0;background:#000}
+.video-stage.live-stage.live-cover video{object-fit:cover}
 .live-controls{position:absolute;inset:auto 0 0;z-index:2;padding:clamp(7px,1.2vw,15px);background:linear-gradient(transparent,rgba(0,0,0,.85));transition:opacity .18s ease;display:flex;flex-direction:column;gap:clamp(7px,1.6vw,18px)}
 .live-edge-line{height:clamp(3px,.48vw,6px);background:linear-gradient(90deg,#ff003d,#ff2485);border-radius:20px}
 .live-control-row{display:flex;gap:clamp(3px,.85vw,13px);align-items:center;min-width:0}
@@ -242,7 +242,8 @@ body[data-view=series] .section-heading h1:before{content:'▣';font-size:27px;c
 .live-settings-panel p{margin:0;color:#bcb6c6;font-size:11px}
 .live-stage.live-controls-idle:not(:focus-within) .live-controls{opacity:0;pointer-events:none}
 .live-stage.live-controls-idle:not(:focus-within){cursor:none}
-.video-stage.live-stage:fullscreen,.video-stage.live-stage:-webkit-full-screen,.video-stage.live-stage.live-expanded{width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;border-radius:0;background:#000}
+.video-stage.live-stage:fullscreen,.video-stage.live-stage.live-expanded{width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;border-radius:0;background:#000}
+.video-stage.live-stage:-webkit-full-screen{width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;border-radius:0;background:#000}
 .video-stage.live-stage.live-expanded{position:fixed;inset:0;z-index:1000}
 body.live-fullscreen-open{overflow:hidden}
 .video-stage.live-expanded .live-controls,.video-stage:fullscreen .live-controls{padding:clamp(12px,1.4vw,24px)}
