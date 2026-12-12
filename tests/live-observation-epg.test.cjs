@@ -1,0 +1,22 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {observeManifest}=require('../backend/provider/live-status.cjs');
+const {parseGuide}=require('../backend/provider/epg.cjs');
+function manifest(seq,end=false){return '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:'+seq+'\n#EXTINF:4.0,\nseg-'+seq+'.ts\n'+(end?'#EXT-X-ENDLIST\n':'')}
+test('initial manifest is not live until segments advance, stale streams interrupt, ended streams are not live',()=>{
+ let s=observeManifest(null,manifest(1),0);assert.equal(s.state,'checking');
+ s=observeManifest(s,manifest(1),5000);assert.equal(s.state,'checking');
+ s=observeManifest(s,manifest(2),10000);assert.equal(s.state,'live');
+ s=observeManifest(s,manifest(2),25000);assert.equal(s.state,'interrupted');
+ s=observeManifest(s,manifest(3),30000);assert.equal(s.state,'live');
+ s=observeManifest(s,manifest(4,true),35000);assert.equal(s.state,'ended');
+ assert.throws(()=>observeManifest(null,'invalid',0));
+});
+test('guide decodes provider titles, chooses current and next, rejects malformed timestamps and does not invent programs',()=>{
+ const now=1700000000000, row=(title,start,end)=>({title,start_timestamp:String(start/1000),stop_timestamp:String(end/1000)});
+ const current=Buffer.from('Notícias do dia').toString('base64');
+ const result=parseGuide({epg_listings:[row('Próximo programa',now+1000,now+2000),row(current,now-1000,now+1000),row('Expired',now-2000,now-1000),row('Bad',now+5000,now+4000)]},now);
+ assert.equal(result.current.title,'Notícias do dia');assert.equal(result.next.title,'Próximo programa');assert.equal(result.available,true);
+ assert.deepEqual(parseGuide({},now),{available:false,current:null,next:null});
+ assert.equal(parseGuide({epg_listings:[row('Expired',now-10000,now-1000)]},now).available,false);
+});
