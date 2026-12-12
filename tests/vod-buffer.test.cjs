@@ -53,3 +53,11 @@ test('resume waits for metadata and restores the saved position before starting'
  const f=fixture(t,{startPosition:32}),v=f.video;v.readyState=0;f.controller.start();assert.equal(v.plays,0);assert.equal(v.currentTime,0);
  v.readyState=3;v.ranges=[[32,45]];v.dispatch('loadedmetadata');assert.equal(v.currentTime,32);assert.equal(v.paused,false);
 });
+
+test('explicit pause during initial buffering prevents autoplay until user resumes',t=>{
+ const f=fixture(t),v=f.video;f.controller.start();assert.equal(f.controller.wantsPlayback(),true);
+ f.controller.requestPause();v.ranges=[[0,20]];v.dispatch('progress');f.advance(1000);
+ assert.equal(v.plays,0);assert.equal(f.controller.wantsPlayback(),false);
+ f.controller.requestPlay();assert.equal(v.plays,1);assert.equal(f.controller.wantsPlayback(),true);
+ f.controller.requestPause();assert.equal(v.paused,true);assert.equal(f.controller.wantsPlayback(),false);
+});
