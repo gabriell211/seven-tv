@@ -33,3 +33,20 @@ test('stream status and EPG require an authenticated account and selected live i
   assert.equal((await request(route,'owner')).status,200);
  }
 });
+
+test('only a confirmed active channel displays the live indicator',()=>{
+ const vm=require('node:vm'),fs=require('node:fs');
+ const source=fs.readFileSync(require.resolve('../apps/web/tv.js'),'utf8');
+ const start=source.indexOf('function renderLiveState('),end=source.indexOf('function resetLiveMonitoring(',start);
+ const badge=()=>({hidden:true,textContent:'',setAttribute(){}});
+ const a=badge(),b=badge(),label=badge(),edge=badge();
+ const buttons=[['selected',a],['other',b]].map(([id,entry])=>({getAttribute:()=>id,querySelector:()=>entry}));
+ const context=vm.createContext({liveActive:()=>true,playingItem:{id:'selected'},nodes:{'player-label':label,'live-edge':edge,results:{querySelectorAll:()=>buttons}}});
+ vm.runInContext(source.slice(start,end),context);
+ for(const state of ['checking','live','interrupted','ended','unavailable','unknown','live']){
+  context.renderLiveState(state);const confirmed=state==='live';
+  assert.equal(a.hidden,!confirmed);assert.equal(a.textContent,confirmed?'● AO VIVO':'');
+  assert.equal(label.hidden,!confirmed);assert.equal(edge.hidden,!confirmed);
+  assert.equal(b.hidden,true);assert.equal(b.textContent,'');
+ }
+});
