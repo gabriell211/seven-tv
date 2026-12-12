@@ -8,20 +8,36 @@ for(const [ip,bits] of [['2001:db8::',32],['2001::',32],['2002::',16],['2001:20:
 function publicAddress(address){const family=isIP(address);return family===4?!blocked.check(address,'ipv4'):family===6&&v6Global.check(address,'ipv6')&&!blocked.check(address,'ipv6')}
 class ProviderError extends Error{constructor(code='unavailable',status=null){super('Provider request unavailable');this.code=code;this.status=status}}
 function hostMatches(host,rule){return rule.startsWith('*.')?host.endsWith('.'+rule.slice(2)):host===rule}
-function createProviderNetwork({sourceOrigin,playlistHosts=[],mediaHosts=[],redirectHosts=[],artworkHosts=[],allowedPorts=[80,443],allowHttp=false,lookup=dns.lookup,requestImpl=null}={}){
+function createProviderNetwork({sourceOrigin,playlistHosts=[],mediaHosts=[],redirectHosts=[],artworkHosts=[],allowedPorts=[80,443],allowHttp=false,lookup=dns.lookup,requestImpl=null,logger=()=>{}}={}){
  if(!Array.isArray(allowedPorts)||!allowedPorts.length||allowedPorts.length>20||allowedPorts.some(p=>!Number.isInteger(p)||p<1||p>65535))throw Error('Invalid provider ports');
  const portAllowed=u=>allowedPorts.includes(u.port?Number(u.port):u.protocol==='https:'?443:80);
  const source=new URL(sourceOrigin);
  if(!['http:','https:'].includes(source.protocol)||source.username||source.password||source.search||source.hash||source.pathname!=='/'||!portAllowed(source)||(!allowHttp&&source.protocol!=='https:'))throw Error('Invalid provider origin');
  const roots=[source.hostname,...playlistHosts],media=[...roots,...mediaHosts];
+ const diagnosticTimes=new Map();
+ function rejectDestination(kind,reason,u,redirect){
+  if(kind==='media'){
+   const host=u?.hostname?.replace(/^\[|\]$/g,'').toLowerCase()||'invalid';
+   const safeHost=host.length<=253&&(/^[a-z0-9.-]+$/.test(host)||isIP(host))?host:'invalid';
+   const port=u&&['http:','https:'].includes(u.protocol)?(u.port|| (u.protocol==='https:'?'443':'80')):'unknown';
+   const line='seven_tv_provider_media_destination_rejected reason='+reason+' host='+safeHost+' port='+port+' stage='+(redirect?'redirect':'initial');
+   const now=Date.now(),previous=diagnosticTimes.get(line);
+   if(previous===undefined||now-previous>=60000){
+    if(diagnosticTimes.size>=128)diagnosticTimes.delete(diagnosticTimes.keys().next().value);
+    diagnosticTimes.set(line,now);try{logger(line)}catch{}
+   }
+  }
+  throw new ProviderError('destination');
+ }
  function validate(value,kind,redirect=false){
-  let u;try{u=new URL(value)}catch{throw new ProviderError('destination')}
+  let u;try{u=new URL(value)}catch{return rejectDestination(kind,'invalid_url',null,redirect)}
   const host=u.hostname.replace(/^\[|\]$/g,'').toLowerCase();
-  if(!['http:','https:'].includes(u.protocol)||(!allowHttp&&u.protocol!=='https:')||u.username||u.password||u.hash||!portAllowed(u))throw new ProviderError('destination');
-  if(isIP(host)&&!publicAddress(host))throw new ProviderError('destination');
+  if(!['http:','https:'].includes(u.protocol)||(!allowHttp&&u.protocol!=='https:')||u.username||u.password||u.hash)return rejectDestination(kind,'url_policy',u,redirect);
+  if(!portAllowed(u))return rejectDestination(kind,'port',u,redirect);
+  if(isIP(host)&&!publicAddress(host))return rejectDestination(kind,'nonpublic_ip',u,redirect);
   if(kind==='artwork'&&u.port&&!['80','443'].includes(u.port))throw new ProviderError('destination');
   const rules=kind==='artwork'?artworkHosts:kind==='playlist'?roots:(redirect?[...media,...redirectHosts]:media);
-  if(!rules.some(rule=>hostMatches(host,rule))&&!(kind==='media'&&redirect&&isIP(host)&&publicAddress(host)))throw new ProviderError('destination');
+  if(!rules.some(rule=>hostMatches(host,rule))&&!(kind==='media'&&redirect&&isIP(host)&&publicAddress(host)))return rejectDestination(kind,'host_not_allowed',u,redirect);
   return u;
  }
  async function open(value,{kind='media',range,method='GET',signal}={}){
@@ -30,7 +46,7 @@ function createProviderNetwork({sourceOrigin,playlistHosts=[],mediaHosts=[],redi
   for(let hop=0;hop<=6;hop++){
    const u=validate(target,kind,hop>0),host=u.hostname.replace(/^\[|\]$/g,'');
    let addresses;try{addresses=isIP(host)?[{address:host,family:isIP(host)}]:await lookup(host,{all:true,verbatim:true})}catch{throw new ProviderError()}
-   if(!addresses.length||addresses.some(a=>!publicAddress(a.address)))throw new ProviderError('destination');
+   if(!addresses.length||addresses.some(a=>!publicAddress(a.address)))return rejectDestination(kind,'nonpublic_dns',u,hop>0);
    const pinned=addresses.find(a=>a.family===4)||addresses[0];
    const headers={'User-Agent':'SevenTV/0.1',Accept:'*/*',...(range?{Range:range}:{})};
    const response=await new Promise((resolve,reject)=>{
