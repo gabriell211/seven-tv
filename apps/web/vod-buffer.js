@@ -52,7 +52,9 @@ function create(options){
  Object.keys(handlers).forEach(function(name){video.addEventListener(name,handlers[name])});
  video.preload='auto';
  function tick(){if(!active)return;check();timer=schedule(tick,500)}
- return {start:function(){if(timer===null){emit('loading');tick()}},check:check,loaded:loaded,recover:recover,fail:fail,dispose:function(){active=false;if(timer!==null)cancel(timer);if(retryTimer!==null)cancel(retryTimer);Object.keys(handlers).forEach(function(name){video.removeEventListener(name,handlers[name])})}};
+ function requestPause(){if(!active)return;wanted=false;pending=false;pause();emit('paused')}
+ function requestPlay(){if(!active||failed)return;wanted=true;if(reloading){pending=true;emit('recovering');return}attempt()}
+ return {wantsPlayback:function(){return active&&wanted&&!video.ended},requestPause:requestPause,requestPlay:requestPlay,start:function(){if(timer===null){emit('loading');tick()}},check:check,loaded:loaded,recover:recover,fail:fail,dispose:function(){active=false;if(timer!==null)cancel(timer);if(retryTimer!==null)cancel(retryTimer);Object.keys(handlers).forEach(function(name){video.removeEventListener(name,handlers[name])})}};
 }
 return {ahead:ahead,hlsOptions:hlsOptions,create:create};
 });
