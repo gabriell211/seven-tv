@@ -76,3 +76,14 @@ test('home, saved lists and progress require the owner session and same-origin w
  const play=await post('play',{});assert.equal((await play.json()).resumeAt,32);
  assert.equal((await request('/api/provider/items/bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb/progress',{method:'POST',headers:{Cookie:'owner','Content-Type':'application/json'},body:JSON.stringify({position:20,duration:600,completed:false})})).status,404);
 });
+
+test('series episodes endpoint scopes the season and selected episode playback',async t=>{
+ const episodeId='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ const store={find:async h=>h==='owner'?{id:'owner',generation:'generation'}:null,item:async(a,key)=>[id,episodeId].includes(key)?{id:key,kind:'series',seriesTitle:'Series',title:key===episodeId?'Series S02E01':'Series S01E01',extension:'mp4',url:'https://private.test/example.mp4'}:null,episodes:async(a,title,opts)=>{assert.equal(a.id,'owner');assert.equal(title,'Series');assert.equal(opts.season,'2');return {seasons:[{season:1,count:1},{season:2,count:1}],items:[{id:episodeId,season:2,episode:1}],next:null}}};
+ const request=await fixture(t,{store}),headers={Cookie:'owner'};
+ const path='/api/provider/items/'+id+'/episodes?season=2';
+ assert.equal((await request(path)).status,401);
+ const list=await request(path,{headers});assert.equal(list.status,200);assert.equal((await list.json()).items[0].id,episodeId);
+ const play=await request('/api/provider/items/'+episodeId+'/play',{method:'POST',headers});assert.equal(play.status,200);assert.equal((await play.json()).url,'/api/provider/items/'+episodeId+'/media');
+ const media=await request('/api/provider/items/'+episodeId+'/media',{headers:{...headers,Range:'bytes=0-18'}});assert.equal(media.status,206);assert.equal(await media.text(),'private-media-bytes');
+});

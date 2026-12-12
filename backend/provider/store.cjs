@@ -8,6 +8,14 @@ function tokenFrom(header){const tokens=typeof header==='string'?header.split(';
 function cookie(token,ttl=43200){return NAME+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+ttl}
 function cursorFor(row){return Buffer.from(JSON.stringify([row.title,row.id])).toString('base64url')}
 function cursorFrom(value){if(!value)return null;if(typeof value!=='string'||value.length>2000)throw Error('Invalid cursor');let r;try{r=JSON.parse(Buffer.from(value,'base64url').toString('utf8'))}catch{throw Error('Invalid cursor')}if(!Array.isArray(r)||r.length!==2||typeof r[0]!=='string'||r[0].length>300||!UUID.test(r[1]))throw Error('Invalid cursor');return r}
+const episodeOrder=row=>[row.season??2147483647,row.episode??2147483647,row.title,row.id];
+function episodeCursorFrom(value){
+ if(!value)return null;
+ if(typeof value!=='string'||value.length>2000)throw Error('Invalid cursor');
+ let r;try{r=JSON.parse(Buffer.from(value,'base64url').toString('utf8'))}catch{throw Error('Invalid cursor')}
+ if(!Array.isArray(r)||r.length!==4||!r.slice(0,2).every(n=>Number.isInteger(n)&&n>=0&&n<=2147483647)||typeof r[2]!=='string'||r[2].length>300||!UUID.test(r[3]))throw Error('Invalid cursor');
+ return r;
+}
 function collectionFilter(param){return `(${param}='' OR (${param}='featured' AND category !~* '(adult|xxx|private)') OR (${param}='kids' AND category ~* '(infanti|desenho|anima[çc]|fam[ií]lia)') OR (${param}='sports' AND category ~* '(esport|sport|espn|premiere|nba|futebol|cazetv|zapping)') OR (${param} IN ('favorites','watchlist') AND EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=seven_tv_provider_items.account_id AND saved.item_id=seven_tv_provider_items.id AND saved.collection=${param})))`}
 function artworkPage(rows){return rows.map(row=>{const {artworkId,...item}=row;return {...item,artwork:artworkId?'/api/provider/items/'+artworkId+'/art':null}})}
 function createProviderStore(pool,vault){
@@ -79,19 +87,19 @@ function createProviderStore(pool,vault){
    const items=artworkPage(rows.slice(0,40));return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
   },
   async episodes(account,seriesTitle,{season='',cursor=''}={}){
-   const after=cursorFrom(cursor);
+   const after=episodeCursorFrom(cursor);
    const [page,seasons]=await Promise.all([
     pool.query(`SELECT id,title,kind,category,series_title AS "seriesTitle",season,episode,CASE WHEN artwork_cipher IS NOT NULL THEN id END AS "artworkId"
      FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND series_title=$3
      AND ($4='' OR ($4='unknown' AND season IS NULL) OR season::text=$4)
-     AND ($5::text IS NULL OR (title,id)>($5,$6::uuid))
+     AND ($5::integer IS NULL OR (coalesce(season,2147483647),coalesce(episode,2147483647),title,id)>($5,$6::integer,$7::text,$8::uuid))
      AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
-     ORDER BY title,id LIMIT 41`,[account.id,account.generation,seriesTitle,season,after?.[0]??null,after?.[1]??null]),
+     ORDER BY coalesce(season,2147483647),coalesce(episode,2147483647),title,id LIMIT 41`,[account.id,account.generation,seriesTitle,season,after?.[0]??null,after?.[1]??null,after?.[2]??null,after?.[3]??null]),
     pool.query(`SELECT season,count(*)::int AS count FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND series_title=$3
      AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      GROUP BY season ORDER BY season NULLS LAST`,[account.id,account.generation,seriesTitle])
    ]);
-   const items=artworkPage(page.rows.slice(0,40));return {items,next:page.rows.length>40?cursorFor(items.at(-1)):null,seasons:seasons.rows};
+   const items=artworkPage(page.rows.slice(0,40));return {items,next:page.rows.length>40?Buffer.from(JSON.stringify(episodeOrder(items.at(-1)))).toString('base64url'):null,seasons:seasons.rows};
   },
   async categoryCounts(account,kind,collection=''){
    const {rows}=await pool.query(`SELECT category, count(DISTINCT CASE WHEN $3='series' THEN coalesce(series_title,title) ELSE id::text END)::int AS count
