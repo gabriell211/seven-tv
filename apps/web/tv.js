@@ -101,8 +101,13 @@ function renderGroups(groups,counts){
 }
 function updateCategory(){Array.prototype.forEach.call(nodes['category-list'].querySelectorAll('button'),function(button){button.setAttribute('aria-pressed',String(button.getAttribute('data-category')===category))})}
 function reset(){window.SevenTVUI.dismissDetails();cursor='';history=[];nextCursor=null;load()}
+function bindCatalogCard(button,item){
+ function preview(){window.SevenTVUI.showDetails(item,{inline:isVodCatalog(),playEpisode:function(ep,source){play(ep,source)},open:function(){if(item.episodeCount&&item.seriesTitle&&!series){series=item.seriesTitle;nodes['section-title'].textContent=series;nodes['back-series'].hidden=false;reset()}else play(item,button)}},button)}
+ button.onclick=function(){if(item.kind==='live'){play(item,button);return}preview()};
+ if(isVodCatalog()&&item.kind!=='live')button.addEventListener('focus',function(){if(nodes['player-panel'].hidden&&!window.SevenTVUI.isRestoringDetailsFocus())preview()});
+}
 function loadCatalog(){
- if(busy)return;busy=true;clearTimeout(loadingTimer);nodes.prev.disabled=true;nodes.next.disabled=true;nodes.status.textContent='';nodes.results.textContent='';
+ if(busy)return;busy=true;window.SevenTVUI.dismissDetails(false);clearTimeout(loadingTimer);nodes.prev.disabled=true;nodes.next.disabled=true;nodes.status.textContent='';nodes.results.textContent='';
  var params=new URLSearchParams({kind:kind,query:query,category:category,cursor:cursor,series:series,collection:collection,groups:groupsKind===kind?'0':'1'});
  if(isVodCatalog())params.set('counts','1');
  fetch('/api/provider/catalog?'+params.toString(),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(r.status===401){location.replace('acesso.html');throw Error('session')}if(!r.ok)throw Error('catalog');return r.json()}).then(function(data){
@@ -121,13 +126,13 @@ function loadCatalog(){
    caption.appendChild(el('strong',item.title));caption.appendChild(el('small',item.category||''));
    if(item.episodeCount&&!series){var count=el('span',(item.seasonCount?'T'+item.seasonCount+' · ':'')+item.episodeCount+' episódios');count.className='vod-episode-count';artwork.appendChild(count)}
    button.appendChild(caption);if(isVodCatalog())button.setAttribute('aria-pressed','false');
-   button.onclick=function(){if(item.kind==='live'){play(item,button);return}window.SevenTVUI.showDetails(item,{inline:isVodCatalog(),playEpisode:function(ep,source){play(ep,source)},open:function(){if(item.episodeCount&&item.seriesTitle&&!series){series=item.seriesTitle;nodes['section-title'].textContent=series;nodes['back-series'].hidden=false;reset()}else play(item,button)}},button)};
+   bindCatalogCard(button,item);
    if(item.kind==='live'&&kind==='live'){
     button.setAttribute('data-channel-id',item.id);button.setAttribute('aria-pressed',String(!!playingItem&&playingItem.id===item.id));var liveBadge=el('span','● AO VIVO');liveBadge.className='channel-live-badge';button.appendChild(liveBadge);
     var entry=el('div','');entry.className='channel-entry';entry.appendChild(button);var favorite=el('button',item.favorite?'♥':'♡');favorite.type='button';favorite.className='channel-favorite';favorite.setAttribute('data-channel-favorite',item.id);favorite.setAttribute('aria-pressed',String(!!item.favorite));favorite.setAttribute('aria-label','Favoritar '+item.title);favorite.disabled=favoritePending.has(item.id);favorite.onclick=function(){toggleChannelFavorite(item.id,favorite)};entry.appendChild(favorite);nodes.results.appendChild(entry);
    }else nodes.results.appendChild(button);
   });
-  nodes.status.textContent=data.items.length?'':kind==='live'&&collection==='favorites'?'Nenhum canal favorito nesta categoria.':'Nenhum título encontrado.';nextCursor=data.next;nodes.prev.disabled=!history.length;nodes.next.disabled=!nextCursor;nodes.page.textContent='Página '+(history.length+1);if(isVodCatalog()&&data.items.length&&!series&&!query&&collection===''&&!history.length&&!document.querySelector('.details-inline:not([hidden])')){var first=nodes.results.querySelector('.poster-card');if(first)first.click()}
+  nodes.status.textContent=data.items.length?'':kind==='live'&&collection==='favorites'?'Nenhum canal favorito nesta categoria.':'Nenhum título encontrado.';nextCursor=data.next;nodes.prev.disabled=!history.length;nodes.next.disabled=!nextCursor;nodes.page.textContent='Página '+(history.length+1);if(isVodCatalog()&&data.items.length&&nodes['player-panel'].hidden&&!document.querySelector('.details-inline:not([hidden])')){var first=nodes.results.querySelector('.poster-card');if(first)first.click()}
  }).catch(function(e){if(e.message!=='session')nodes.status.textContent='Não foi possível consultar a biblioteca. Tente buscar novamente.'}).then(function(){busy=false});
 }
 function load(){
