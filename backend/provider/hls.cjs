@@ -17,6 +17,7 @@ function ffmpegArgs(item,dir,input){
  const args=['-hide_banner','-loglevel','error','-nostdin','-protocol_whitelist',input?'http,tcp':'pipe'];
  // Live follows the source clock; VOD reads ahead for a seekable event playlist.
  if(live)args.push('-re','-f','mpegts');else args.push('-readrate','2');
+ if(!live&&item.transport)args.push('-f','mpegts');
  if(input)args.push('-f','mov','-enable_drefs','0','-use_absolute_path','0','-rw_timeout','20000000');
  if(convert)args.push('-threads','2','-filter_threads','1');
  args.push('-i',input||'pipe:0','-map','0:v:0','-map','0:a:0?');
@@ -75,10 +76,10 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
   else if(job.kind!=='live'&&clock()-(job.budgetChecked||0)>15000){job.budgetChecked=clock();checkBudget(job).catch(()=>stop(job).catch(()=>{}))}
  }},5000);gc.unref();
  return {
-  async start(account,item){
+  async start(account,item,transport){
    if(closing)throw new ProviderError('busy');
    const current=currentJob(account),convert=item.kind!=='live'&&item.compatibility===true;
-   if(current?.itemId===item.id&&current.convert===convert&&!current.failed){current.touched=clock();await current.ready;return current.id}
+   if(current?.itemId===item.id&&current.convert===convert&&!current.failed){transport?.destroy();current.touched=clock();await current.ready;return current.id}
    if(current)await stop(current);
    if(jobs.size+pendingJobs>=maxJobs||pendingAccounts.has(account.id))throw new ProviderError('busy');
    if(convert&&(converting||[...jobs.values()].some(job=>job.convert)))throw new ProviderError('busy');
@@ -100,7 +101,9 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
      job.dir=await fs.mkdtemp(path.join(root,'seven-tv-hls-'));
      if(job.stopping){await fs.rm(job.dir,{recursive:true,force:true});throw new ProviderError('stream')}
      await fs.chmod(job.dir,0o700);
-     if(convert&&item.extension==='mp4'){
+     if(transport){
+      job.response=transport;
+     }else if(convert&&item.extension==='mp4'){
       job.input=await openVodInput(network,item.url,job.controller.signal);
      }else{
       job.response=await network.open(item.url,{kind:'media',signal:job.controller.signal});

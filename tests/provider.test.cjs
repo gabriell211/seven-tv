@@ -217,3 +217,33 @@ test('a preapproved CDN may still deliver VOD on a public IP and explicit port w
  await assert.rejects(bounce.network.open(film),{code:'destination'});
  assert.equal(bounce.calls.length,4);
 });
+
+test('same-provider DNS migration retains account, saved IDs and session version without contacting the old host',async()=>{
+ const vault=createVault(randomBytes(32));
+ const issued=[],items=[];
+ const store={
+  async issue(id,credentials){issued.push([id,vault.version(JSON.stringify(credentials))]);return 'safe-cookie'},
+  async import(id,entries){for await(const item of entries)items.push(vault.id(id+':item:'+item.url))}
+ };
+ const old='http://old.test:8080',fresh='https://fresh.test';
+ for(const [sourceOrigin,accountOrigin] of [[old,undefined],[fresh,old],[fresh,'']]){
+  const {network,calls}=networkFixture([{status:200,body:playlist}],undefined,{sourceOrigin,accountOrigin,allowHttp:true,allowedPorts:[80,443,8080]});
+  const service=createProviderService({network,store,vault});
+  await service.login('demo','pass');
+  await new Promise(resolve=>setImmediate(resolve));await service.close();
+  assert.equal(calls.length,1);assert.equal(calls[0].url.origin,sourceOrigin);
+  assert.equal(calls[0].url.pathname,'/get.php');
+  if(accountOrigin)assert.throws(()=>network.validate(old+'/get.php','playlist'),{code:'destination'});
+ }
+ assert.equal(issued[0][0],vault.id(old+':demo'));
+ assert.deepEqual(issued[0],issued[1]);assert.notEqual(issued[0][0],issued[2][0]);
+ assert.equal(items.length,6);assert.deepEqual(items.slice(0,2),items.slice(2,4));
+});
+test('provider account origin rejects invalid aliases and is never an extra transport target',async()=>{
+ for(const accountOrigin of [123,'ftp://old.test','http://user:pass@old.test','https://old.test/path','https://old.test?key=1','https://old.test#fragment','https://old.test/','https://old.test:443']){
+  assert.throws(()=>networkFixture([],undefined,{accountOrigin}),/Invalid provider account origin/);
+ }
+ const f=networkFixture([{status:302,headers:{location:'http://source.test/get.php'}}],undefined,{allowHttp:true});
+ await assert.rejects(f.network.open('https://source.test/get.php',{kind:'playlist'}),{code:'destination'});
+ assert.equal(f.calls.length,1);
+});

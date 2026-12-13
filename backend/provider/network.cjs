@@ -50,6 +50,7 @@ function hostMatches(host, rule) {
 }
 function createProviderNetwork({
   sourceOrigin,
+  accountOrigin,
   playlistHosts = [],
   mediaHosts = [],
   redirectHosts = [],
@@ -82,6 +83,11 @@ function createProviderNetwork({
     (!allowHttp && source.protocol !== 'https:')
   )
     throw Error('Invalid provider origin');
+  // The historic origin is an HMAC namespace only. It must not grant network access.
+  const identity = accountOrigin == null || accountOrigin === '' ? source.origin : accountOrigin;
+  if (typeof identity !== 'string' || !/^https?:\/\/[^\s/?#@\\]+$/.test(identity) ||
+      !URL.canParse(identity) || new URL(identity).origin !== identity)
+    throw Error('Invalid provider account origin');
   const roots = [source.hostname, ...playlistHosts],
     media = [...roots, ...mediaHosts];
   const canDelegate = createVodRedirectPolicy(
@@ -185,6 +191,8 @@ function createProviderNetwork({
     for (let hop = 0; hop <= 6; hop++) {
       const { url: u, delegated } = inspect(target, kind, hop > 0, initial, previous),
         host = u.hostname.replace(/^\[|\]$/g, '');
+      if (kind === 'playlist' && previous?.protocol === 'https:' && u.protocol !== 'https:')
+        throw new ProviderError('destination');
       if (!hop) initial = u;
       let addresses;
       try {
@@ -259,6 +267,9 @@ function createProviderNetwork({
     }
     throw new ProviderError('redirect');
   }
-  return { open, validate, sourceOrigin: source.origin };
+  function allowsMediaHost(host) {
+    return media.some((rule) => hostMatches(host, rule));
+  }
+  return { open, validate, allowsMediaHost, sourceOrigin: source.origin, accountOrigin: identity };
 }
 module.exports = { createProviderNetwork, ProviderError, publicAddress };

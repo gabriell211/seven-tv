@@ -8,11 +8,15 @@ function metadata(line){
   if(line[i]===quote)quote='';else if(!quote&&(line[i]==='"'||line[i]==="'"))quote=line[i];
   else if(line[i]===','&&!quote){comma=i;break}
  }
+ // Some exports leave literal quotes inside tvg-name. Recover the separator
+ // only when the final group-title attribute is itself well formed.
+ const end=/(?:^|\s)group-title\s*=\s*(?:"[^"]*"|'[^']*')\s*,/i.exec(line);
+ if(end&&(comma<0||comma>=end.index&&comma<end.index+end[0].length))comma=end.index+end[0].length-1;
  if(comma<0)return null;
  const attributes=line.slice(0,comma);
  function attribute(name){const match=new RegExp('(?:^|\\s)'+name+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s,]*))','i').exec(attributes);return match?.[1]??match?.[2]??match?.[3]??''}
  const clean=value=>value.replace(/[\u0000-\u001f\u007f]/g,' ').trim();
- return {title:clean(line.slice(comma+1)).slice(0,300),category:clean(attribute('group-title')).slice(0,120),logo:attribute('tvg-logo')};
+ return {title:(clean(line.slice(comma+1))||clean(attribute('tvg-name'))).slice(0,300),category:clean(attribute('group-title')).slice(0,120),logo:attribute('tvg-logo')};
 }
 function sameCredentials(value,username,password){
  try{const u=new URL(value),parts=u.pathname.split('/').map(decodeURIComponent);return parts.some((part,i)=>part===username&&parts[i+1]===password)||(u.searchParams.get('username')===username&&u.searchParams.get('password')===password)}catch{return false}
@@ -25,8 +29,8 @@ async function* lines(stream,maxBytes){
  }
  pending+=decoder.end();if(pending)yield pending;
 }
-async function* parseM3u(stream,{validateUrl,validateArtwork,maxBytes=100*1024*1024,maxEntries=500000}={}){
- let header=false,pending=null,count=0;
+async function* parseM3u(stream,{validateUrl,validateArtwork,maxBytes=128*1024*1024,maxEntries=500000}={}){
+ let header=false,pending=null,count=0,emitted=0;
  for await(let line of lines(stream,maxBytes)){
   line=line.replace(/^\uFEFF/,'').trim();if(!line)continue;
   if(!header){if(!/^#EXTM3U(?:\s|$)/.test(line))throw new ProviderError('invalid_playlist');header=true;continue}
@@ -36,16 +40,19 @@ async function* parseM3u(stream,{validateUrl,validateArtwork,maxBytes=100*1024*1
    continue;
   }
   if(line.startsWith('#'))continue;
-  if(!pending?.title)throw new ProviderError('invalid_playlist');
+  if(!pending)throw new ProviderError('invalid_playlist');
   let u;try{u=new URL(line);validateUrl?.(u.href)}catch{throw new ProviderError('destination')}
+  if(++count>maxEntries)throw new ProviderError('size');
+  // A blank title still consumes an entry and must pass the destination checks.
+  if(!pending.title){pending=null;continue}
   const kind=u.pathname.startsWith('/movie/')?'movies':u.pathname.startsWith('/series/')?'series':'live';
   const extension=(/\.([a-z0-9]{1,6})$/i.exec(u.pathname)?.[1]||'ts').toLowerCase();
   const episode=kind==='series'?/^(.*?)\s*[-._ ]*S(\d{1,3})\s*E(\d{1,4})(?:\b|[ ._-])/i.exec(pending.title):null;
   let artworkUrl=null;
   if(pending.logo&&pending.logo.length<=2048)try{const logo=new URL(pending.logo);if(!['http:','https:'].includes(logo.protocol)||logo.username||logo.password)throw Error();validateArtwork?.(logo.href);artworkUrl=logo.href}catch{}
-  if(++count>maxEntries)throw new ProviderError('size');
+  emitted++;
   yield {title:pending.title,category:pending.category||'Outros',kind,extension,url:u.href,artworkUrl,seriesTitle:episode?.[1]?.trim()||null,season:episode?Number(episode[2]):null,episode:episode?Number(episode[3]):null};pending=null;
  }
- if(!header||!count||pending)throw new ProviderError('invalid_playlist');
+ if(!header||!emitted||pending)throw new ProviderError('invalid_playlist');
 }
 module.exports={parseM3u,metadata,sameCredentials,normalize};

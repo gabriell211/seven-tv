@@ -21,7 +21,8 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  entries.push({title:'Série A S01 E01',kind:'series',category:'Series',extension:'mp4',url:'https://media.test/series/test-user/private-test-password/episode1.mp4',seriesTitle:'Série A',season:1,episode:1});
  entries.push({title:'Série A S01 E02',kind:'series',category:'Series',extension:'mp4',url:'https://media.test/series/test-user/private-test-password/episode2.mp4',seriesTitle:'Série A',season:1,episode:2});
  entries[0].artworkUrl='https://images.test/movie.png';entries[45].artworkUrl='https://images.test/series.png';
- const result=await store.import(a,entries);assert.equal(result.total,47);account=await store.find(cookie);
+ const repeated={...entries[0],title:'Repeated URL',category:'Duplicate'};
+ const result=await store.import(a,[...entries,repeated]);assert.equal(result.total,47);account=await store.find(cookie);
  const first=await store.list(account,{kind:'movies'});assert.equal(first.items.length,40);assert.ok(first.next);assert.doesNotMatch(JSON.stringify(first),/private-test-password|url_cipher|https:/);
  const second=await store.list(account,{kind:'movies',cursor:first.next});assert.equal(second.items.length,5);assert.equal(second.next,null);
  assert.equal((await store.list(account,{query:'Movie 42'})).items.length,1);

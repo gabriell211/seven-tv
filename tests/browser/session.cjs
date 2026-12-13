@@ -51,7 +51,8 @@ async function localServer(directory) {
   let token, handle;
   const state = { logins: 0, challenges: 0, resumes: 0, revocations: 0, failMe: false, failLogout: false };
   const service = {
-    async login(username, password) {
+    async login(username, password, source) {
+      state.source = source;
       if (username !== 'tv-user' || password !== 'tv-password') throw new Error('Unexpected login');
       state.logins++;
       token = randomBytes(32).toString('hex');
@@ -85,7 +86,7 @@ async function localServer(directory) {
       res.setHeader('Cache-Control', 'no-store');
       if (route === '/api/auth/readiness') {
         res.setHeader('Content-Type', 'application/json');
-        return res.end(JSON.stringify({ loginEnabled: true, providerLoginEnabled: true }));
+        return res.end(JSON.stringify({ loginEnabled: true, providerLoginEnabled: true, providerSources: [{id: 'second', label: 'Alternativo'}] }));
       }
       if (route.startsWith('/api/provider/')) {
         if (route === '/api/provider/me' && state.failMe) {
@@ -168,10 +169,19 @@ test('TV keeps one login through restarts, retries an outage and restores missin
     (await context.cookies(origin)).find((c) => c.name === '__Host-seven_tv_provider');
 
   let page = await reopen();
+  await page.locator('#username').waitFor();
+  await page.fill('#password', 'clear-before-switch');
+  await page.focus('#username');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.inputValue('#password'), '');
+  assert.equal(await page.locator('#provider-sources [aria-pressed=true]').textContent(), 'Alternativo');
   await page.fill('#username', 'tv-user');
   await page.fill('#password', 'tv-password');
   await page.click('#login-submit');
   await onTV(page);
+  assert.equal(state.source, 'second');
   const saved = await sessionCookie();
   assert.ok(saved?.secure && saved.httpOnly && saved.expires > Date.now() / 1000);
 
