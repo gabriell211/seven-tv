@@ -6,6 +6,7 @@ const {createProviderNetwork}=require('./network.cjs');
 const {createSources}=require('./sources.cjs');
 const {createProviderStore}=require('./store.cjs');
 const {createProviderService}=require('./service.cjs');
+const {configuredSigmaPlaylist}=require('../sigma/playlist.cjs');
 const {createProviderHls}=require('./hls.cjs');
 const {createArtwork}=require('./artwork.cjs');
 const {createMetadata}=require('./metadata.cjs');
@@ -26,7 +27,8 @@ async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}
  if(!Number.isInteger(maxImports)||maxImports<1||maxImports>4||!Number.isInteger(maxJobs)||maxJobs<1||maxJobs>16)throw Error('Invalid provider capacity');
  if(!env.SEVEN_TV_PROVIDER_HLS_DIR)throw Error('Provider HLS storage not configured');
  const maxVodBytes=Number(env.SEVEN_TV_PROVIDER_HLS_MAX_BYTES||6*1024**3);
- const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger,maxImports});
+ const sigma=configuredSigmaPlaylist({env,network:primary,pool,logger});
+ const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger,maxImports,sigma});
  const hls=createProviderHls({network,liveAlternate:store.liveAlternate,maxJobs,directory:env.SEVEN_TV_PROVIDER_HLS_DIR,maxVodBytes}),artwork=createArtwork({network,directory:env.SEVEN_TV_PROVIDER_ARTWORK_DIR});
  await artwork.ready;
  const metadata=createMetadata({network,store});

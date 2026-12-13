@@ -1,6 +1,6 @@
 # Acesso com usuário e senha do cliente
 
-O acesso em navegador, Android/TV, webOS/Tizen e o fluxo de desenvolvimento Roku usa o DNS próprio configurado em `SEVEN_TV_PROVIDER_ORIGIN`. A pessoa informa somente usuário e senha em `/acesso.html`; a configuração do servidor e dos destinos de mídia fica no backend. Esse fluxo valida a playlist do cliente e abre `/tv.html`. Não consulta a API administrativa de revenda, não cria clientes Sigma, não renova assinaturas e não habilita pagamentos.
+O acesso em navegador, Android/TV, webOS/Tizen e o fluxo de desenvolvimento Roku usa o DNS próprio configurado em `SEVEN_TV_PROVIDER_ORIGIN`. A pessoa informa somente usuário e senha em `/acesso.html`; a configuração do servidor e dos destinos de mídia fica no backend. Esse fluxo valida a playlist do cliente e abre `/tv.html`. Com a [integração opcional do Sigma](sigma.md), o backend consulta a lista do assinante após o login na origem principal para complementar os filmes e episódios. Essa consulta não cria clientes, não renova assinaturas e não habilita pagamentos.
 
 O contrato de entrada utilizado é o `get.php` com `username`, `password`, `type=m3u_plus` e `output=mpegts`, fornecido pelo proprietário. O cliente HTTP identifica-se como `SevenTV/0.1`. A autenticação só emite sessão depois de receber um cabeçalho M3U válido e uma entrada que corresponda às credenciais informadas. Erros, páginas HTML, catálogo vazio e falhas de acesso não autenticam a pessoa.
 

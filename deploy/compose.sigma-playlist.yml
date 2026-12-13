@@ -1,0 +1,9 @@
+# Read-only subscriber catalog. No checkout, provisioning worker or panel session.
+services:
+  app:
+    env_file:
+      - path: /srv/seven-tv/secrets/sigma.env
+        required: true
+        format: raw
+    environment:
+      SEVEN_TV_SIGMA_PLAYLIST_ENABLED: "true"

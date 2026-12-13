@@ -75,7 +75,7 @@ test('pending logins reserve shared capacity before DNS, also across sources', a
   let release;
   const wait = new Promise(resolve => { release = resolve; });
   const network = { sourceOrigin:'https://one.test', async open() { await wait; throw Error(); } };
-  const service = createProviderService({ network, maxImports:1 });
+  const service = createProviderService({ network, vault:createVault(randomBytes(32)), maxImports:1 });
   const first = service.login('u','p');
   await assert.rejects(service.login('u','p','second'), e => e.code === 'busy');
   release();

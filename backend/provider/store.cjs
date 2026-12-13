@@ -48,7 +48,7 @@ function createProviderStore(pool,vault){
    return firstLibrary.forSession(account,version);
   },
   async revoke(header){const token=tokenFrom(header);if(token)await pool.query('DELETE FROM seven_tv_provider_sessions WHERE token_hash=$1',[digest(token)]);return cookie('',0)},
-  async import(accountId,entries,{credentialVersion=null}={}){
+  async import(accountId,entries,{extraSources=null,credentialVersion=null}={}){
    const conn=await pool.connect(),generation=randomUUID();
    let locked=false,broken=false,inTransaction=false,committed=false,preview;
    try{
@@ -61,32 +61,52 @@ function createProviderStore(pool,vault){
     credentialVersion=started.rows[0].credential_version;
     if(!started.rows[0].generation)preview=firstLibrary.begin(accountId,generation,credentialVersion);
     await conn.query('BEGIN');inTransaction=true;
-    let batch=[],total=0;
-    const flush=async()=>{
+    let batch=[],total=0,extraSource=null;
+    const flush=async(extra=false)=>{
      if(!batch.length)return;
      const inserted=await conn.query(`INSERT INTO seven_tv_provider_items(account_id,generation,id,title,kind,category,search,extension,series_title,season,episode,url_cipher,artwork_cipher)
        SELECT $1,$2,x.id,x.title,x.kind,x.category,x.search,x.extension,x.series_title,x.season,x.episode,x.url_cipher,x.artwork_cipher
        FROM jsonb_to_recordset($3::jsonb) AS x(id uuid,title text,kind text,category text,search text,extension text,series_title text,season integer,episode integer,url_cipher text,artwork_cipher text)
        ON CONFLICT(account_id,generation,id) DO NOTHING`,[accountId,generation,JSON.stringify(batch)]);
      total+=inserted.rowCount;
-     if(preview && batch.length===500 && preview.shouldPublish(batch,total)){
+     if(!extra && preview && batch.length===500 && preview.shouldPublish(batch,total)){
       await conn.query('COMMIT');inTransaction=false;
       preview.publish(total);
       await conn.query('BEGIN');inTransaction=true;
      }
      batch=[];
     };
-    for await(const entry of entries){
+    const consume=async(source,extra=false)=>{
+     for await(const entry of source){
+     if(extra&&!['movies','series'].includes(entry.kind))throw Error('Unexpected Sigma entry');
      const id=vault.id(accountId+':item:'+entry.url);
      batch.push({id,title:entry.title,kind:entry.kind,category:entry.category,
        search:normalize(entry.title+' '+entry.category),extension:entry.extension,
        series_title:entry.seriesTitle,season:entry.season,episode:entry.episode,
        url_cipher:vault.seal(entry.url,accountId+':'+id),
        artwork_cipher:entry.artworkUrl?vault.seal(entry.artworkUrl,accountId+':'+id+':artwork'):null});
-     if(batch.length>=500)await flush();
-    }
-    await flush();
+     if(batch.length>=500)await flush(extra);
+     }
+     await flush(extra);
+    };
+    await consume(entries);
     if(!total)throw Error('Empty provider catalog');
+    // A partial secondary feed must never displace the subscriber's verified catalog.
+    if(extraSources)for await(const source of extraSources){
+      const baseline=total;
+      await conn.query('SAVEPOINT sigma_feed');
+      try{
+        await consume(source,true);
+        extraSource=total===baseline?'unchanged':'added';
+      }catch{
+        batch=[];
+        total=baseline;
+        await conn.query('ROLLBACK TO SAVEPOINT sigma_feed');
+        extraSource='rejected';
+      }
+      await conn.query('RELEASE SAVEPOINT sigma_feed');
+      if(extraSource!=='rejected')break;
+    }
     const changed=await conn.query(`UPDATE seven_tv_provider_accounts SET generation=$2,state='ready',item_count=$3,updated_at=now()
       WHERE id=$1 AND credential_version=$4`,[accountId,generation,total,credentialVersion]);
     if(!changed.rowCount)throw Error('Stale import');
@@ -94,7 +114,7 @@ function createProviderStore(pool,vault){
     preview?.close();
     await conn.query('DELETE FROM seven_tv_provider_items WHERE account_id=$1 AND generation<>$2',[accountId,generation]);
     await conn.query('DELETE FROM seven_tv_provider_sessions WHERE expires_at<now()');
-    return {state:'ready',total};
+    return {state:'ready',total,extraSource};
    }catch(error){
     preview?.close();
     if(inTransaction)await conn.query('ROLLBACK').catch(()=>{broken=true});

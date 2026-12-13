@@ -18,6 +18,17 @@ test('provider routes require authenticated session and same-origin login',async
  assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/HttpOnly/);assert.doesNotMatch(await r.text(),/pass|private/);
 });
 
+test('cached Home can refresh the authenticated library via me without losing the current generation',async t=>{
+ const calls=[];
+ const request=await fixture(t,{service:{refresh(account){calls.push(account.id);return true}}});
+ assert.equal((await request('/api/provider/me')).status,401);
+ assert.deepEqual(calls,[]);
+ const response=await request('/api/provider/me',{headers:{Cookie:'owner'}});
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{state:'ready',total:1,libraryId:'owner',generation:'generation'});
+ assert.deepEqual(calls,['owner']);
+});
+
 test('title information requires the owner session and a visible item',async t=>{
  let calls=0;const request=await fixture(t,{metadata:{get:async(account,item)=>{calls++;assert.equal(account.id,'owner');assert.equal(item.id,id);return {available:true,synopsis:'Sinopse'}}}});
  assert.equal((await request('/api/provider/items/'+id+'/info')).status,401);assert.equal(calls,0);

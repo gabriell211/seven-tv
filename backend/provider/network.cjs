@@ -267,7 +267,7 @@ function createProviderNetwork({
     }
     return false;
   }
-  async function open(value, { kind = 'media', range, method = 'GET', signal, live = false } = {}) {
+  async function open(value, { kind = 'media', range, method = 'GET', signal, live = false, acceptPlaylistHop } = {}) {
     if (
       !['GET', 'HEAD'].includes(method) ||
       (range !== undefined && !/^bytes=(?:\d{1,16}-\d{0,16}|-\d{1,16})$/.test(range))
@@ -280,6 +280,8 @@ function createProviderNetwork({
       const { url: u, delegated, terminal, confirm } = inspect(target, kind, redirect, chain),
         host = u.hostname.replace(/^\[|\]$/g, '');
       if (kind === 'playlist' && chain.previous?.protocol === 'https:' && u.protocol !== 'https:')
+        throw new ProviderError('destination');
+      if (kind === 'playlist' && acceptPlaylistHop && !acceptPlaylistHop(u, chain.previous))
         throw new ProviderError('destination');
       if (!redirect) {
         chain.initial = u;

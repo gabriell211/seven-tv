@@ -137,6 +137,40 @@ test('first batches are playable only by the importing account and roll back on 
  assert.equal(await store.find(other),null);assert.equal((await store.find(changed)).total,0);
 });
 
+test('Sigma: partial playlists roll back independently and only unique subscriber videos are committed',{skip:!connectionString},async t=>{
+ assert.match(new URL(connectionString).pathname,/^\/seven_tv_test(?:_[a-z0-9]+)?$/);
+ const {Pool}=require('../../backend/node_modules/pg');
+ const {migrate}=require('../../backend/db/migrate.cjs');
+ const {createVault}=require('../../backend/provider/vault.cjs');
+ const {createProviderStore}=require('../../backend/provider/store.cjs');
+ const previous=process.env.DATABASE_URL;process.env.DATABASE_URL=connectionString;
+ try{await migrate()}finally{if(previous===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=previous}
+ const pool=new Pool({connectionString,max:4});t.after(()=>pool.end());
+ const vault=createVault(randomBytes(32)),store=createProviderStore(pool,vault),id=randomUUID();
+ const credentials={username:'user',password:'private-fixture'},cookie=await store.issue(id,credentials);
+ const version=vault.version(JSON.stringify(credentials));
+ const movie=n=>({kind:'movies',title:'Filme '+n,category:'Aventura',extension:'mp4',url:'https://source.test/movie/user/private-fixture/'+n+'.mp4'});
+ const episode={...movie(4),kind:'series',title:'Show S01 E01',seriesTitle:'Show',season:1,episode:1,url:'https://source.test/series/user/private-fixture/4.mp4'};
+ async function* broken(){for(let i=1;i<=530;i++)yield movie(i);throw Error('interrupted')}
+ const base=[movie(0),movie(0)];
+ const fallback=await store.import(id,base,{extraSources:[broken()],credentialVersion:version});
+ assert.equal(fallback.total,1);assert.equal(fallback.extraSource,'rejected');
+ let account=await store.find(cookie);assert.equal(account.state,'ready');
+ const first=(await store.list(account,{kind:'movies'})).items[0];await store.save(account,first.id,'favorites',true);
+ await store.progress(account,first.id,44,900,false);
+ const recovered=await store.import(id,base,{extraSources:[broken(),[movie(0),movie(1),episode,episode]],credentialVersion:version});
+ assert.equal(recovered.extraSource,'added');assert.equal(recovered.total,3);
+ account=await store.find(cookie);
+ const home=await store.home(account);
+ assert.equal(home.counts.movies,2);assert.equal(home.counts.series,1);assert.equal(home.counts.favorites,1);
+ assert.equal(home.continueWatching[0].resumeAt,44);
+ assert.doesNotMatch(JSON.stringify(home),/private-fixture|source\.test/);
+ const raw=await pool.query('SELECT url_cipher FROM seven_tv_provider_items WHERE account_id=$1',[id]);
+ assert.equal(raw.rowCount,3);assert.doesNotMatch(JSON.stringify(raw.rows),/private-fixture/);
+ await assert.rejects(store.import(id,base,{credentialVersion:'stale'}));
+ assert.equal((await store.find(cookie)).generation,account.generation);
+});
+
 test('autoplay skips duplicates, exclusions and other accounts across pages and seasons', {skip:!connectionString}, async t=>{
  const {Pool}=require('../../backend/node_modules/pg');
  const {createVault}=require('../../backend/provider/vault.cjs');
