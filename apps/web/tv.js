@@ -2,6 +2,7 @@
   'use strict';
   var playingItem = null,
     playProgress = null,
+    lastSave = Promise.resolve(),
     hls = null,
     vod = null,
     stopUrl = null,
@@ -608,7 +609,7 @@
       playbackRequest = null;
     }
     showVideoLoader(false);
-    var saved = playProgress ? playProgress.close() : Promise.resolve();
+    if (playProgress) lastSave = playProgress.close();
     playProgress = null;
     playingItem = null;
     nodes['vod-next-episode'].hidden = true;
@@ -653,7 +654,7 @@
     lastFocus = null;
     if (source && document.contains(source) && source.getClientRects().length) source.focus();
     else if (source && library) library.restoreFocus();
-    return saved;
+    return lastSave;
   }
   function requestPlayback(endpoint) {
     if (playbackRequest) playbackRequest.abort();
@@ -1012,7 +1013,11 @@
             video: nodes.video,
             page: document,
             canSave: vod.canSavePosition,
+            previous: lastSave,
+            series: item.kind === 'series',
             send: function (progress) {
+              var request = new AbortController();
+              var deadline = setTimeout(function () { request.abort(); }, 5000);
               return fetch('/api/provider/items/' + encodeURIComponent(item.id) + '/progress', {
                 method: 'POST',
                 mode: 'same-origin',
@@ -1020,9 +1025,10 @@
                 keepalive: true,
                 headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
                 body: JSON.stringify(progress),
+                signal: request.signal,
               }).then(function (r) {
                 if (!r.ok) throw Error('progress');
-              });
+              }).finally(function () { clearTimeout(deadline); });
             },
           });
         if (useHlsJs) attachHls();
@@ -1401,6 +1407,7 @@
     el: el,
     play: play,
     closePlayer: closePlayer,
+    beforeHome: function () { return lastSave; },
     current: function () {
       return playingItem;
     },

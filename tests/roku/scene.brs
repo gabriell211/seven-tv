@@ -39,6 +39,27 @@ function stepTest(phase as Integer) as Boolean
         m.format = "mp4"
         playbackFailure()
     else if phase = 5
+        if m.testProgress = invalid
+            m.testProgress = true
+            realVideo = m.video
+            m.video = {state:"paused",position:35,duration:1800}
+            m.format = "mp4"
+            m.started = true
+            m.firstPosition = true
+            m.previousPosition = 35
+            savePosition(false)
+            if m.progressTask <> invalid then print "FAIL saved a seek without playback"
+            m.video.position = 37
+            savePosition(false)
+            m.video.position = 45
+            savePosition(false)
+            m.video.position = 50
+            savePosition(false)
+            if m.progressWrites.Count() <> 1 or m.progressWrites[0].position <> 50 then print "FAIL queued progress"
+            m.video = realVideo
+            return false
+        end if
+        if m.progressTask <> invalid or m.progressWrites.Count() <> 0 then return false
         if m.testAdvance = invalid
             if not m.converted then return false
             m.testAdvance = true

@@ -49,6 +49,7 @@
     var direct = options.direct === true,
       nativeStart = direct && options.startImmediately === true;
     var started = false,
+      advanced = false,
       attemptId = 0,
       launching = false,
       fallbackUsed = false,
@@ -170,6 +171,7 @@
       if (wanted && !pending && !reloading && restoring === null && !video.paused &&
           !video.seeking && !seekPending && video.readyState >= 2 && position > lastTime) {
         lastMotionAt = now();
+        advanced = true;
         started = true;
         launching = false;
         phase = 'playing';
@@ -261,6 +263,7 @@
       retries++;
       pending = wanted;
       reloading = true;
+      advanced = false;
       seekPending = false;
       goal = 8;
       pause();
@@ -293,6 +296,11 @@
       );
       return true;
     }
+    // The progress listener runs next. A restored currentTime alone does not
+    // mean a new episode has actually played.
+    handlers.timeupdate = function () {
+      if (!advanced) check();
+    };
     handlers.loadedmetadata = loaded;
     handlers.progress = check;
     handlers.canplay = check;
@@ -395,7 +403,7 @@
     }
     return {
       canSavePosition: function () {
-        return active && !reloading && restoring === null && !video.seeking;
+        return active && advanced && !reloading && restoring === null && !video.seeking;
       },
       wantsPlayback: function () {
         return active && wanted && !video.ended;

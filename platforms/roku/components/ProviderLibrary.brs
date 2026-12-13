@@ -57,6 +57,10 @@ sub loadPage()
     if m.folderId <> ""
         startRequest("provider-episodes")
     else if m.showHome
+        if m.progressTask <> invalid
+            m.refreshProgressHome = true
+            return
+        end if
         startRequest("provider-home")
     else
         startRequest("provider-catalog")

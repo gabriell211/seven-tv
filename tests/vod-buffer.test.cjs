@@ -463,8 +463,10 @@ test('late seekable ranges do not replace a saved bookmark with the opening seco
   v.seekable.length = 1;
   v.dispatch('progress');
   assert.equal(v.currentTime, 45);
-  assert.equal(f.controller.canSavePosition(), true);
+  assert.equal(f.controller.canSavePosition(), false);
   v.currentTime = 46;
+  v.dispatch('timeupdate');
+  assert.equal(f.controller.canSavePosition(), true);
   f.advance(500);
   assert.equal(f.states.at(-1).phase, 'playing');
 });
