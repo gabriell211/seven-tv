@@ -12,7 +12,9 @@ function createProviderService({network,store,vault,maxImports=2,logger=()=>{}})
    const selected=selectSource(network,sourceId);
    const credentials=sourceId===undefined?{username,password}:{username,password,source:sourceId,origin:selected.sourceOrigin};
    const source=new URL('/get.php',selected.sourceOrigin);source.search=new URLSearchParams({username,password,type:'m3u_plus',output:'mpegts'}).toString();
-   const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),180000);deadline.unref();
+   // Large alternate feeds can spend several minutes in indexed batch writes.
+   const budget=sourceId===undefined?180000:360000;
+   const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),budget);deadline.unref();
    let response,iterator,handedOff=false;
    try{
     pending++;
