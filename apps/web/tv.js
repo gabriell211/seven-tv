@@ -82,6 +82,7 @@
     'vod-rewind',
     'vod-toggle',
     'vod-forward',
+    'vod-next-episode',
     'vod-mute',
     'vod-volume',
     'vod-captions',
@@ -522,6 +523,7 @@
     if (
       vodActive() &&
       panel.classList.contains('vod-cinema') &&
+      nodes['video-loader'].hidden &&
       !vodSeekEditing &&
       !nodes.video.paused &&
       !nodes.video.ended
@@ -549,6 +551,11 @@
   function vodPlayCommand(command) {
     if (!vodActive() || nodes.video.hidden) return false;
     var video = nodes.video;
+    if (command === 'next') {
+      if (nodes['vod-next-episode'].hidden) return false;
+      nodes['vod-next-episode'].click();
+      return true;
+    }
     if (command === 'toggle') command = (vod ? vod.wantsPlayback() : !video.paused) ? 'pause' : 'play';
     if (command === 'play') {
       if (vod) vod.requestPlay();
@@ -593,6 +600,7 @@
   }
   function showVideoLoader(visible) {
     nodes['video-loader'].hidden = !visible;
+    if (vodActive()) showVodControls();
   }
   function closePlayer() {
     if (playbackRequest) {
@@ -603,6 +611,8 @@
     var saved = playProgress ? playProgress.close() : Promise.resolve();
     playProgress = null;
     playingItem = null;
+    nodes['vod-next-episode'].hidden = true;
+    nodes['vod-next-episode'].onclick = null;
     nodes['vod-retry'].hidden = true;
     nodes['vod-retry'].onclick = null;
     setVodControls(false);
@@ -865,6 +875,20 @@
         var lastPhase = '',
           started = false,
           nextEpisode = isNextEpisode(item, data.nextEpisode) ? data.nextEpisode : null;
+        function advanceEpisode() {
+          if (sequence !== playSequence || !nextEpisode) return;
+          var successor = nextEpisode;
+          nextEpisode = null;
+          // closePlayer saves the current position. Only a real end marks it complete.
+          play(successor, button, true);
+        }
+        if (nextEpisode) {
+          var nextButton = nodes['vod-next-episode'];
+          nextButton.title = 'Próximo episódio · T' + nextEpisode.season + ' E' + nextEpisode.episode;
+          nextButton.setAttribute('aria-label', nextButton.title);
+          nextButton.onclick = advanceEpisode;
+          nextButton.hidden = false;
+        }
         nodes.video.preload = isLive ? 'metadata' : 'auto';
         nodes['buffer-info'].hidden = isLive;
         if (!isLive)
@@ -887,9 +911,7 @@
               // Native webOS can signal the end through both the timer and the media event.
               if (state.phase === 'ended' && started && nextEpisode && nodes.video.ended &&
                   !nodes.video.error && !playbackFailure && nodes['vod-retry'].hidden) {
-                var successor = nextEpisode;
-                nextEpisode = null;
-                play(successor, button, true);
+                advanceEpisode();
                 return;
               }
               if (state.phase !== lastPhase) {

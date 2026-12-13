@@ -54,6 +54,11 @@
                 <Poster id="loaderFrames" uri="pkg:/loader.png" width="768" height="576"/>
             </Group>
         </Group>
+        <Group id="nextHint" visible="false" translation="[909,64]">
+            <Rectangle width="295" height="54" color="0x53249BED"/>
+            <Label width="295" height="54" horizAlign="center" vertAlign="center" text="↓  Próximo episódio" color="0xFFFFFFFF" font="font:SmallBoldSystemFont"/>
+        </Group>
+        <Timer id="nextHintTimer" duration="5" repeat="false"/>
         <Timer id="loaderClock" duration="0.05833" repeat="true"/>
     </children>
 </component>
