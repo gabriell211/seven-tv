@@ -330,7 +330,7 @@ test('Mobile keeps a private catalog across restarts and refreshes it when the p
   });
 
   await page.goto(origin + '/mobile/index.html');
-  await page.locator('#home').getByText(movie.title.replace(/ \(2025\)$/, '')).waitFor();
+  await page.locator('#home [data-id="' + movie.id + '"]').waitFor();
   await page.locator('nav [data-view="movies"]').click();
   await page.locator('#grid [data-id="' + movie.id + '"]').waitFor();
   assert.equal(homeReads, 1);
@@ -345,6 +345,8 @@ test('Mobile keeps a private catalog across restarts and refreshes it when the p
 
   generation = 'generation-two';
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('seven.tv.mobile.library.v1')).generation === 'generation-two');
+  await page.locator('nav [data-view="home"]').click();
   await page.locator('#home [data-id="' + title(20, 'movies', 'Filme novo').id + '"]').waitFor();
   assert.equal(homeReads, 2, 'A new provider generation should refresh the catalog');
   await page.locator('#profile').click();
