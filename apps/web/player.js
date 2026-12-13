@@ -11,7 +11,7 @@ function option(select,value,label){var o=document.createElement('option');o.val
 function save(force,keepalive){
  if(!ready||!Number.isFinite(video.currentTime))return;
  var seconds=Math.min(duration,Math.max(0,Math.floor(video.currentTime)));
- if(seconds===last||(!force&&Math.abs(seconds-last)<15))return;
+ if(seconds===0||seconds===last||(!force&&Math.abs(seconds-last)<15))return;
  last=seconds;
  fetch(base+'/progress',{method:'POST',credentials:'same-origin',keepalive:!!keepalive,headers:{'Content-Type':'application/json','X-Seven-TV-Profile':profileId},body:JSON.stringify({position:seconds})}).then(function(r){if(!r.ok&&last===seconds)last=-1}).catch(function(){if(last===seconds)last=-1});
 }
@@ -59,7 +59,7 @@ video.addEventListener('loadedmetadata',function(){
 if(video.audioTracks&&video.audioTracks.addEventListener){video.audioTracks.addEventListener('addtrack',loadAudio);video.audioTracks.addEventListener('removetrack',loadAudio)}
 restart.onclick=function(){start(0)};resume.onclick=function(){start(Math.min(position,video.duration))};
 nextButton.onclick=navigate;
-video.addEventListener('timeupdate',function(){if(!video.paused)save(false,false)});
+video.addEventListener('timeupdate',function(){if(!video.paused&&!video.seeking)save(last<0,false)});
 video.addEventListener('pause',function(){save(true,true)});
 video.addEventListener('ended',function(){save(true,true);if(auto.checked&&next)navigate()});
 video.addEventListener('error',function(){ready=false;status.textContent='Não foi possível reproduzir este conteúdo.'});

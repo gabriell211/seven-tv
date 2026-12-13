@@ -167,3 +167,40 @@ test('autoplay skips duplicates, exclusions and other accounts across pages and 
  assert.equal(season.title,'Sul S2 E1');
  assert.equal(await successor(season.id),null);
 });
+
+test('Continue Watching keeps only the last episode actually watched per series, before the page limit', {skip:!connectionString}, async t=>{
+ const {Pool}=require('../../backend/node_modules/pg');
+ const {createVault}=require('../../backend/provider/vault.cjs');
+ const {createProviderStore}=require('../../backend/provider/store.cjs');
+ assert.match(new URL(connectionString).pathname,/^\/seven_tv_test(?:_[a-z0-9]+)?$/);
+ const pool=new Pool({connectionString,max:3});t.after(()=>pool.end());
+ const store=createProviderStore(pool,createVault(randomBytes(32)));
+ const id=randomUUID(),cookie=await store.issue(id,{username:'test',password:'private'});
+ const make=(episode,seriesTitle='Sul',season=1)=>({
+  title:seriesTitle+' S'+season+' E'+episode,kind:'series',category:'Séries',extension:'mp4',
+  url:'https://media.test/series/'+randomUUID()+'.mp4',seriesTitle,season,episode
+ });
+ const film=n=>({...make(n),kind:'movies',seriesTitle:null,season:null,episode:null,title:'Movie '+n});
+ await store.import(id,[...Array.from({length:15},(_,i)=>make(i+1)),make(1,'Sul',2),make(1,'Norte'),film(1),film(2)]);
+ const account=await store.find(cookie);
+ const eps=(await store.episodes(account,'Sul')).items;
+ const other=(await store.episodes(account,'Norte')).items[0];
+ const movies=(await store.list(account,{kind:'movies'})).items;
+ for(const item of [...movies,other,...eps])await store.progress(account,item.id,81,1800);
+ const recent=()=>store.continueWatching(account);
+ assert.deepEqual((await recent()).map(x=>x.id),[eps.at(-1).id,other.id,movies[1].id,movies[0].id]);
+ const second=eps[1],third=eps[2];
+ await store.progress(account,second.id,280,1800);
+ await store.item(account,third.id,{includeNextEpisode:true});
+ assert.equal((await recent())[0].id,second.id);
+ await store.progress(account,third.id,0.25,1800);
+ assert.equal((await recent())[0].id,third.id);
+ await store.progress(account,third.id,300,1800);
+ const cards=(await store.home(account)).continueWatching.filter(i=>i.seriesTitle==='Sul');
+ assert.deepEqual(cards.map(x=>[x.season,x.episode,x.resumeAt]),[[1,3,300]]);
+ assert.equal((await store.item(account,second.id)).resumeAt,280);
+ await store.progress(account,third.id,1800,1800,true);
+ assert.equal((await recent()).some(x=>x.seriesTitle==='Sul'),false);
+ await store.progress(account,second.id,140,1800);
+ assert.equal((await recent())[0].id,second.id);
+});

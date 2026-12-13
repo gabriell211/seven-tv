@@ -289,7 +289,12 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   }, second.title);
   assert.deepEqual(plays.slice(-2), [episode.id, second.id]);
   assert.equal(completed.includes(episode.id), false);
+  assert.equal(positions.some((p) => p.id === episode.id), false);
+  const flushed = page.waitForResponse((r) => r.url().endsWith('/' + second.id + '/progress'));
   await key(461);
+  await flushed;
+  assert.equal(positions.at(-1).id, second.id);
+  assert.ok(positions.at(-1).position > 0 && positions.at(-1).position < 5);
   await click('.details-actions .primary');
   await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
   assert.equal(plays.at(-1), episode.id);

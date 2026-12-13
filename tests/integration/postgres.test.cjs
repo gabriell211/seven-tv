@@ -49,6 +49,20 @@ test('PostgreSQL: payment, exclusive provisioning, reconciliation and worker hea
   const membership=(await pool.query('SELECT * FROM seven_tv_sigma_memberships WHERE account_id=$1',[accountId])).rows[0];
   assert.equal(membership.remote_status,'ACTIVE');assert.ok(membership.verified_at);assert.equal('password' in membership,false);
  });
+ await t.test('profile history ranks episodes by latest watch and preserves profile isolation',async()=>{
+  const {createPlaybackStore}=require('../../backend/playback/store.cjs');
+  const store=createPlaybackStore(pool),owner=await account(),profile=randomUUID(),show=randomUUID(),season=randomUUID(),a=randomUUID(),b=randomUUID();
+  await pool.query("INSERT INTO seven_tv_sigma_memberships(account_id,sigma_customer_id,sigma_username,server_id,package_id,expires_at,remote_status,verified_at) VALUES($1,$2,$2,'s','p',now()+interval '1 day','ACTIVE',now())",[owner,randomUUID()]);
+  await pool.query("INSERT INTO seven_tv_profiles(id,account_id,slot,name) VALUES($1,$2,2,'Outro')",[profile,owner]);
+  for(const id of [show,a,b])await pool.query("INSERT INTO seven_tv_catalog(id,kind,title,rights_reference,published,rights_from,rights_until) VALUES($1,'series','Sul','test',true,now()-interval '1 day',now()+interval '1 day')",[id]);
+  await pool.query("INSERT INTO seven_tv_seasons(id,series_id,number) VALUES($1,$2,1)",[season,show]);
+  await pool.query("INSERT INTO seven_tv_episodes(catalog_id,season_id,number) VALUES ($1,$3,2),($2,$3,3)",[a,b,season]);
+  await pool.query("INSERT INTO seven_tv_media(catalog_id,duration_seconds,enabled) VALUES($1,1800,true),($2,1800,true)",[a,b]);
+  await store.save(owner,a,80);await store.save(owner,b,300);await store.save(owner,a,35,profile);
+  assert.deepEqual((await store.recent(owner)).map(x=>[x.id,x.position]),[[b,300]]);
+  assert.deepEqual((await store.recent(owner,profile)).map(x=>[x.id,x.position]),[[a,35]]);
+  await store.save(owner,b,1800);assert.deepEqual(await store.recent(owner),[]);
+ });
  await t.test('two workers cannot create the same paid subscription concurrently',async()=>{
   await paid(await account());let started,release;const entered=new Promise(resolve=>started=resolve),held=new Promise(resolve=>release=resolve);
   const worker=makeProvisioner({createCustomer:async body=>{started();await held;return client.createCustomer(body)}});
