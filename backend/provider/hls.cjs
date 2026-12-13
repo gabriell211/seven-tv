@@ -32,12 +32,24 @@ function ffmpegArgs(item,dir,input){
  args.push('-hls_segment_filename',path.join(dir,'seg-%d.ts'),path.join(dir,'index.m3u8'));
  return args;
 }
-function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=6*1024**3,freeSpace=async dir=>{const stat=await fs.statfs(dir);return stat.bavail*stat.bsize},spawnImpl=spawn,clock=Date.now}={}){
+function createProviderHls({network,liveAlternate,maxJobs=4,directory=os.tmpdir(),maxVodBytes=6*1024**3,freeSpace=async dir=>{const stat=await fs.statfs(dir);return stat.bavail*stat.bsize},spawnImpl=spawn,clock=Date.now}={}){
  if(!path.isAbsolute(directory)||!Number.isSafeInteger(maxVodBytes)||maxVodBytes<1024**3||maxVodBytes>16*1024**3)throw Error('Invalid provider HLS storage');
  const root=path.resolve(directory);
  const jobs=new Map(),pendingAccounts=new Set();let closing=false,pendingReservations=0,pendingJobs=0,converting=false,storageReady;
  function owns(job,account){
   return !!job && job.accountId===account.id && job.sessionId===account.sessionId;
+ }
+ async function openMedia(account,item,signal){
+  const options={kind:'media',signal};
+  try{return await network.open(item.url,options)}
+  catch(error){
+   // A missing rendition can be replaced once. Never retry an authorization failure.
+   if(!liveAlternate||signal.aborted||item.kind!=='live'||!(error instanceof ProviderError)||
+      (error.status!==404&&error.code!=='destination'))throw error;
+   const alternate=await liveAlternate(account,item);
+   if(!alternate||signal.aborted)throw error;
+   return network.open(alternate,options);
+  }
  }
  // An active HLS slot belongs to its session, even on a shared account.
  function currentJob(account){
@@ -67,9 +79,16 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
  async function stop(job){
   if(!job||job.stopping)return;
   job.stopping=true;jobs.delete(job.id);job.controller.abort();job.response?.destroy();job.child?.stdin?.destroy();
-  if(job.child&&job.child.exitCode===null){job.child.kill('SIGTERM');const timer=setTimeout(()=>job.child.kill('SIGKILL'),4000);timer.unref();job.child.once('exit',()=>clearTimeout(timer))}
-  await job.pipe?.catch(()=>{});
-  if(job.dir&&path.dirname(job.dir)===root&&path.basename(job.dir).startsWith('seven-tv-hls-'))await fs.rm(job.dir,{recursive:true,force:true});
+  // FFmpeg can write a final segment after stdin closes. Wait before removing its directory.
+  const child=job.child;
+  const exited=child&&child.exitCode===null&&!child.signalCode&&!job.exited?new Promise(resolve=>{
+   const timer=setTimeout(()=>{child.kill('SIGKILL');resolve()},4000);
+   timer.unref();
+   child.once('exit',()=>{clearTimeout(timer);resolve()});
+   child.kill('SIGTERM');
+  }):null;
+  await Promise.all([exited,job.pipe?.catch(()=>{})]);
+  if(job.dir&&path.dirname(job.dir)===root&&path.basename(job.dir).startsWith('seven-tv-hls-'))await fs.rm(job.dir,{recursive:true,force:true,maxRetries:3});
  }
  const gc=setInterval(()=>{for(const job of jobs.values()){
   if(clock()-job.touched>60000)stop(job).catch(()=>{});
@@ -79,7 +98,9 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
   async start(account,item,transport){
    if(closing)throw new ProviderError('busy');
    const current=currentJob(account),convert=item.kind!=='live'&&item.compatibility===true;
-   if(current?.itemId===item.id&&current.convert===convert&&!current.failed){transport?.destroy();current.touched=clock();await current.ready;return current.id}
+   // A finished VOD remains seekable. A live retry needs a fresh upstream instead.
+   const staleLive=current?.kind==='live'&&(current.exited||['ended','interrupted'].includes(current.observation?.state));
+   if(current?.itemId===item.id&&current.convert===convert&&!current.failed&&!staleLive){transport?.destroy();current.touched=clock();await current.ready;return current.id}
    if(current)await stop(current);
    if(jobs.size+pendingJobs>=maxJobs||pendingAccounts.has(account.id))throw new ProviderError('busy');
    if(convert&&(converting||[...jobs.values()].some(job=>job.convert)))throw new ProviderError('busy');
@@ -106,14 +127,14 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
      }else if(convert&&item.extension==='mp4'){
       job.input=await openVodInput(network,item.url,job.controller.signal);
      }else{
-      job.response=await network.open(item.url,{kind:'media',signal:job.controller.signal});
+      job.response=await openMedia(account,item,job.controller.signal);
       if(job.response.statusCode!==200)throw new ProviderError();
      }
      if(job.stopping){job.response?.destroy();job.input?.close();throw new ProviderError('stream')}
      const args=ffmpegArgs(item,job.dir,job.input?.url);
      // The source and its credentials stay in the provider client.
      job.child=spawnImpl('ffmpeg',args,{stdio:[job.input?'ignore':'pipe','ignore','ignore'],windowsHide:true});
-     function finished(code){if(code!==0)job.failed=true;job.response?.destroy();job.input?.close()}
+     function finished(code){job.exited=true;if(code!==0)job.failed=true;job.response?.destroy();job.input?.close()}
      job.child.on('error',()=>finished(-1));
      job.child.on('exit',finished);
      if(job.response)job.pipe=pipeline(job.response,job.child.stdin).catch(()=>{});

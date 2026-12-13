@@ -370,3 +370,37 @@ test('cancellation, denials, throttling and Retry-After prevent automatic replay
   await assert.rejects(result,{code:'unavailable'});
   assert.equal(f.calls.length,2);
 });
+
+test('a signed live relay is restricted to a direct hop, the same channel and an exact approved public endpoint', async () => {
+  const src = 'http://media.test:8080/account1/password1/123';
+  const origin = 'http://93.184.216.34:8080';
+  const target = origin + '/live/account1/password1/123.ts?token=abcdefghijklmnopqrst';
+  const config = { ...dynamicConfig, dynamicMediaOrigins: ['http://media.test:8080'], liveRelayOrigins: [origin] };
+  for (const url of [src, src + '.ts', src.replace('/account1', '/live/account1')]) {
+    const f = networkFixture([redirect(target), transport], undefined, config);
+    (await f.network.open(url)).destroy();
+    assert.equal(f.calls.length, 2);
+    assert.throws(() => f.network.validate(target, 'media'), {code: 'destination'});
+  }
+  for (const bad of [
+    target.replace('123.ts', '345.ts'), target.replace('8080', '80'),
+    target.replace('.34:', '.35:'), target.replace('live/', 'movie/'),
+    target.replace('token=', 'other='), target + '&foo=1', target.split('?')[0],
+  ]) {
+    const f = networkFixture([redirect(bad)], undefined, config);
+    await assert.rejects(f.network.open(src), { code: 'destination' });
+    assert.equal(f.calls.length, 1);
+  }
+  for (const steps of [[redirect(target), redirect(liveEdge)], [redirect(liveEdge), redirect(target)]]) {
+    const f = networkFixture(steps, undefined, config);
+    await assert.rejects(f.network.open(src), { code: 'destination' });
+    assert.equal(f.calls.length, 2);
+  }
+  for (const bad of ['http://localhost', 'http://127.0.0.1:8080', 'https://10.1.1.1', 'http://[::1]', origin+'/live', origin+'1']) {
+    assert.throws(() => networkFixture([], undefined, { ...config, liveRelayOrigins: [bad] }));
+  }
+  const untrusted = networkFixture([redirect(target)], undefined, {...config, liveRelayOrigins: []});
+  await assert.rejects(untrusted.network.open(src), { code: 'destination' });
+  const html = networkFixture([redirect(target), { status: 200, headers: { 'content-type': 'text/html' } }], undefined, config);
+  await assert.rejects(html.network.open(src), { code: 'stream' });
+});

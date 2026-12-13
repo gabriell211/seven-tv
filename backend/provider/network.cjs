@@ -57,6 +57,7 @@ function createProviderNetwork({
   redirectHosts = [],
   vodRelays = [],
   dynamicMediaOrigins = [],
+  liveRelayOrigins = [],
   artworkHosts = [],
   allowedPorts = [80, 443],
   allowHttp = false,
@@ -93,6 +94,23 @@ function createProviderNetwork({
   const roots = [source.hostname, ...playlistHosts],
     media = [...roots, ...mediaHosts];
   const beginRedirects = createMediaRedirectPolicy(dynamicMediaOrigins, mediaHosts, allowHttp, portAllowed);
+  if (!Array.isArray(liveRelayOrigins) || liveRelayOrigins.length > 50) throw Error('Invalid live relays');
+  const liveRelays = new Set(liveRelayOrigins.map((origin) => {
+    const url = new URL(origin);
+    if (url.origin !== origin || !publicAddress(url.hostname.replace(/^\[|\]$/g, '')) ||
+        !portAllowed(url) || !(url.protocol === 'https:' || (allowHttp && url.protocol === 'http:')))
+      throw Error('Invalid live relay origin');
+    return origin;
+  }));
+  // A few providers retain the login in a signed, first-hop live URL.
+  // Only an explicitly trusted terminal relay can receive that exact channel.
+  function matchesLiveRelay(source, next) {
+    if (!liveRelays.has(next.origin) || source.search || source.protocol !== next.protocol ||
+        source.port !== next.port || !/^\/(?:live\/)?[^/]+\/[^/]+\/\d+(?:\.ts)?$/.test(source.pathname))
+      return false;
+    const expected = '/live' + source.pathname.replace(/^\/live\//, '/').replace(/(?:\.ts)?$/, '.ts');
+    return next.pathname === expected && /^\?token=[\w-]{16,512}$/.test(next.search);
+  }
   const canDelegate = createVodRedirectPolicy(
     vodRelays,
     [...media, ...redirectHosts],
@@ -170,6 +188,8 @@ function createProviderNetwork({
     if (acceptsRedirect) {
       if (previous.protocol === 'https:' && u.protocol !== 'https:')
         return rejectDestination(kind, 'downgrade', u, true);
+      if (initial === previous && matchesLiveRelay(initial, u))
+        return { url: u, delegated: true, terminal: true };
       // Once a chain leaves the fixed list, keep checking every hop even on
       // return to a known host. Never fall through to the legacy IP exception.
       if (rotated || !approved) {
@@ -204,7 +224,7 @@ function createProviderNetwork({
     let chain = {}, retried = false;
     for (let hop = 0; hop <= 6; hop++) {
       const redirect = !!chain.previous;
-      const { url: u, delegated } = inspect(target, kind, redirect, chain),
+      const { url: u, delegated, terminal } = inspect(target, kind, redirect, chain),
         host = u.hostname.replace(/^\[|\]$/g, '');
       if (kind === 'playlist' && chain.previous?.protocol === 'https:' && u.protocol !== 'https:')
         throw new ProviderError('destination');
@@ -245,7 +265,7 @@ function createProviderNetwork({
       if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
         const location = response.headers.location;
         response.destroy();
-        if (delegated && !chain.acceptsRedirect) return rejectDestination(kind, 'terminal_redirect', u, true);
+        if (terminal || (delegated && !chain.acceptsRedirect)) return rejectDestination(kind, 'terminal_redirect', u, true);
         chain.previous = u;
         if (!location || hop === 6) throw new ProviderError('redirect');
         try {
