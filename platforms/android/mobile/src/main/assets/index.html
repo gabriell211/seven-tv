@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <title>Seven TV</title>
+  <link rel="stylesheet" href="video-loader.css">
+  <link rel="stylesheet" href="mobile.css">
+  <script defer src="tv-session.js"></script>
+  <script defer src="tv-library.js"></script>
+  <script defer src="playback.js"></script>
+  <script defer src="mobile.js"></script>
+</head>
+<body>
+  <section id="boot" class="center">
+    <div class="video-loader" role="status" aria-label="Conectando"></div>
+    <div id="offline" hidden>
+      <img src="seven-logo.svg" alt="Seven TV" width="54">
+      <h1>Sem conexão</h1>
+      <p>Confira sua internet e tente abrir o Seven TV novamente.</p>
+      <button class="primary" id="retry">Tentar novamente</button>
+    </div>
+  </section>
+
+  <section id="access" hidden>
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <form id="login" method="post">
+      <div class="brand"><img src="seven-logo.svg" alt="">Seven <b>TV</b></div>
+      <h1>Entrar na sua conta</h1>
+      <div id="sources" class="segmented" role="group" aria-label="Fonte de acesso"></div>
+      <label for="username">Usuário</label>
+      <div class="field">
+        <span data-icon="user"></span>
+        <input id="username" required autocomplete="username" placeholder="Seu usuário" maxlength="128" autocapitalize="off" spellcheck="false" enterkeyhint="next">
+      </div>
+      <label for="password">Senha</label>
+      <div class="field">
+        <span data-icon="lock"></span>
+        <input id="password" required type="password" autocomplete="current-password" placeholder="Sua senha" maxlength="128" enterkeyhint="go">
+        <button id="reveal" type="button" class="icon" aria-label="Mostrar senha" data-icon="eye"></button>
+      </div>
+      <p id="login-error" role="alert"></p>
+      <button id="enter" class="primary">Entrar<span data-icon="arrow"></span></button>
+      <button type="button" id="subscribe">Ainda não tem conta? <strong>Ver planos</strong></button>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <header>
+      <div class="brand"><img src="seven-logo.svg" alt="">Seven <b>TV</b></div>
+      <button id="search" class="icon" data-icon="search" aria-label="Buscar"></button>
+      <button id="profile" class="icon" data-icon="user" aria-label="Minha conta"></button>
+    </header>
+    <main>
+      <div id="filters" hidden>
+        <h1 id="heading"></h1>
+        <div class="field" id="search-bar" hidden>
+          <span data-icon="search"></span>
+          <input type="search" id="query" placeholder="Filmes, séries e canais" autocomplete="off" maxlength="100" aria-label="Buscar no catálogo">
+        </div>
+        <div id="saved" class="segmented" hidden></div>
+        <div id="scopes" class="chips" hidden></div>
+        <label class="chooser" id="categories" hidden>
+          <span data-icon="filter"></span>
+          <select id="category" aria-label="Categoria"></select>
+          <span data-icon="down"></span>
+        </label>
+      </div>
+      <div id="home"></div>
+      <div id="grid" class="grid"></div>
+      <div id="status" role="status"></div>
+    </main>
+    <nav aria-label="Seções"></nav>
+  </div>
+  <div id="modal" hidden>
+    <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <button class="icon close" data-icon="close" aria-label="Fechar"></button>
+      <div id="contents"></div>
+    </section>
+  </div>
+  <div id="opening" class="center" role="dialog" aria-modal="true" aria-label="Reprodutor" hidden>
+    <button class="icon close" data-icon="back" aria-label="Voltar"></button>
+    <div class="video-loader" role="status" aria-label="Preparando vídeo"></div>
+    <div id="failure" hidden>
+      <h2>Não foi possível reproduzir</h2><p></p>
+      <button class="primary">Tentar novamente</button>
+    </div>
+  </div>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

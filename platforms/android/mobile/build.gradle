@@ -1,0 +1,54 @@
+plugins { id 'com.android.application' }
+
+def site = providers.gradleProperty('sevenMobileOrigin').orElse('https://79.176.23.46').get()
+def uri = new URI(site)
+if (!uri.host || site != "https://${uri.host.toLowerCase(Locale.ROOT)}") {
+    throw new GradleException('sevenMobileOrigin deve ser uma origem HTTPS sem porta, caminho ou credenciais')
+}
+
+android {
+    namespace 'com.seven.tv.mobile'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.seven.tv.mobile'
+        minSdk 26
+        targetSdk 35
+        versionCode 10000
+        versionName '1.0.0'
+        buildConfigField 'String', 'SITE', '"' + site + '"'
+    }
+    buildTypes {
+        preview {
+            initWith release
+            debuggable false
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+def shared = tasks.register('sharedWebAssets', Sync) {
+    from('../../../apps/web') {
+        include 'seven-logo.svg', 'water.svg', 'video-loader.css', 'tv-session.js', 'tv-library.js'
+    }
+    into layout.buildDirectory.dir('sharedWeb')
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('sharedWeb'))
+tasks.named('preBuild').configure { dependsOn(shared) }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.15.0'
+    def media = '1.6.1'
+    implementation "androidx.media3:media3-exoplayer:$media"
+    implementation "androidx.media3:media3-exoplayer-hls:$media"
+    implementation "androidx.media3:media3-ui:$media"
+    implementation "androidx.media3:media3-datasource-okhttp:$media"
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    testImplementation 'junit:junit:4.13.2'
+}

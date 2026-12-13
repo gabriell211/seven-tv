@@ -1,0 +1,26 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="#000000">
+    <androidx.media3.ui.PlayerView android:id="@+id/video"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        app:show_timeout="3000" app:show_subtitle_button="true" app:played_color="#B773FF"
+        app:scrubber_color="#D9AEFF" app:buffered_color="#88827F8D" />
+    <com.seven.tv.mobile.WaveMark android:id="@+id/wave"
+        android:layout_width="68dp" android:layout_height="68dp" android:layout_gravity="center"
+        android:importantForAccessibility="no"/>
+    <LinearLayout android:id="@+id/header" android:orientation="horizontal"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:background="@drawable/player_top"
+        android:paddingTop="8dp" android:paddingBottom="18dp" android:paddingEnd="16dp" android:paddingStart="8dp">
+        <ImageButton android:id="@+id/exit_player" android:contentDescription="Voltar"
+            android:src="@drawable/back" android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:layout_width="48dp" android:layout_height="48dp"/>
+        <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:layout_marginHorizontal="8dp"
+            android:textSize="16sp" android:textColor="#FFFFFF" android:fontFamily="sans-serif-medium"
+            android:ellipsize="end" android:maxLines="2"/>
+        <Button android:id="@+id/next" android:layout_width="wrap_content" android:layout_height="48dp"
+            android:text="Próximo EP  ›" android:textAllCaps="false" android:background="@drawable/pill"
+            android:textSize="14sp" android:textColor="#FFFFFF"/>
+    </LinearLayout>
+</FrameLayout>
