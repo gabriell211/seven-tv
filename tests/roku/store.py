@@ -1,0 +1,34 @@
+"""Exercise the assembled, unsigned test ZIP without using a real account."""
+import json
+import struct
+from zipfile import ZipFile
+from xml.etree import ElementTree as ET
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[2]
+with ZipFile(root / 'dist/seven-tv-roku-store-test.zip') as app:
+    assert app.testzip() is None
+    assert len(app.namelist()) == len(set(app.namelist()))
+    assert 'subscription-qr.png' not in app.namelist()
+    assert 'source/main.brs' in app.namelist()
+    assert json.loads(app.read('config.json'))['store'] is True
+    manifest = dict(row.split('=',1) for row in app.read('manifest').decode().splitlines())
+    assert manifest['supports_input_launch'] == '1'
+    assert manifest['rsg_version'] == '1.3'
+    assert manifest['sg_component_libs_required'] == 'roku_analytics'
+    for key, size in [('mm_icon_focus_hd',(290,218)), ('mm_icon_focus_fhd',(540,405)),
+                      ('splash_screen_hd',(1280,720)), ('splash_screen_fhd',(1920,1080))]:
+        data = app.read(manifest[key].removeprefix('pkg:/'))
+        assert struct.unpack('>IIBB', data[16:26]) == (*size,8,2)
+    assert app.read('images/icon-fhd.png') == (root/'dist/Seven-TV-540x405.png').read_bytes()
+    for name in app.namelist():
+        if name.endswith('.xml'):
+            xml = ET.fromstring(app.read(name))
+            for element in xml.iter():
+                uri = element.get('uri','')
+                if uri.startswith('pkg:/'):
+                    assert uri[5:] in app.namelist(), uri
+        if name.endswith(('.xml', '.brs')):
+            content = app.read(name).lower()
+            assert all(x not in content for x in (b'subscription-qr', b'whatsapp', b'steptest', b'mocktask'))
+print('ROKU_STORE_ARCHIVE_OK')

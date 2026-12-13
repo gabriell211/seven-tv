@@ -21,6 +21,7 @@ sub request()
         m.top.result = {status:200,data:{items:items,seasons:[{season:1,count:1},{season:2,count:1}]}}
     else if op = "provider-play"
         if m.top.selectedId = id then print "ROKU_FIRST_OK"
+        if m.top.selectedId = second.id then print "ROKU_LINK_OK"
         m.top.result = {status:502,data:{code:"provider_denied"}}
     else if op = "provider-compat"
         if Len(m.top.attempt) = 24 then print "ROKU_COMPAT_OK"
