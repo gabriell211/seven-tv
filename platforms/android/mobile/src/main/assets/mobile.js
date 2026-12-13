@@ -489,6 +489,7 @@
       if (data.state === 'error' && !data.total) throw Error('catalog');
       if (!saved) remember(key, data);
       const signature = JSON.stringify(data);
+      if (data.state === 'loading') poll = setTimeout(() => home(true), data.total ? 10000 : 2000);
       if (background && $('#home').childElementCount && signature === lastHomeSignature) return;
       const oldSlide = $('.highlights')?.scrollLeft || 0;
       const offsets = [...document.querySelectorAll('.rail')].map((node) => node.scrollLeft);
@@ -510,7 +511,6 @@
       });
       if (data.state === 'loading') {
         if (!$('#home').childElementCount) loading();
-        poll = setTimeout(() => home(true), data.total ? 10000 : 2000);
       } else if (!$('#home').childElementCount) $('#status').textContent = 'Nenhum título disponível.';
     } catch {
       if (epoch === loadId && !$('#home').childElementCount) problem($('#status'), () => home(true));

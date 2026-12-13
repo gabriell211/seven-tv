@@ -349,7 +349,9 @@ test('Mobile keeps a private catalog across restarts and refreshes it when the p
 
   generation = 'generation-two';
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('seven.tv.mobile.library.v1')).generation === 'generation-two');
+  // The old generation is removed before the fresh catalog arrives.
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('seven.tv.mobile.library.v1'))?.generation === 'generation-two');
+  assert.equal(catalogReads, 2, 'The new generation should replace the visible catalog page');
   await page.locator('nav [data-view="home"]').click();
   await page.locator('#home [data-id="' + title(20, 'movies', 'Filme novo').id + '"]').waitFor();
   assert.equal(homeReads, 2, 'A new provider generation should refresh the catalog');
