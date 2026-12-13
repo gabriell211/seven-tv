@@ -69,6 +69,12 @@
   }
   function render(data, callbacks) {
     var root = document.getElementById('home-view');
+    var active = root.contains(document.activeElement) ? document.activeElement : null,
+      focusId = active && active.getAttribute('data-home-id'),
+      focusIndex = active && Array.prototype.indexOf.call(root.querySelectorAll('button'), active),
+      oldHero = active && root.querySelector('.home-hero'),
+      previous = oldHero && oldHero.getAttribute('data-current'),
+      importing = data.state === 'loading';
     root.textContent = '';
     var slides = [],
       selected = 0;
@@ -77,6 +83,10 @@
         if (item && item.artwork && slides.length < 6) slides.push(item);
       });
     }
+    if (!slides.length && importing && data.channels.length) slides.push(data.channels[0]);
+    if (previous) slides.forEach(function (slide, index) {
+      if (slide.id === previous) selected = index;
+    });
     var hero = el('section', '', 'home-hero'),
       art = el('div', '', 'hero-art'),
       copy = el('div', '', 'hero-copy'),
@@ -93,13 +103,19 @@
       dots.textContent = '';
       if (!item) {
         copy.appendChild(el('span', 'SEVEN TV', 'hero-tag'));
-        copy.appendChild(el('h1', 'Seu próximo play começa aqui'));
-        copy.appendChild(el('p', 'Explore a sua biblioteca.'));
+        copy.appendChild(el('h1', importing ? 'Sua biblioteca' : 'Seu próximo play começa aqui'));
+        copy.appendChild(el('p', importing ? 'Os primeiros títulos vão aparecer aqui em instantes.' : 'Explore a sua biblioteca.'));
+        if (importing) {
+          var indicator = el('progress', '', 'first-library-progress');
+          indicator.setAttribute('aria-label', 'Importação da biblioteca');
+          copy.appendChild(indicator);
+        }
         return;
       }
+      hero.setAttribute('data-current', item.id);
       art.appendChild(image(item, null, true));
       copy.appendChild(
-        el('span', item.kind === 'series' ? 'Série em destaque' : 'Filme em destaque', 'hero-tag')
+        el('span', item.kind === 'live' ? 'Canal em destaque' : item.kind === 'series' ? 'Série em destaque' : 'Filme em destaque', 'hero-tag')
       );
       var caption = callbacks.captionFor(item);
       copy.appendChild(el('h1', caption.title));
@@ -118,7 +134,7 @@
         details(item, callbacks, info);
       };
       actions.appendChild(watch);
-      actions.appendChild(info);
+      if (item.kind !== 'live') actions.appendChild(info);
       copy.appendChild(actions);
       slides.forEach(function (s, i) {
         var dot = el('button', '', 'hero-dot');
@@ -144,14 +160,20 @@
         hero.appendChild(arrow);
       });
     }
-    show(0);
+    show(selected);
     root.appendChild(hero);
     ['live', 'movies', 'series'].forEach(function (kind) {
       var button = document.querySelector('[data-nav="' + kind + '"]');
       var count = button.querySelector('small') || button.appendChild(el('small'));
       var total = data.counts && data.counts[kind];
-      count.textContent = Number.isFinite(total) ? total.toLocaleString('pt-BR') : '';
+      count.hidden = !Number.isFinite(total) || (importing && !total);
+      count.textContent = count.hidden ? '' : total.toLocaleString('pt-BR');
     });
+    if (importing && data.total > 0) {
+      var note = el('p', 'Você já pode assistir. Mais títulos aparecerão automaticamente.', 'first-library-note');
+      note.setAttribute('role', 'status');
+      root.appendChild(note);
+    }
     function row(title, items, view, mode) {
       if (!items.length) return;
       var section = el('section', '', 'home-section'),
@@ -170,6 +192,7 @@
       items.forEach(function (item) {
         var button = el('button', '', 'home-card');
         button.type = 'button';
+        button.setAttribute('data-home-id', item.id);
         button.appendChild(image(item));
         var caption = el('span', '', 'home-card-caption');
         caption.appendChild(
@@ -210,6 +233,15 @@
     row('Canais em destaque', data.channels, 'live', 'channels');
     row('Filmes em destaque', data.movies, 'movies');
     row('Séries em destaque', data.series, 'series');
+    if (active) {
+      var buttons = root.querySelectorAll('button'), target = buttons[focusIndex];
+      if (focusId) Array.prototype.some.call(buttons, function (button) {
+        if (button.getAttribute('data-home-id') !== focusId) return false;
+        target = button;
+        return true;
+      });
+      (target || document.querySelector('[data-nav="home"]')).focus();
+    }
   }
   var dismissDetails = function () {
       return false;

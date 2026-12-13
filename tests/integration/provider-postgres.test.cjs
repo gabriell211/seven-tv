@@ -73,3 +73,66 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  const replacement=await store.issue(a,{...credentials,password:'changed-private-password'});assert.equal(await store.find(cookie),null);assert.ok(await store.find(replacement));
  await store.revoke(replacement);assert.equal(await store.find(replacement),null);
 });
+
+test('first batches are playable only by the importing account and roll back on failure', {skip:!connectionString}, async t=>{
+ const {Pool}=require('../../backend/node_modules/pg');
+ const {createVault}=require('../../backend/provider/vault.cjs');
+ const {createProviderStore}=require('../../backend/provider/store.cjs');
+ assert.match(new URL(connectionString).pathname,/^\/seven_tv_test(?:_[a-z0-9]+)?$/);
+ const pool=new Pool({connectionString,max:5}); t.after(()=>pool.end());
+ const store=createProviderStore(pool,createVault(randomBytes(32)));
+ const a=randomUUID(),b=randomUUID(), credentials={username:'demo',password:'private'};
+ const cookie=await store.issue(a,credentials),other=await store.issue(b,credentials);
+ const movie=n=>({title:'Film '+n,kind:'movies',extension:'mp4',category:'Test',url:'https://media.test/movie/demo/private/'+n+'.mp4'});
+ const entries=Array.from({length:500},(_,n)=>movie(n));
+ let checked=false;
+ await assert.rejects(store.import(a,(async function*(){
+   yield* entries;
+   const current=await store.find(cookie);
+   assert.equal(current.state,'loading');assert.equal(current.total,500);assert.ok(current.preview);
+   const preview=await store.home(current);
+   assert.equal(preview.counts.movies,500);
+   assert.equal(preview.movies.length,10);
+   assert.doesNotMatch(JSON.stringify(preview),/private|https:/);
+   const id=preview.movies[0].id;
+   const item=await store.item(current,id);
+   assert.ok(item);assert.equal(await store.item(await store.find(other),id),null);
+   assert.equal((await store.home(await store.find(other))).movies.length,0);
+   assert.equal((await pool.query('SELECT generation FROM seven_tv_provider_accounts WHERE id=$1',[a])).rows[0].generation,null);
+   checked=true;
+   throw Error('Test interruption');
+ })()),/Test interruption/);
+ assert.ok(checked);
+ const interrupted=await store.find(cookie);
+ assert.equal(interrupted.state,'error');assert.equal(interrupted.generation,null);
+ assert.equal((await pool.query('SELECT count(*)::int AS n FROM seven_tv_provider_items WHERE account_id=$1',[a])).rows[0].n,0);
+ const completed=await store.import(a,(async function*(){
+   yield* entries;
+   const first=await store.find(cookie);
+   assert.equal((await store.home(first)).counts.movies,500);
+   for(let i=500;i<1000;i++)yield {...movie(i),kind:'live'};
+   const next=await store.find(cookie);
+   assert.equal(next.total,1000);assert.equal((await store.home(next)).counts.live,500);
+   yield movie(1000);
+ })());
+ assert.equal(completed.total,1001);
+ const live=await store.find(cookie);
+ assert.equal(live.state,'ready');assert.equal(live.preview,undefined);
+ assert.equal((await store.home(live)).counts.movies,501);
+ await assert.rejects(store.import(a,(async function*(){
+   yield* entries;
+   const during=await store.find(cookie);
+   assert.equal(during.generation,live.generation);assert.equal(during.total,1001);
+   throw Error('Later interruption');
+ })()),/Later interruption/);
+ assert.equal((await store.find(cookie)).total,1001);
+ let changed;
+ await assert.rejects(store.import(b,(async function*(){
+   yield* entries;
+   assert.ok((await store.find(other)).preview);
+   changed=await store.issue(b,{...credentials,password:'changed'});
+   assert.equal((await store.find(changed)).generation,null);
+   yield movie(550);
+ })()),/Stale import|credentials changed/);
+ assert.equal(await store.find(other),null);assert.equal((await store.find(changed)).total,0);
+});
