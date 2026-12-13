@@ -54,9 +54,6 @@ body[data-layout=live] .player-actions button[aria-pressed=true]{background:#562
 body[data-layout=live] #player-status:empty{display:none}
 body[data-layout=live] .preview-placeholder{border-color:#382b4b;background:radial-gradient(ellipse at 50% 20%,#2d1d43,#13111e 65%)}
 body[data-layout=live] .preview-symbol{color:#ae5be6}
-.live-programming{margin-top:12px;border-top:1px solid #352940;padding:12px 4px 4px}
-.live-programming h3{font-size:15px;margin:0 0 8px;color:#f2eafa}
-.live-programming p{margin:0;border:1px solid #352b46;border-radius:7px;background:#1b1727;padding:12px;color:#bdb1cf;font-size:12px}
 body[data-layout=live][data-live-mode=grid] .tv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
 body[data-layout=live][data-live-mode=grid] .channel-card{display:flex;flex-direction:column;align-items:stretch;min-height:136px;padding:5px 5px 27px}
 body[data-layout=live][data-live-mode=grid] .channel-card .artwork{width:100%;height:60px;flex:0 0 60px;margin:0}
@@ -118,6 +115,7 @@ body[data-layout=live] button:focus-visible,body[data-layout=live] input:focus-v
 .live-control-row button{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:28px;height:clamp(32px,3.3vw,51px);padding:clamp(4px,.7vw,10px);border:0;border-radius:5px;background:transparent;color:white;line-height:1}
 .live-control-row button:hover,.live-control-row button:focus-visible,.live-control-row button[aria-pressed=true]{background:#ffffff23}
 .live-control-row button:focus-visible,.live-settings-panel select:focus-visible{outline:2px solid #fff;outline-offset:1px}
+#live-toggle:focus{outline:2px solid #fff;outline-offset:1px;background:#713bbc}
 .live-control-row svg{width:clamp(19px,2.5vw,36px);height:clamp(19px,2.5vw,36px);display:block}
 .live-control-spacer{flex:1;min-width:0}
 .live-control-row .live-indicator{gap:7px;font-size:clamp(11px,1.4vw,21px);white-space:nowrap;font-weight:500}
@@ -176,7 +174,6 @@ body.live-fullscreen-open{overflow:hidden}
 .channel-live-badge[data-live-state]:not([data-live-state=live]){background:#454052}
 #player-label[data-live-state]:not([data-live-state=live]){color:#bdb1cf}
 #live-edge[data-live-state]:not([data-live-state=live])>span:first-child{background:#a49bad;box-shadow:none}
-.live-programming p>span+span{margin-top:8px}
 
 .artwork .poster-fallback{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;gap:10px;color:#e7dbf5;background:linear-gradient(150deg,#2d1e43,#121421);overflow:hidden}
 .artwork .poster-fallback strong{font-size:clamp(12px,1.35vw,20px);line-height:1.3;max-width:100%;max-height:70%;overflow:hidden;overflow-wrap:break-word}
@@ -1188,25 +1185,137 @@ body[data-layout='live'] .player-heading h2 {
 body[data-layout='live'] .player-actions {
   flex: none;
 }
-body[data-layout='live'] .live-programming {
-  margin: 0.55em 0 0;
-  padding: 0.75em 0.3em 0;
-}
-body[data-layout='live'] .live-programming h3 {
-  font-size: 1em;
-  margin: 0 0 0.5em;
-}
-body[data-layout='live'] .live-programming p {
-  font-size: 0.95em;
-  line-height: 1.4;
+/* A compact TV timeline. The player panel scrolls with the focused programme. */
+.live-programming {
   padding: 0;
-  background: transparent;
-  border: 0;
-  color: #c9c4df;
+  margin: 0.5em 0 0;
+  list-style: none;
+  font-size: 1em;
+  font-variant-numeric: tabular-nums;
 }
-body[data-layout='live'] .live-programming p > span + span {
-  margin-top: 0.26em;
-  color: #aba4c6;
+.guide-row {
+  display: grid;
+  grid-template-columns: 7.4em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .8em;
+  position: relative;
+  min-height: 2.65em;
+  padding: .5em .85em;
+  color: #c2bdd7;
+  border-radius: .5em;
+  scroll-margin: 0;
+}
+.guide-row + .guide-row { margin-top: .2em; }
+.guide-row[aria-current] {
+  background: linear-gradient(100deg, #362454, #211931 84%);
+  color: #f1eaff;
+}
+.guide-row:focus {
+  outline: 2px solid #dbbaff;
+  outline-offset: -2px;
+  background-color: #28243d;
+}
+.guide-time, .guide-duration {
+  font-size: .94em;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.guide-time small {
+  display: block;
+  color: #ceaaff;
+  font-size: .88em;
+}
+.guide-title {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  min-width: 0;
+}
+.guide-title strong {
+  font-size: 1.06em;
+  line-height: 1.28;
+  font-weight: 600;
+  color: #f9f7ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.guide-row:focus strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.guide-label {
+  flex: none;
+  font-size: .79em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .045em;
+  color: #c9adef;
+}
+.guide-row[aria-current] .guide-label {
+  background: #7041b9;
+  color: white;
+  border-radius: .38em;
+  padding: .24em .52em;
+}
+.guide-row progress {
+  position: absolute;
+  bottom: 0;
+  left: .65em;
+  width: calc(100% - 1.3em);
+  height: max(3px, .18em);
+  border: 0;
+  border-radius: 1em;
+  overflow: hidden;
+  -webkit-appearance: none;
+  appearance: none;
+  background: #514067;
+  accent-color: #c18aff;
+}
+.guide-row progress::-webkit-progress-bar { background: #514067; }
+.guide-row progress::-webkit-progress-value { background: linear-gradient(90deg, #8c50f6, #d6a2ff); }
+@media (min-width: 801px) and (min-height: 521px) {
+  body[data-layout='live'] .player-panel {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+  }
+  body[data-layout='live'] .player-panel > :not(.live-programming) { flex: none; }
+  body[data-layout='live'] .live-programming {
+    --guide-rows: 3;
+    display: grid;
+    flex: 1 1 0;
+    min-height: 5.5em;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(calc(100% / var(--guide-rows)), max-content);
+    align-content: start;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #53456e transparent;
+  }
+  .guide-row + .guide-row { margin-top: 0; }
+  body[data-layout='live'] .player-heading > div:first-child {
+    display: flex;
+    align-items: center;
+    gap: .65em;
+  }
+  body[data-layout='live'] .player-heading .player-label { flex: none; margin: 0; }
+  body[data-layout='live'] .player-heading h2 {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+}
+@media (max-width: 1100px) {
+  body[data-layout='live'] .live-programming { --guide-rows: 2; }
+  .guide-row { gap: .5em; padding-inline: .6em; grid-template-columns: 6.9em minmax(0, 1fr); }
+  .guide-duration { display: none; }
+}
+@media (max-width: 540px) {
+  .guide-row { font-size: 14px; }
+  .guide-title { flex-direction: column; align-items: stretch; gap: .22em; }
+  .guide-label { align-self: flex-start; }
 }
 @media (min-width: 801px) and (min-height: 521px) {
   body[data-view='home'] .sidebar {

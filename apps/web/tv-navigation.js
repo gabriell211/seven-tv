@@ -51,6 +51,19 @@
   // even when an off-screen button in an adjacent pane is geometrically closer.
   function catalogTarget(active, key) {
     var view = document.body.getAttribute('data-view');
+    if (view === 'live' || view === 'sports') {
+      var row = active.closest('.guide-row');
+      if (row) {
+        if (key === 'ArrowUp') return row.previousElementSibling || document.getElementById('live-toggle');
+        if (key === 'ArrowDown') return row.nextElementSibling || row;
+        if (key === 'ArrowLeft') return document.querySelector('.channel-card[aria-pressed=true]') || row;
+        return row;
+      }
+      if (key === 'ArrowDown' && active.closest('.live-control-row') && !active.closest('[data-focus-scope]')) {
+        var first = document.querySelector('#live-programming:not([hidden]) .guide-row');
+        if (first) return first;
+      }
+    }
     if (window.innerWidth <= 800 || window.innerHeight <= 520 || active.closest('[data-focus-scope]'))
       return null;
     if (view === 'home') {

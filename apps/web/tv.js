@@ -130,7 +130,31 @@
     });
   }
   var liveHideTimer = null,
+    focusOnLiveStart = false,
     stageAnchor = null;
+  function focusLivePlayer() {
+    nodes['player-panel'].scrollTop = 0;
+    nodes['live-programming'].scrollTop = 0;
+    nodes['live-toggle'].focus();
+    showLiveControls();
+  }
+  function focusPlayingChannel() {
+    focusOnLiveStart = false;
+    nodes['player-panel'].scrollTop = 0;
+    nodes['live-programming'].scrollTop = 0;
+    var card = nodes.results.querySelector('[data-channel-id][aria-pressed=true]');
+    if (!card || !card.getClientRects().length) {
+      library.restoreFocus();
+      return;
+    }
+    lastFocus = card;
+    var rect = card.getBoundingClientRect(),
+      feed = nodes.results.parentNode.getBoundingClientRect(),
+      search = nodes.search.getBoundingClientRect();
+    card.focus({ preventScroll: true });
+    if (rect.top < Math.max(0, feed.top, search.bottom) || rect.bottom > Math.min(feed.bottom, window.innerHeight))
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   function liveActive() {
     return !!playingItem && playingItem.kind === 'live';
   }
@@ -170,33 +194,77 @@
     nodes['player-label'].hidden = liveActive();
     nodes['live-edge'].hidden = true;
     nodes['live-programming'].hidden = true;
-    nodes['live-programming'].querySelector('p').textContent = '';
+    nodes['live-programming'].textContent = '';
   }
   function renderGuide(data) {
-    var p = nodes['live-programming'].querySelector('p');
-    p.textContent = '';
-    function line(label, program) {
-      if (
-        !program ||
-        typeof program.title !== 'string' ||
-        !Number.isFinite(program.start) ||
-        !Number.isFinite(program.end)
-      )
+    var list = nodes['live-programming'],
+      now = Date.now(),
+      today = new Date(now),
+      rows = [],
+      active = list.contains(document.activeElement) ? document.activeElement : null;
+    function add(program, current) {
+      if (!program || typeof program.title !== 'string' || !program.title.trim() ||
+          !Number.isFinite(program.start) || !Number.isFinite(program.end) ||
+          program.start <= 0 || program.end <= program.start || program.end > 8640000000000000)
         return;
-      var time = function (t) {
-        return new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      };
-      var row = document.createElement('span');
-      row.style.display = 'block';
-      row.textContent =
-        label + ' · ' + time(program.start) + '–' + time(program.end) + ' · ' + program.title;
-      p.appendChild(row);
+      rows.push({ program: program, current: current });
     }
     if (data && data.available) {
-      line('Agora', data.current);
-      line('A seguir', data.next);
+      add(data.current, true);
+      var upcoming = Array.isArray(data.upcoming) ? data.upcoming : [data.next];
+      upcoming.slice(0, 8).forEach(function (program) { add(program, false); });
     }
-    nodes['live-programming'].hidden = !p.childNodes.length;
+    function time(value) {
+      return new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+    function duration(minutes) {
+      var hours = Math.floor(minutes / 60), rest = minutes % 60;
+      return hours ? hours + 'h' + (rest ? ' ' + rest + ' min' : '') : rest + ' min';
+    }
+    // Reuse the rows on minute updates so a focused programme stays in view.
+    var next = true, restore = null;
+    var selected = active && active.getAttribute('data-start');
+    rows.forEach(function (entry, i) {
+      var program = entry.program, current = entry.current,
+        row = list.children[i] || document.createElement('li'),
+        start = new Date(program.start),
+        minutes = Math.ceil((program.end - (current ? Math.max(now, program.start) : program.start)) / 60000);
+      row.textContent = '';
+      row.tabIndex = 0;
+      row.setAttribute('data-start', String(program.start));
+      row.className = 'guide-row';
+      if (current) row.setAttribute('aria-current', 'time');
+      else row.removeAttribute('aria-current');
+      var slot = el('span', time(program.start) + ' – ' + time(program.end));
+      slot.className = 'guide-time';
+      if (start.toDateString() !== today.toDateString()) {
+        var day = new Date(now);
+        day.setDate(today.getDate() + 1);
+        slot.appendChild(el('small', start.toDateString() === day.toDateString() ? 'Amanhã' :
+          start.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })));
+      }
+      row.appendChild(slot);
+      var title = el('span', '');
+      title.className = 'guide-title';
+      if (current || next) title.appendChild(el('span', current ? 'Agora' : 'A seguir')).className = 'guide-label';
+      if (!current) next = false;
+      title.appendChild(el('strong', program.title.trim()));
+      row.appendChild(title);
+      var detail = current ? (minutes <= 1 ? 'Menos de 1 min' : 'Restam ' + duration(minutes)) : duration(minutes);
+      row.appendChild(el('span', detail)).className = 'guide-duration';
+      if (current) {
+        var progress = document.createElement('progress');
+        progress.max = program.end - program.start;
+        progress.value = Math.max(0, Math.min(progress.max, now - program.start));
+        progress.setAttribute('aria-label', 'Tempo decorrido do programa');
+        row.appendChild(progress);
+      }
+      if (!row.parentNode) list.appendChild(row);
+      if (selected === String(program.start)) restore = row;
+    });
+    while (list.children.length > rows.length) list.removeChild(list.lastChild);
+    list.hidden = !rows.length;
+    if (active && restore !== active) (restore || list.firstChild || nodes['live-toggle']).focus();
   }
   function startLiveMonitoring(data, item, onStopped) {
     if (!liveActive()) return;
@@ -329,11 +397,15 @@
     );
   }
   function syncFullscreen() {
-    var full = liveFullscreen();
+    var full = liveFullscreen(),
+      leaving = !full && nodes['video-stage'].hasAttribute('data-focus-scope');
     nodes['live-fullscreen'].setAttribute('aria-label', full ? 'Sair da tela cheia' : 'Tela cheia');
     nodes['live-fullscreen'].title = full ? 'Sair da tela cheia' : 'Tela cheia';
     if (liveActive() && full) nodes['video-stage'].setAttribute('data-focus-scope', '');
     else nodes['video-stage'].removeAttribute('data-focus-scope');
+    // Some browsers consume Back themselves. Only the exit event can safely focus the list.
+    if (leaving && liveActive() && document.body.getAttribute('data-layout') === 'live')
+      focusPlayingChannel();
     showLiveControls();
   }
   function exitLiveFullscreen() {
@@ -702,6 +774,7 @@
     return Promise.resolve();
   }
   function closePlayer() {
+    focusOnLiveStart = false;
     if (playbackRequest) {
       playbackRequest.abort();
       playbackRequest = null;
@@ -805,6 +878,7 @@
   }
   function liveFailure(message) {
     if (!liveActive() || nodes['player-panel'].hidden) return;
+    focusOnLiveStart = false;
     var focusPlayer = nodes['player-panel'].contains(document.activeElement) ||
       nodes['video-stage'].contains(document.activeElement);
     resetLiveMonitoring();
@@ -856,9 +930,18 @@
     }).join('');
   }
   function play(item, button, fromStart, previousAttempt, reconnected) {
+    var embedded = item.kind === 'live' && document.body.getAttribute('data-layout') === 'live';
+    if (embedded && !reconnected && liveActive()) {
+      // Returning from the list to the current channel must not reopen the stream.
+      if (item.id === playingItem.id && !retryPlayback && !nodes.video.hidden) {
+        lastFocus = button;
+        focusLivePlayer();
+        return;
+      }
+      lastFocus = null;
+    }
     if (!reconnected) closePlayer();
     window.SevenTVUI.dismissDetails(false);
-    var embedded = item.kind === 'live' && document.body.getAttribute('data-layout') === 'live';
     if (embedded) nodes['player-panel'].removeAttribute('data-focus-scope');
     else nodes['player-panel'].setAttribute('data-focus-scope', '');
     var sequence = ++playSequence,
@@ -883,9 +966,10 @@
       setLiveControls(item.kind === 'live');
       setVodControls(item.kind !== 'live');
       syncSelectedChannel();
-      if (embedded && button && document.contains(button) && button.getClientRects().length)
+      if (embedded && button && document.contains(button) && button.getClientRects().length) {
         button.focus();
-      else if (liveActive()) nodes['live-toggle'].focus();
+        focusOnLiveStart = true;
+      } else if (liveActive()) nodes['live-toggle'].focus();
       else nodes['player-panel'].focus();
     }
     requestPlayback(endpoint)
@@ -1331,6 +1415,10 @@
     if (liveActive() && !nodes.video.hidden) {
       nodes['player-status'].textContent = '';
       retryPlayback = null;
+      if (focusOnLiveStart) {
+        focusOnLiveStart = false;
+        if (document.activeElement === lastFocus) focusLivePlayer();
+      }
     }
   });
   nodes['vod-toggle'].onclick = function () {
@@ -1504,6 +1592,11 @@
       return true;
     }
     if (exitLiveFullscreen()) return true;
+    if (liveActive() && document.body.getAttribute('data-layout') === 'live' &&
+        nodes['player-panel'].contains(document.activeElement)) {
+      focusPlayingChannel();
+      return true;
+    }
     if (!nodes['player-panel'].hidden) {
       closePlayer();
       return true;

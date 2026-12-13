@@ -269,6 +269,9 @@ test('webOS recovers a missing rendition and a native failure in one HLS session
   assert.equal(calls.stopped, 1);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.live-expanded'));
+  await page.locator('.channel-card:focus').waitFor();
+  assert.equal(calls.stopped, 1);
+  assert.equal(await page.evaluate(() => document.querySelector('video').paused), false);
   const stopping = page.waitForResponse((r) => r.url().endsWith('/stop'));
   await page.keyboard.press('Escape');
   await stopping;
