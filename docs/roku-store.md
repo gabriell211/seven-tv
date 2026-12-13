@@ -2,6 +2,16 @@
 
 A distribuição pública por assinatura está em preparação. A versão 0.5.0 é um pacote de teste para instalação local. Não a envie à certificação. O canal de desenvolvimento 0.4.0 conserva a opção de pareamento e o material de contato anterior.
 
+## Cadastro e suporte
+
+O canal público de teste em preparação tem ID 903218. O cadastro é brasileiro, em português, na categoria Filmes e TV, com supervisão adulta recomendada por haver conteúdo sem classificação. A ficha prevê assinaturas. O canal ainda não está publicado.
+
+Os arquivos públicos de suporte ficam em `apps/roku-support`. Use `node --test tests/roku-support.test.cjs` para conferir os links. O site tem origem independente de pagamentos e webhooks.
+
+- https://seven-tv-suporte.vercel.app/
+- https://seven-tv-suporte.vercel.app/privacidade.html
+- https://seven-tv-suporte.vercel.app/termos.html
+
 ## Compilação e teste
 
 No Linux, use Node 22, Python 3.10 ou superior, Inkscape com suporte à exportação RGB e a família DejaVu Sans. Configure SEVEN_TV_SITE_URL com a origem HTTPS canônica do backend de teste. O valor de exemplo do CI não atende usuários reais.
@@ -26,9 +36,9 @@ O comando de preparação gera o ZIP de desenvolvimento, o arquivo `dist/seven-t
 
 ## Pendências de publicação
 
-- No painel de desenvolvedor, cadastrar o app público, selecionar Brasil, português e assinatura. Confirmar a inscrição no Partner Payouts e configurar os produtos, preços e usuários de teste.
+- Confirmar a inscrição no Partner Payouts e configurar os produtos, preços e usuários de teste.
 - Implementar e homologar Roku Pay, inclusive criação de conta na TV, associação segura com uma conta de catálogo, validação de compra no servidor, restauração, cancelamento e renovação. Não incluir chaves de cobrança no aplicativo.
-- Publicar termos e política aprovados. Informar contatos administrativos e técnicos. O suporte estático de apps/roku-support é independente do site de pagamentos e dos webhooks.
+- Revisar os termos e a política para o fluxo de vendas, incluindo as condições dos planos, o tratamento de dados de pagamento e a identificação legal do fornecedor. O suporte estático de apps/roku-support é independente do site de pagamentos e dos webhooks.
 - Validar o catálogo autorizado no Brasil e bloquear conteúdo proibido em todas as rotas, inclusive por ID. Para o Roku Search, mapear IDs públicos estáveis para os títulos de cada conta. Hoje o ID de teste é específico do catálogo da conta. Completar a continuidade de séries, miniaturas de busca no vídeo e retomada em HLS para conteúdos longos.
 - Concluir testes de login e saída, análises da Roku e validação de desempenho. Coletar capturas reais do Roku, testar com usuário de revisão e assinar a versão final pelo Packager no aparelho. Não compartilhar senhas ou chaves.
 
