@@ -20,7 +20,7 @@ Para uma lista de outro servidor, defina `SEVEN_TV_PROVIDER_SOURCES` em JSON no 
 
 Use até cinco origens com identificadores estáveis. Reserve domínios de mídia exclusivos para cada uma. Login, ficha de título, capas de catálogo e guia usam a origem selecionada. Cada conta adicional guarda a origem junto das credenciais cifradas. Uma remoção ou troca de origem interrompe a consulta das credenciais anteriores. Não há tentativa de senha em outro servidor. Credenciais trafegam em claro entre a VPS e fornecedores que só fornecem a lista por HTTP. Prefira HTTPS de ponta a ponta.
 
-Ative `detectTransport` quando houver vídeos declarados como MP4 que respondem com `video/MP2T`. O serviço reutiliza a resposta MPEG-TS na geração de HLS. Um MP4 de fato mantém o acesso direto por intervalos, com uma consulta adicional à origem nessa configuração.
+Ative `detectTransport` quando houver vídeos declarados como MP4 que respondem com `video/MP2T` ou `application/mp2t`. O serviço reutiliza a resposta MPEG-TS na geração de HLS. Um MP4 de fato mantém o acesso direto por intervalos, com uma consulta adicional à origem nessa configuração.
 
 ## Catálogo e isolamento
 
@@ -44,7 +44,7 @@ Para canais, filmes e séries com servidores de entrega rotativos, defina `SEVEN
 [{"id":"extra","label":"Alternativo","origin":"https://second.example.com","mediaHosts":["videos.example.com"],"dynamicMediaOrigins":["https://videos.example.com"],"detectTransport":true}]
 ```
 
-Essa opção permite até seis redirecionamentos na reprodução de um item do catálogo com usuário, senha e identificador numérico no caminho. A extensão pode mudar, inclusive de MP4 para TS. Cada novo destino precisa usar uma porta configurada e um endereço público. O cliente rejeita a troca de HTTPS para HTTP, credenciais de assinante em destinos dinâmicos e conteúdo final incompatível com mídia. A permissão termina com a requisição. A TV continua enviando somente o identificador do item. Essa opção não se aplica à playlist, à autenticação, às capas ou aos metadados.
+Essa opção permite até seis redirecionamentos na reprodução de um item do catálogo com usuário, senha e identificador numérico no caminho. A extensão pode mudar, inclusive de MP4 para TS. Cada novo destino precisa usar uma porta configurada e um endereço público. O cliente rejeita a troca de HTTPS para HTTP, credenciais de assinante em destinos dinâmicos e conteúdo final incompatível com mídia. Se um servidor de entrega responder com 502, 503 ou 504 antes de enviar a mídia e não indicar `Retry-After`, o backend pode pedir uma nova rota à origem uma única vez após 500 ms, dentro do mesmo limite de saltos. A permissão termina com a requisição. A TV continua enviando somente o identificador do item. Essa opção não se aplica à playlist, à autenticação, às capas ou aos metadados.
 
 Para permitir apenas um salto final de filme ou episódio em origens sem a opção anterior, `SEVEN_TV_PROVIDER_VOD_RELAYS` aceita uma lista JSON de origens exatas já autorizadas, incluindo esquema e porta quando não for a padrão. O valor padrão é `[]`. Apenas uma resposta de redirecionamento dessas origens em uma requisição de filme ou episódio pode indicar um novo domínio de destino final. A permissão expira com a requisição. O destino deve usar a porta padrão, conservar a extensão de mídia, resolver apenas para IPs públicos e entregar o vídeo sem um novo redirecionamento. Não há repasse de cookies nem de cabeçalhos de autenticação. Use HTTPS sempre que o fornecedor oferecer.
 

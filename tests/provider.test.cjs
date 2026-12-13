@@ -346,3 +346,27 @@ test('a secondary source can rotate delivery hosts without granting the primary 
   await assert.rejects(network.open(liveUrl.replace('media.test','files.test')),{code:'destination'});
   assert.deepEqual(calls,['media.test','rotating.test','files.test']);
 });
+
+test('transient delivery errors can refresh the route once without replaying a failed signed URL', async () => {
+  const f = networkFixture([redirect(liveEdge),{status:502},redirect(newEdge),video],undefined,dynamicConfig);
+  (await f.network.open(film,{range:'bytes=400-'})).destroy();
+  assert.deepEqual(f.calls.map(call=>call.url.href),[film,liveEdge,film,newEdge]);
+  assert.ok(f.calls.every(call=>call.options.headers.Range==='bytes=400-'));
+  const failed = networkFixture([redirect(liveEdge),{status:504},redirect(liveEdge),{status:502}],undefined,dynamicConfig);
+  await assert.rejects(failed.network.open(liveUrl),{code:'unavailable',status:502});
+  assert.equal(failed.calls.length,4);
+});
+
+test('cancellation, denials, throttling and Retry-After prevent automatic replay', async () => {
+  for (const status of [401,403,404,429,503]) {
+    const f = networkFixture([redirect(liveEdge),{status,headers:status===503?{'retry-after':'60'}:{}}],undefined,dynamicConfig);
+    await assert.rejects(f.network.open(liveUrl),{status});
+    assert.equal(f.calls.length,2);
+  }
+  const controller = new AbortController();
+  const f = networkFixture([redirect(liveEdge),{status:502}],undefined,dynamicConfig);
+  const result = f.network.open(liveUrl,{signal:controller.signal});
+  setImmediate(()=>controller.abort());
+  await assert.rejects(result,{code:'unavailable'});
+  assert.equal(f.calls.length,2);
+});

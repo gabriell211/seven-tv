@@ -99,7 +99,7 @@ test('large exports recover embedded quotes and tvg-name without trusting anonym
   await assert.rejects(parse(blank+other, {validateUrl(){throw Error();}}), e=>e.code==='destination');
 });
 test('mislabelled transport is handed to HLS once, genuine MP4 stays seekable and denied admission frees the stream', async () => {
-  for (const type of ['video/MP2T','video/mp4','busy']) {
+  for (const type of ['video/MP2T','application/mp2t; charset=binary','video/mp4','busy']) {
     let calls = 0;
     const res = new EventEmitter(), stream = Readable.from([]);
     stream.statusCode = 206;
@@ -114,7 +114,7 @@ test('mislabelled transport is handed to HLS once, genuine MP4 stays seekable an
     };
     if(type==='busy')await assert.rejects(startVideo(options),/busy/);
     else assert.equal((await startVideo(options)).type,type==='video/mp4'?'mp4':'hls');
-    assert.equal(calls,1);assert.equal(stream.destroyed,type!=='video/MP2T');
+    assert.equal(calls,1);assert.equal(stream.destroyed,type==='video/mp4'||type==='busy');
     stream.destroy();
   }
 });
