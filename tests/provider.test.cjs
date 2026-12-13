@@ -86,3 +86,134 @@ test('artwork destinations have their own host policy and never inherit media re
  const redirect=networkFixture([{status:302,headers:{location:'https://93.184.216.34/cover'}}],undefined,{artworkHosts:['images.test']});
  await assert.rejects(redirect.network.open('https://images.test/cover',{kind:'artwork'}));assert.equal(redirect.calls.length,1);
 });
+
+test('rejected media redirect records only hostname, port and reason and never opens target',async()=>{
+ const logs=[],f=networkFixture([{status:302,headers:{location:'https://unapproved.test/movie/user/password/123?token=secret'}}],undefined,{logger:line=>logs.push(line)});
+ await assert.rejects(f.network.open('https://media.test/video'),{code:'destination'});
+ assert.equal(f.calls.length,1);
+ assert.deepEqual(logs,['seven_tv_provider_media_destination_rejected reason=host_not_allowed host=unapproved.test port=443 stage=redirect']);
+ assert.doesNotMatch(logs.join(' '),/password|secret|token|\/movie/);
+});
+test('media diagnostics distinguish port and nonpublic DNS blocks',async()=>{
+ const logs=[],f=networkFixture([],async()=>[{address:'10.0.0.1',family:4}],{logger:line=>logs.push(line)});
+ await assert.rejects(f.network.open('https://media.test:8888/video'),{code:'destination'});
+ await assert.rejects(f.network.open('https://media.test/video'),{code:'destination'});
+ await assert.rejects(f.network.open('https://media.test/video'),{code:'destination'});
+ assert.equal(f.calls.length,0);assert.equal(logs.length,2);
+ assert.match(logs[0],/reason=port host=media.test port=8888 stage=initial/);
+ assert.match(logs[1],/reason=nonpublic_dns host=media.test port=443 stage=initial/);
+});
+
+const relayConfig = {
+  redirectHosts: ['relay.test', 'static.test'],
+  vodRelays: ['https://media.test', 'https://relay.test'],
+  allowedPorts: [80,443,8080],
+  allowHttp: true
+};
+const film = 'https://media.test/movie/account1/password1/123.mp4';
+const redirect = location => ({status:302,headers:{location}});
+const video = {status:206,headers:{'content-type':'video/mp4'}};
+const relay = 'https://relay.test/file/film.mp4';
+const newEdge = 'https://new-edge.test/video/film.mp4?token=opaque';
+
+test('approved VOD origins can choose a new terminal CDN for each request, including Range and HEAD',async()=>{
+ const f=networkFixture([redirect(relay),redirect(newEdge),video,redirect('https://second.test/test.mp4'),video],undefined,relayConfig);
+ (await f.network.open(film,{range:'bytes=0-65535'})).destroy();
+ assert.equal(f.calls[2].url.href,newEdge);
+ assert.deepEqual(f.calls[2].options.headers,{'User-Agent':'SevenTV/0.1',Accept:'*/*',Range:'bytes=0-65535'});
+ (await f.network.open(film.replace('/movie/','/series/'),{method:'HEAD'})).destroy();
+ assert.equal(f.calls[4].options.method,'HEAD');
+ assert.equal(f.calls[4].url.host,'second.test');
+ assert.throws(()=>f.network.validate(newEdge,'media'),{code:'destination'});
+ await assert.rejects(f.network.open(newEdge),{code:'destination'});
+ assert.equal(f.calls.length,5);
+});
+
+test('unknown domains cannot be promoted into media origins or issue redirects on their own',async()=>{
+ const inactive=networkFixture([redirect(newEdge)]);
+ await assert.rejects(inactive.network.open(film),{code:'destination'});
+ for(const [source,kind] of [[film,'playlist'],[film,'artwork'],[film.replace('/movie/','/live/'),'media'],['https://media.test/live.ts','media']]){
+  const f=networkFixture([redirect(newEdge)],undefined,{...relayConfig,artworkHosts:['media.test']});
+  await assert.rejects(f.network.open(source,{kind}),{code:'destination'});
+  assert.equal(f.calls.length,1);
+ }
+ const ordinary=networkFixture([redirect('https://static.test/a.mp4'),redirect(newEdge)],undefined,relayConfig);
+ await assert.rejects(ordinary.network.open(film),{code:'destination'});
+ const delegated=networkFixture([redirect(newEdge),redirect('https://third.test/b.mp4')],undefined,relayConfig);
+ await assert.rejects(delegated.network.open(film),{code:'destination'});
+ assert.equal(delegated.calls.length,2);
+ for(const origin of ['https://any.test','https://*.cdn.test','https://media.test/path','https://media.test:4000','https://user@media.test']){
+  assert.throws(()=>networkFixture([],undefined,{...relayConfig,vodRelays:[origin]}));
+ }
+});
+
+test('a new VOD domain must pass port, protocol, login, media, and public DNS checks',async()=>{
+ for(const target of [
+  'https://edge.test:8080/file.mp4','http://edge.test/file.mp4','https://edge.test/anything.php',
+  'https://edge.test/anything.mp4?username=hidden','https://edge.test/account1/file.mp4',
+  'https://edge.test/file.mp4?token=pass%77ord1','https://user:pass@edge.test/file.mp4',
+  'https://127.0.0.1/file.mp4','https://[::1]/file.mp4','https://localhost/file.mp4',
+  'https://edge.internal/file.mp4'
+ ]){
+  const f=networkFixture([redirect(target)],undefined,relayConfig);
+  await assert.rejects(f.network.open(film),{code:'destination'});
+  assert.equal(f.calls.length,1);
+ }
+ const mixed=networkFixture([redirect(newEdge)],async host=>host==='media.test'?[{address:'93.184.216.34',family:4}]:[{address:'93.184.216.34',family:4},{address:'169.254.169.254',family:4}],relayConfig);
+ await assert.rejects(mixed.network.open(film),{code:'destination'});
+ assert.equal(mixed.calls.length,1);
+ const bad=networkFixture([redirect(newEdge),{status:200,headers:{'content-type':'text/html'}}],undefined,relayConfig);
+ await assert.rejects(bad.network.open(film),{code:'stream'});
+});
+
+test('upstream 403 remains distinct from local rejection and logs only a validated support reference',async()=>{
+ for(const ray of ['1234567890abcdef-GIG','oops?token=secret','bad\nline']){
+  const logs=[];
+  const f=networkFixture([redirect(newEdge),{status:403,headers:{'cf-ray':ray}}],undefined,{...relayConfig,logger:line=>logs.push(line)});
+  await assert.rejects(f.network.open(film),{code:'denied',status:403});
+  assert.equal(f.calls.length,2);
+  assert.deepEqual(logs,['seven_tv_provider_media_upstream_denied status=403 host=new-edge.test stage=redirect'+(ray.endsWith('-GIG')?' ray='+ray:'')]);
+ }
+});
+
+test('VOD terminal hosts cannot be literal IPs or disclose subscriber data in diagnostics',async()=>{
+ const logs=[];
+ for(const target of ['https://93.184.216.34/video.mp4','https://account1.edge.test/video.mp4','https://PASSWORD1.edge.test:8888/test.mp4']){
+  const f=networkFixture([redirect(target)],undefined,{...relayConfig,logger:line=>logs.push(line)});
+  await assert.rejects(f.network.open(film),{code:'destination'});
+  assert.equal(f.calls.length,1);
+ }
+ assert.doesNotMatch(logs.join(' '),/account1|password1/i);
+ const live=networkFixture([redirect('http://93.184.216.34/live'),video],undefined,relayConfig);
+ (await live.network.open('http://media.test/live/1.ts')).destroy();
+ assert.equal(live.calls.length,2);
+});
+
+test('a signed CDN username is allowed only if separate from the subscriber login',async()=>{
+ const signed='https://stream.example/series/1.mp4?username=cdn123&token=signed';
+ const f=networkFixture([redirect(relay),redirect(signed),video],undefined,relayConfig);
+ (await f.network.open(film.replace('/movie/','/series/'))).destroy();
+ assert.equal(f.calls[2].url.href,signed);
+ for(const target of [signed.replace('cdn123','account1'),signed.replace('cdn123','password1'),signed.replace('username','password')]){
+   const denied=networkFixture([redirect(relay),redirect(target)],undefined,relayConfig);
+   await assert.rejects(denied.network.open(film),{code:'destination'});
+   assert.equal(denied.calls.length,2);
+ }
+});
+
+test('a preapproved CDN may still deliver VOD on a public IP and explicit port with no further delegation',async()=>{
+ const config={...relayConfig,redirectHosts:['relay.test','*.cdn.test'],allowedPorts:[443,39310]};
+ const edge='https://93.184.216.34:39310/file.mp4';
+ const chain=[redirect(relay),redirect('https://one.cdn.test/a.mp4')];
+ const f=networkFixture([...chain,redirect(edge),video],undefined,config);
+ (await f.network.open(film)).destroy();
+ assert.equal(f.calls[3].url.href,edge);
+ for(const target of [edge.replace('39310','2222'),edge.replace('93.184.216.34','10.1.0.1'),edge.replace('/file','/account1/file')]){
+   const denied=networkFixture([...chain,redirect(target)],undefined,config);
+   await assert.rejects(denied.network.open(film),{code:'destination'});
+   assert.equal(denied.calls.length,3);
+ }
+ const bounce=networkFixture([...chain,redirect(edge),redirect(newEdge)],undefined,config);
+ await assert.rejects(bounce.network.open(film),{code:'destination'});
+ assert.equal(bounce.calls.length,4);
+});

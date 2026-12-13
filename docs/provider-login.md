@@ -20,6 +20,10 @@ O catálogo é atualizado em cada login. Uma interrupção da importação mant�
 
 A origem da playlist, os hosts aceitos na lista e os destinos de redirecionamento são configurados explicitamente pelo operador. O backend mantém o DNS da origem escolhida; não usa DNS geral como fallback. Redirecionamentos legítimos de mídia podem terminar em IP público. Cada conexão verifica endereços públicos, rejeita respostas DNS mistas e fixa a resolução usada na conexão, impedindo acesso a redes privadas e rebinding. As portas padrão são 80/443; portas adicionais usadas pelo servidor, como 8080, exigem configuração explícita em SEVEN_TV_PROVIDER_PORTS. A porta original dos links é preservada. Cookies e cabeçalhos de autorização do navegador e o token Sigma não são enviados à mídia.
 
+Para fornecedores que alternam domínios de vídeo, `SEVEN_TV_PROVIDER_VOD_RELAYS` aceita uma lista JSON de origens exatas já autorizadas, incluindo esquema e porta quando não for a padrão. O valor padrão é `[]`. Apenas uma resposta de redirecionamento dessas origens em uma requisição de filme ou episódio pode indicar um novo domínio de destino final. A permissão expira com a requisição. O destino deve usar a porta padrão, conservar a extensão de mídia, resolver apenas para IPs públicos e entregar o vídeo sem um novo redirecionamento. Não há repasse de cookies nem de cabeçalhos de autenticação. Use HTTPS sempre que o fornecedor oferecer.
+
+Nos registros do servidor, `seven_tv_provider_media_destination_rejected` identifica uma recusa local. `seven_tv_provider_media_upstream_denied` registra HTTP 403 na origem e, se disponível, a referência de atendimento da CDN. Registros repetidos são limitados por destino. Para suporte, informe o horário, o título e a referência. Nunca envie o link completo da transmissão.
+
 O navegador recebe caminhos privados da mesma origem, nunca os links com usuário e senha. MP4 suporta GET, HEAD e Range. Canais MPEG-TS passam pelo FFmpeg com entrada por pipe, vídeo copiado e áudio AAC, gerando HLS com segmentos limitados. Hls.js é servido pelo próprio backend. O arquivo original não é exposto. Cada transmissão HLS exige sessão, fica isolada por conta, tem limite de simultaneidade e é encerrada após inatividade. URLs privadas não são colocadas nos argumentos do FFmpeg.
 
 MKV/AVI usam remux HLS, sem garantia para todos os codecs; a compatibilidade do vídeo depende do aparelho. Filmes e séries remuxados usam uma playlist de evento que conserva os segmentos gerados durante a sessão e permite buscar dentro da parte já processada. A leitura antecipada tenta acompanhar até duas vezes o tempo real; a origem, o disco e a rede podem limitar essa velocidade. Canais ao vivo mantêm uma janela móvel de oito segmentos. MP4 mantém busca por Range. Favoritos, progresso, controle parental e perfis do fluxo local não são anunciados na nova tela de acesso por playlist. A API de revenda e o checkout existentes seguem separados desse acesso.
@@ -33,6 +37,7 @@ SEVEN_TV_PROVIDER_ORIGIN=https://dns-proprio.example.com
 SEVEN_TV_PROVIDER_PLAYLIST_HOSTS=["playlist.example.com"]
 SEVEN_TV_PROVIDER_MEDIA_HOSTS=["stream.example.com"]
 SEVEN_TV_PROVIDER_REDIRECT_HOSTS=["cdn.example.com","*.cdn.example.com"]
+SEVEN_TV_PROVIDER_VOD_RELAYS=["https://cdn.example.com"]
 SEVEN_TV_PROVIDER_PORTS=[80,443,8080]
 SEVEN_TV_PROVIDER_HLS_MAX_BYTES=6442450944
 ```
