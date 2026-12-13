@@ -1244,6 +1244,7 @@
       liveFailure('Não foi possível reproduzir este canal.');
   });
   nodes.logout.onclick = function () {
+    nodes.logout.disabled = nodes['settings-logout'].disabled = true;
     Promise.resolve(closePlayer())
       .then(function () {
         return fetch('/api/provider/logout', {
@@ -1254,11 +1255,17 @@
           body: '{}',
         });
       })
+      .then(function (response) {
+        if (!response.ok && response.status !== 401) throw new Error('logout');
+        return window.SevenTVSession && window.SevenTVSession.clear();
+      })
       .then(function () {
         location.replace('acesso.html');
       })
       .catch(function () {
+        nodes.logout.disabled = nodes['settings-logout'].disabled = false;
         nodes.status.textContent = 'Não foi possível sair. Tente novamente.';
+        document.getElementById('settings-feedback').textContent = nodes.status.textContent;
       });
   };
   window.SevenTVRemoteMedia = function (key) {

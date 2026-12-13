@@ -2,10 +2,11 @@
 const {randomBytes,randomUUID,createHash}=require('node:crypto');
 const {normalize}=require('./m3u.cjs');
 const {UUID}=require('../playback/store.cjs');
+const SESSION_SECONDS=30*24*60*60;
 const NAME='__Host-seven_tv_provider';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 function tokenFrom(header){const tokens=typeof header==='string'?header.split(';').map(v=>v.trim()).filter(v=>v.startsWith(NAME+'=')):[];const token=tokens[0]?.slice(NAME.length+1);return tokens.length===1&&/^[a-f0-9]{64}$/.test(token||'')?token:null}
-function cookie(token,ttl=43200){return NAME+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+ttl}
+function cookie(token,ttl=SESSION_SECONDS){return NAME+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+ttl+'; Expires='+new Date(ttl?Date.now()+ttl*1000:0).toUTCString()}
 function cursorFor(row){return Buffer.from(JSON.stringify([row.title,row.id])).toString('base64url')}
 function cursorFrom(value){if(!value)return null;if(typeof value!=='string'||value.length>2000)throw Error('Invalid cursor');let r;try{r=JSON.parse(Buffer.from(value,'base64url').toString('utf8'))}catch{throw Error('Invalid cursor')}if(!Array.isArray(r)||r.length!==2||typeof r[0]!=='string'||r[0].length>300||!UUID.test(r[1]))throw Error('Invalid cursor');return r}
 const episodeOrder=row=>[row.season??2147483647,row.episode??2147483647,row.title,row.id];
@@ -28,13 +29,13 @@ function createProviderStore(pool,vault){
    const version=vault.version(JSON.stringify(credentials)),token=randomBytes(32).toString('hex');
    await pool.query(`INSERT INTO seven_tv_provider_accounts(id,credentials_cipher,credential_version) VALUES($1,$2,$3)
     ON CONFLICT(id) DO UPDATE SET credentials_cipher=EXCLUDED.credentials_cipher,credential_version=EXCLUDED.credential_version,updated_at=now()`,[accountId,vault.seal(JSON.stringify(credentials),accountId+':credentials'),version]);
-   await pool.query("INSERT INTO seven_tv_provider_sessions(token_hash,account_id,credential_version,expires_at) VALUES($1,$2,$3,now()+interval '12 hours')",[digest(token),accountId,version]);
+   await pool.query("INSERT INTO seven_tv_provider_sessions(token_hash,account_id,credential_version,expires_at) VALUES($1,$2,$3,now()+$4 * interval '1 second')",[digest(token),accountId,version,SESSION_SECONDS]);
    return cookie(token);
   },
   async find(header){
    const token=tokenFrom(header);if(!token)return null;
    const {rows}=await pool.query(`SELECT a.id,a.state,a.item_count-(SELECT count(*)::int FROM seven_tv_provider_exclusions e JOIN seven_tv_provider_items i
-     ON i.account_id=e.account_id AND i.id=e.item_id AND i.generation=a.generation WHERE e.account_id=a.id) AS total,a.generation,s.token_hash AS "sessionId"
+     ON i.account_id=e.account_id AND i.id=e.item_id AND i.generation=a.generation WHERE e.account_id=a.id) AS total,a.generation,s.token_hash AS "sessionId",floor(extract(epoch FROM s.expires_at-now()))::int AS remaining
     FROM seven_tv_provider_sessions s JOIN seven_tv_provider_accounts a ON a.id=s.account_id
     WHERE s.token_hash=$1 AND s.expires_at>now() AND s.credential_version=a.credential_version`,[digest(token)]);
    return rows[0]||null;

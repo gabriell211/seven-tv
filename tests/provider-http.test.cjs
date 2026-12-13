@@ -122,3 +122,13 @@ test('partial event playlist duration cannot replace a resumable position',async
  });
  assert.equal(response.status,422);
 });
+
+test('device recovery rejects another origin and rate-limits before invoking the proof verifier',async t=>{
+ const request=await fixture(t,{deviceLimit:()=>false,devices:{resume(){throw Error('unexpected')},challenge(){throw Error('unexpected')}}});
+ for(const name of ['challenge','resume']){
+  const path='/api/provider/'+name;
+  const options={method:'POST',headers:{'Content-Type':'application/json'},body:'{}'};
+  assert.equal((await request(path,{...options,headers:{...options.headers,Origin:'https://forged.test'}})).status,403);
+  assert.equal((await request(path,options)).status,429);
+ }
+});

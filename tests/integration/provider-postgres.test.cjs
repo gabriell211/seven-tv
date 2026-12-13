@@ -13,6 +13,10 @@ test('PostgreSQL provider access: encrypted credentials, account isolation, pagi
  const a=randomUUID(),b=randomUUID(),credentials={username:'test-user',password:'private-test-password'};
  const cookie=await store.issue(a,credentials),otherCookie=await store.issue(b,{username:'other',password:'other-private-password'});
  let account=await store.find(cookie);assert.equal(account.id,a);
+ assert.ok(account.remaining>2591900&&account.remaining<=2592000);
+ const expired=await store.issue(a,credentials),stale=await store.find(expired);
+ await pool.query("UPDATE seven_tv_provider_sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1",[stale.sessionId]);
+ assert.equal(await store.find(expired),null);assert.equal((await store.find(cookie)).id,a);
  const entries=Array.from({length:45},(_,i)=>({title:'Movie '+String(i).padStart(2,'0'),kind:'movies',category:'Drama',extension:'mp4',url:'https://media.test/test-user/private-test-password/'+i+'.mp4',seriesTitle:null,season:null,episode:null}));
  entries.push({title:'Série A S01 E01',kind:'series',category:'Series',extension:'mp4',url:'https://media.test/series/test-user/private-test-password/episode1.mp4',seriesTitle:'Série A',season:1,episode:1});
  entries.push({title:'Série A S01 E02',kind:'series',category:'Series',extension:'mp4',url:'https://media.test/series/test-user/private-test-password/episode2.mp4',seriesTitle:'Série A',season:1,episode:2});

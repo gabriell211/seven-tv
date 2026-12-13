@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs/promises');
 const {createVault}=require('./vault.cjs');
+const {createDeviceSessions}=require('./device-session.cjs');
 const {createProviderNetwork}=require('./network.cjs');
 const {createProviderStore}=require('./store.cjs');
 const {createProviderService}=require('./service.cjs');
@@ -24,6 +25,6 @@ async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}
  await artwork.ready;
  const metadata=createMetadata({network,store});
  await pool.query("UPDATE seven_tv_provider_accounts SET state='error' WHERE state='loading'");
- return {handle:createProviderHandler({origin,service,store,network,hls,artwork,metadata,logger}),async close(){await service.close();await hls.close();await artwork.close();await metadata.close()}};
+ return {handle:createProviderHandler({origin,service,store,devices:createDeviceSessions(vault,store),network,hls,artwork,metadata,logger}),async close(){await service.close();await hls.close();await artwork.close();await metadata.close()}};
 }
 module.exports={createProviderRuntime,hostList};

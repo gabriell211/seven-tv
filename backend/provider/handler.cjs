@@ -15,7 +15,7 @@ function loginOriginAllowed(headers,origin){
  return headers['x-seven-tv-login']==='1'&&/^application\/json(?:\s*;|$)/i.test(headers['content-type']||'');
 }
 const loginFailureCodes=new Set(['credentials','invalid_playlist','busy','destination','redirect','denied','unavailable']);
-function createProviderHandler({origin,service,store,network,hls,artwork,metadata,limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
+function createProviderHandler({origin,service,store,network,hls,artwork,metadata,devices,deviceLimit=createLimiter({limit:60}),limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
  function sameOrigin(req){if(!loginOriginAllowed(req.headers,origin))throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
   let upstream,playbackRequest=false,loginRequest=false,playbackStage='';
@@ -26,7 +26,20 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     if(!loginOriginAllowed(req.headers,origin))throw new HttpError(403,'Origem não autorizada');
     if(!limit(req.socket.remoteAddress||'unknown'))return send(res,429,{error:'Muitas tentativas. Aguarde um minuto.'},{'Retry-After':'60'});
     const body=await readJson(req),result=await service.login(body.username,body.password);
-    return send(res,200,{ok:true,redirect:'/tv.html'},{'Set-Cookie':result.cookie});
+    const ticket=devices?.bind(result.cookie,body.publicKey);
+    return send(res,200,{ok:true,redirect:'/tv.html',ticket},{'Set-Cookie':result.cookie});
+   }
+   if(devices&&req.method==='POST'&&(route==='/api/provider/challenge'||route==='/api/provider/resume')){
+    sameOrigin(req);
+    if(!deviceLimit(req.socket.remoteAddress||'unknown'))return send(res,429,{ok:false},{'Retry-After':'60'});
+    const body=await readJson(req);
+    if(route==='/api/provider/challenge'){
+     const challenge=devices.challenge();
+     return challenge?send(res,200,{challenge}):send(res,503,{ok:false});
+    }
+    const result=await devices.resume(body);
+    if(result.status!==200)return send(res,result.status,{ok:false});
+    return send(res,200,{ok:true},{'Set-Cookie':result.cookie});
    }
    const account=await store.find(req.headers.cookie);
    if(!account)return send(res,401,{error:'Entre com seu usuário e senha.'});
