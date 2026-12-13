@@ -22,7 +22,7 @@ async function startVideo({ account, item, mode, hls, network, res }) {
           if (transport.statusCode !== 200 &&
               !(transport.statusCode === 206 && /^bytes 0-\d+\/\d+$/.test(transport.headers['content-range'] || '')))
             throw new ProviderError('range');
-          if (type !== 'video/mp2t') {
+          if (type !== 'video/mp2t' && type !== 'application/mp2t') {
             transport.destroy();
             transport = null;
           }
