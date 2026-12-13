@@ -7,6 +7,7 @@
     stopUrl = null,
     lastFocus = null,
     playSequence = 0,
+    playbackRequest = null,
     favoritePending = new Set();
   var nodes = {};
   [
@@ -594,6 +595,10 @@
     nodes['video-loader'].hidden = !visible;
   }
   function closePlayer() {
+    if (playbackRequest) {
+      playbackRequest.abort();
+      playbackRequest = null;
+    }
     showVideoLoader(false);
     var saved = playProgress ? playProgress.close() : Promise.resolve();
     playProgress = null;
@@ -639,6 +644,26 @@
     if (source && document.contains(source) && source.getClientRects().length) source.focus();
     else if (source && library) library.restoreFocus();
     return saved;
+  }
+  function requestPlayback(endpoint) {
+    if (playbackRequest) playbackRequest.abort();
+    var request = new AbortController();
+    playbackRequest = request;
+    // The server can spend up to 30 seconds preparing the first HLS playlist.
+    var deadline = setTimeout(function () { request.abort(); }, 45000);
+    return fetch(endpoint, {
+      method: 'POST',
+      mode: 'same-origin',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
+      body: '{}',
+      signal: request.signal,
+    })
+      .then(playbackResponse)
+      .finally(function () {
+        clearTimeout(deadline);
+        if (playbackRequest === request) playbackRequest = null;
+      });
   }
   function playbackResponse(response) {
     if (response.ok) return response.json();
@@ -767,14 +792,7 @@
     if (embedded && button && document.contains(button) && button.getClientRects().length)
       button.focus();
     else nodes['close-player'].focus();
-    fetch(endpoint, {
-      method: 'POST',
-      mode: 'same-origin',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
-      body: '{}',
-    })
-      .then(playbackResponse)
+    requestPlayback(endpoint)
       .then(function (data) {
         if (sequence !== playSequence || nodes['player-panel'].hidden) {
           if (data.stop)
@@ -920,16 +938,7 @@
                 nodes.video.load();
                 return;
               }
-              return fetch(endpoint, {
-                method: 'POST',
-                mode: 'same-origin',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
-                body: '{}',
-              })
-                .then(function (r) {
-                  return playbackResponse(r);
-                })
+              return requestPlayback(endpoint)
                 .then(function (next) {
                   if (!next) return;
                   if (sequence !== playSequence) {
@@ -980,6 +989,7 @@
           playProgress = window.SevenTVProgress.create({
             video: nodes.video,
             page: document,
+            canSave: vod.canSavePosition,
             send: function (progress) {
               return fetch('/api/provider/items/' + encodeURIComponent(item.id) + '/progress', {
                 method: 'POST',

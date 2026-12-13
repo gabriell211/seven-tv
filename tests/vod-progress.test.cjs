@@ -36,3 +36,8 @@ test('closing sends the latest position even if the previous request fails',asyn
  await closed;
  assert.deepEqual(sent,[15,90]);
 });
+test('closing before the resume seek is possible does not overwrite the bookmark',async()=>{
+ const sent=[],v=video(),tracker=create({video:v,canSave:()=>false,send:async body=>sent.push(body)});
+ v.currentTime=2;v.emit('timeupdate');v.emit('pause');await tracker.close();
+ assert.deepEqual(sent,[]);
+});

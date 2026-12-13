@@ -1,5 +1,6 @@
 'use strict';
 const { chromium } = require('playwright-core');
+const { parseRange } = require('../../backend/playback/media.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -32,6 +33,7 @@ const second = title(5, 'series', 'Estação Sul S01 E02', { seriesTitle: series
 const finale = title(6, 'series', 'Estação Sul S02 E01', { seriesTitle: series.title, season: 2, episode: 1 });
 const home = {
   state: 'ready',
+  continueWatching: [{ ...second, resumeAt: 8, duration: 12 }],
   movies: [movie],
   series: [series],
   channels: [channel],
@@ -121,7 +123,16 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
       }
       return route.fulfill({ status: 502, json: { code: 'play_destination' } });
     }
-    if (pathname.endsWith('/media')) return route.fulfill({ body: clip, contentType: 'video/mp4' });
+    if (pathname.endsWith('/media')) {
+      const range = parseRange(route.request().headers().range, clip.length);
+      if (!range) return route.fulfill({ body: clip, contentType: 'video/mp4' });
+      return route.fulfill({
+        status: 206,
+        contentType: 'video/mp4',
+        headers: { 'accept-ranges': 'bytes', 'content-range': 'bytes ' + range.start + '-' + range.end + '/' + clip.length },
+        body: clip.subarray(range.start, range.end + 1),
+      });
+    }
     if (pathname.endsWith('/progress')) {
       if (route.request().postDataJSON().completed) completed.push(pathname.split('/')[4]);
       return route.fulfill({ json: { ok: true } });
@@ -216,6 +227,24 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await page.waitForFunction(() => !document.getElementById('video').paused);
   await key(461);
   assert.equal(await page.isHidden('#player-panel'), true);
+  await sectionFromHome('home');
+  await click('.home-rail.continue .home-card');
+  await page.waitForFunction(() => {
+    const v = document.querySelector('#video');
+    return !v.paused && v.currentTime > 8.1 && document.querySelector('#video-loader').hidden;
+  });
+  assert.equal(plays.at(-1), second.id);
+  // Simulate a TV that emits waiting and seeked, but no new playing event.
+  await page.locator('#video').evaluate((v) => {
+    v.addEventListener('playing', (e) => e.stopImmediatePropagation(), { capture: true, once: true });
+    v.currentTime = 5;
+    v.dispatchEvent(new Event('waiting'));
+  });
+  await page.waitForFunction(() => {
+    const v = document.querySelector('#video');
+    return v.currentTime > 5.2 && v.currentTime < 8 && document.querySelector('#video-loader').hidden;
+  });
+  await key(461);
   await sectionFromHome('series');
   await visible('.episode-row');
   await click('.details-actions .primary');

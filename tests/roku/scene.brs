@@ -29,6 +29,10 @@ function stepTest(phase as Integer) as Boolean
         url = "/api/provider/items/" + m.playingItem.id + "/media"
         media = playbackContent({url:url,type:"mp4",resumeAt:12})
         if media.url <> m.origin + url + "?attempt=" + m.attempt or media.playStart <> 12 then return false
+        m.retryAt = 47
+        retried = playbackContent({url:url,type:"mp4",resumeAt:12})
+        if retried.PlayStart <> 47 then return false
+        m.retryAt = invalid
         stream = "/api/provider/streams/12345678-1234-1234-1234-123456789012/index.m3u8"
         hls = playbackContent({url:stream,type:"hls"})
         if hls.url <> m.origin + stream or hls.streamFormat <> "hls" then return false
