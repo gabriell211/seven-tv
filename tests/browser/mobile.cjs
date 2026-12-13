@@ -19,11 +19,15 @@ function title(number, kind, name, extra = {}) {
 const movie = title(1, 'movies', 'O amanhã depois daquela longa viagem de verão (2025)');
 const channel = title(2, 'live', 'Canal 7 HD');
 const series = title(3, 'series', 'Estação Sul', {
-  seriesTitle: 'Estação Sul', episodeCount: 3, seasonCount: 1,
+  seriesTitle: 'Estação Sul',
+  episodeCount: 3,
+  seasonCount: 1,
 });
 const episodes = [1, 2, 3].map((episode) =>
   title(3 + episode, 'series', 'Estação Sul S01 E0' + episode, {
-    seriesTitle: series.title, season: 1, episode,
+    seriesTitle: series.title,
+    season: 1,
+    episode,
   })
 );
 const [, second, third] = episodes;
@@ -42,7 +46,10 @@ test('Android phone signs in, resumes one episode per series, advances and relea
     serviceWorkers: 'block',
   });
   page.setDefaultTimeout(6000);
-  const errors = [], logins = [], writes = [], stops = [];
+  const errors = [],
+    logins = [],
+    writes = [],
+    stops = [];
   let recent = { ...second, resumeAt: 75, duration: 1800 };
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -69,7 +76,8 @@ test('Android phone signs in, resumes one episode per series, advances and relea
     }
     if (pathname === '/api/auth/readiness')
       return json({
-        loginEnabled: true, providerLoginEnabled: true,
+        loginEnabled: true,
+        providerLoginEnabled: true,
         providerSources: [{ id: 'infinity222', label: 'Infinity 222' }],
       });
     if (pathname === '/api/provider/login' && request.method() === 'POST') {
@@ -77,22 +85,35 @@ test('Android phone signs in, resumes one episode per series, advances and relea
       logins.push({ username, password, source });
       return route.fulfill({
         json: { ok: true, redirect: '/tv.html' },
-        headers: { 'set-cookie': '__Host-seven_tv_provider=' + 'a'.repeat(64) + '; Path=/; Secure; HttpOnly; SameSite=Strict' },
+        headers: {
+          'set-cookie':
+            '__Host-seven_tv_provider=' + 'a'.repeat(64) + '; Path=/; Secure; HttpOnly; SameSite=Strict',
+        },
       });
     }
     if (!(await request.headerValue('cookie'))?.includes('__Host-seven_tv_provider=')) return json({}, 401);
     if (pathname === '/api/provider/me') return json({ state: 'ready', total: 5 });
     if (pathname === '/api/provider/home')
       return json({
-        state: 'ready', total: 5, counts: { movies: 1, series: 1, live: 1 },
-        channels: [channel], movies: [movie], series: [series], continueWatching: [recent],
+        state: 'ready',
+        total: 5,
+        counts: { movies: 1, series: 1, live: 1 },
+        channels: [channel],
+        movies: [movie],
+        series: [series],
+        continueWatching: [recent],
       });
     if (pathname.endsWith('/episodes'))
       return json({ items: episodes, next: null, seasons: [{ season: 1, count: 3 }] });
     if (pathname.endsWith('/info') || pathname.endsWith('/epg')) return json({ available: false });
     if (request.method() === 'POST') {
       if (pathname === itemPath(channel) + '/play')
-        return json({ title: channel.title, type: 'hls', url: stream + '/index.m3u8', stop: stream + '/stop' });
+        return json({
+          title: channel.title,
+          type: 'hls',
+          url: stream + '/index.m3u8',
+          stop: stream + '/stop',
+        });
       if (pathname === stream + '/stop') {
         stops.push(pathname);
         return json({ ok: true });
@@ -100,7 +121,9 @@ test('Android phone signs in, resumes one episode per series, advances and relea
       const episode = episodes.find((item) => pathname.startsWith(itemPath(item) + '/'));
       if (episode && pathname.endsWith('/play'))
         return json({
-          title: episode.title, type: 'mp4', url: itemPath(episode) + '/media',
+          title: episode.title,
+          type: 'mp4',
+          url: itemPath(episode) + '/media',
           resumeAt: recent.id === episode.id ? recent.resumeAt : 0,
           nextEpisode: episodes[episode.episode] || null,
         });
@@ -143,7 +166,11 @@ test('Android phone signs in, resumes one episode per series, advances and relea
   await page.locator('#continue ' + card(second)).waitFor();
   assert.deepEqual(logins, [{ username: 'test-viewer', password: 'test-only', source: 'infinity222' }]);
   for (const item of [movie, series, channel]) await page.locator(card(item)).first().waitFor();
-  for (const [width, height] of [[320, 640], [844, 390], [390, 844]]) {
+  for (const [width, height] of [
+    [320, 640],
+    [844, 390],
+    [390, 844],
+  ]) {
     await page.setViewportSize({ width, height });
     await checkWidth();
   }
@@ -164,12 +191,107 @@ test('Android phone signs in, resumes one episode per series, advances and relea
 
   await page.locator(card(channel)).first().tap();
   const live = await play(2, channel, stream + '/index.m3u8', 0, false);
-  const [stopped] = await Promise.all([
-    page.waitForResponse(origin + stream + '/stop'),
-    live('close', 0, 0),
-  ]);
+  const [stopped] = await Promise.all([page.waitForResponse(origin + stream + '/stop'), live('close', 0, 0)]);
   assert.equal(stopped.status(), 200);
   assert.deepEqual(stops, [stream + '/stop']);
   assert.ok(!writes.some((write) => write.id === channel.id));
+  assert.deepEqual(errors, []);
+});
+
+test('Mobile filters, saves and plays the first episode of season one, including after a failed load', async (t) => {
+  const browser = await chromium.launch({
+    executablePath: process.env.TV_CHROMIUM || undefined,
+    args: ['--disable-gpu'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport: { width: 320, height: 640 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const saved = [],
+    filters = [],
+    attempts = [],
+    errors = [];
+  let unavailable = true;
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.commands = [];
+    window.SevenNative = { postMessage: (value) => window.commands.push(JSON.parse(value)) };
+  });
+  await page.route('**/*', async (route) => {
+    const req = route.request();
+    const { pathname, searchParams } = new URL(req.url());
+    const json = (json, status = 200) => route.fulfill({ json, status });
+    if (pathname.startsWith('/mobile/')) {
+      const name = path.basename(pathname);
+      return route.fulfill({ path: path.join(shared.has(name) ? web : assets, name) });
+    }
+    if (pathname.endsWith('/readiness')) return json({ loginEnabled: true, providerLoginEnabled: true });
+    if (pathname.endsWith('/me')) return json({ state: 'ready' });
+    if (pathname.endsWith('/home'))
+      return json({ state: 'ready', movies: [movie], channels: [], series: [series], continueWatching: [] });
+    if (pathname.endsWith('/catalog')) {
+      filters.push(Object.fromEntries(searchParams));
+      return json({ items: [series], groups: ['Séries | Drama'], state: 'ready' });
+    }
+    if (pathname.endsWith('/info'))
+      return json({ available: true, synopsis: '<b>Um episódio</b>', favorite: false, listed: false });
+    if (pathname.endsWith('/episodes')) {
+      if (unavailable) {
+        unavailable = false;
+        return json({}, 503);
+      }
+      const selected = searchParams.get('season');
+      return json({
+        items: selected === '1' ? episodes : [{ ...episodes[2], season: 0 }],
+        seasons: [
+          { season: 0, count: 1 },
+          { season: 1, count: 3 },
+        ],
+      });
+    }
+    if (pathname.endsWith('/save')) {
+      saved.push(req.postDataJSON());
+      return json({ ok: true });
+    }
+    if (pathname.endsWith('/play')) {
+      attempts.push(Object.fromEntries(searchParams));
+      if (searchParams.has('mode')) return json({ code: 'provider_denied' }, 502);
+      return json({ type: 'mp4', url: itemPath(episodes[0]) + '/media', nextEpisode: second });
+    }
+    return json({}, 404);
+  });
+  await page.goto(origin + '/mobile/index.html');
+  await page.locator('nav [data-view="series"]').tap();
+  await page.selectOption('#category', 'Séries | Drama');
+  await page.locator('#grid ' + card(series)).tap();
+  assert.equal(filters.at(-1).category, 'Séries | Drama');
+  await page.locator('#sheet').getByText('Tentar novamente').tap();
+  await page.locator('.episode').first().waitFor();
+  assert.equal(await page.locator('#sheet select').inputValue(), '1');
+  assert.equal(await page.locator('.episode').count(), 3);
+  assert.equal(await page.locator('.synopsis p').innerText(), '<b>Um episódio</b>');
+  await page.locator('#sheet .save').first().tap();
+  await page.locator('.save[aria-pressed=true]').waitFor();
+  assert.deepEqual(saved, [{ collection: 'favorites', enabled: true }]);
+  await page.locator('#sheet .primary').tap();
+  await page.waitForFunction(() => window.commands.some((c) => c.op === 'play'));
+  const first = await page.evaluate(() => window.commands.find((c) => c.op === 'play'));
+  assert.equal(first.title, episodes[0].title);
+  assert.equal(first.hasNext, true);
+  await page.evaluate((token) => window.SevenPlayer.event(token, 'error', 0, 0), first.token);
+  await page.locator('#failure').waitFor();
+  assert.deepEqual(attempts, [
+    {},
+    { mode: 'tv', attempt: new URL(first.url, origin).searchParams.get('attempt') },
+  ]);
+  await page.locator('#opening .close').tap();
+  await page.locator('#search').tap();
+  await page.fill('#query', 'Estação Sul');
+  await page.locator('#grid ' + card(series)).waitFor();
+  assert.equal(filters.at(-1).query, 'Estação Sul');
+  assert.equal(filters.at(-1).groupSeries, '1');
   assert.deepEqual(errors, []);
 });

@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:label="Seven TV" android:allowBackup="false"
+    <application android:label="@string/application_title" android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false" android:icon="@drawable/seven"
         android:theme="@style/SevenTheme" android:hardwareAccelerated="true">
         <activity android:name=".MobileActivity" android:exported="true"

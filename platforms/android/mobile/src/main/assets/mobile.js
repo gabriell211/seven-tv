@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const $ = selector => document.querySelector(selector);
+  const $ = (selector) => document.querySelector(selector);
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -20,10 +20,14 @@
     eye: 'M2 12Q12-3 22 12 12 27 2 12zM15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0',
     hide: 'M3 3l18 18M7 7q-3 2-5 5 6 9 14 6M11 5q6-1 11 7l-2 3',
     play: 'M6 4Q6 2 8 3L21 11Q23 12 21 13L8 21Q6 22 6 20Z',
-    arrow: 'M4 12h16m-7-7 7 7-7 7', back: 'M20 12H4m7-7-7 7 7 7',
-    close: 'M6 6l12 12M18 6 6 18', more: 'M9 5l7 7-7 7', down: 'M5 9l7 7 7-7',
+    arrow: 'M4 12h16m-7-7 7 7-7 7',
+    back: 'M20 12H4m7-7-7 7 7 7',
+    close: 'M6 6l12 12M18 6 6 18',
+    more: 'M9 5l7 7-7 7',
+    down: 'M5 9l7 7 7-7',
     info: 'M22 12a10 10 0 1 0-20 0 10 10 0 0 0 20 0M12 11v5m0-9v.3',
-    filter: 'M3 6h18M6 12h12M9 18h6', signout: 'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
+    filter: 'M3 6h18M6 12h12M9 18h6',
+    signout: 'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
     restart: 'M4 10a8 8 0 1 1 1 7M4 5v5h5',
   };
   function icon(name) {
@@ -36,7 +40,7 @@
     svg.append(path);
     return svg;
   }
-  document.querySelectorAll('[data-icon]').forEach(node => node.append(icon(node.dataset.icon)));
+  document.querySelectorAll('[data-icon]').forEach((node) => node.append(icon(node.dataset.icon)));
   function button(cls, label, symbol, action) {
     const node = el('button', cls, label);
     node.type = 'button';
@@ -45,31 +49,54 @@
     return node;
   }
 
-  const labels = { home: 'Início', live: 'Ao vivo', movies: 'Filmes', series: 'Séries',
-    watchlist: 'Minha lista', favorites: 'Favoritos', search: 'Buscar' };
+  const labels = {
+    home: 'Início',
+    live: 'Ao vivo',
+    movies: 'Filmes',
+    series: 'Séries',
+    watchlist: 'Minha lista',
+    favorites: 'Favoritos',
+    search: 'Buscar',
+  };
   const kinds = ['live', 'movies', 'series'];
   const caption = window.SevenTVLibrary.captionFor;
   const session = window.SevenTVSession;
-  const send = command => window.SevenNative.postMessage(JSON.stringify(command));
-  const itemPath = item => '/api/provider/items/' + encodeURIComponent(item.id);
-  let view = 'home', scope = '', category = '', source, active = false;
-  let loadId = 0, sheetId = 0, poll, toastTimer, typing, beforeSheet;
+  const send = (command) => window.SevenNative.postMessage(JSON.stringify(command));
+  const itemPath = (item) => '/api/provider/items/' + encodeURIComponent(item.id);
+  let view = 'home',
+    scope = '',
+    category = '',
+    source,
+    active = false;
+  let loadId = 0,
+    sheetId = 0,
+    poll,
+    toastTimer,
+    typing,
+    beforeSheet;
   let previous = 'home';
   let continueItems = [];
+  let historyRevision = 0;
 
   function notify(message) {
     $('#toast').textContent = message;
     $('#toast').hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500);
+    toastTimer = setTimeout(() => {
+      $('#toast').hidden = true;
+    }, 3500);
   }
   async function request(url, body, timeout = 16000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
       const response = await fetch(url, {
-        mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-        signal: controller.signal, method: body ? 'POST' : 'GET',
+        mode: 'same-origin',
+        credentials: 'same-origin',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: controller.signal,
+        method: body ? 'POST' : 'GET',
         headers: body ? { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' } : {},
         body: body ? JSON.stringify(body) : undefined,
       });
@@ -81,7 +108,9 @@
         location.reload();
       }
       return { ok: response.ok, status: response.status, json: () => data };
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async function api(url, body, timeout) {
     const response = await request(url, body, timeout);
@@ -89,9 +118,22 @@
     if (!response.ok || !data) throw { status: response.status, code: data?.code };
     return data;
   }
-  const player = window.SevenPlayer = createPlayback({
-    send, api, notify, refresh: () => { if (active && view === 'home') home(true); },
-  });
+  const player = (window.SevenPlayer = createPlayback({
+    send,
+    api,
+    notify,
+    refresh() {
+      if (!active) return;
+      if (view === 'home') return home(true);
+      const revision = ++historyRevision;
+      api('/api/provider/home')
+        .then((data) => {
+          if (active && revision === historyRevision) continueItems = data.continueWatching || [];
+        })
+        .catch(() => {});
+    },
+    onOpen: dismiss,
+  }));
 
   function choices(container, options, selected, change) {
     container.replaceChildren();
@@ -110,10 +152,15 @@
     source = undefined;
     const sources = config.providerSources || [];
     $('#sources').hidden = !sources.length;
-    choices($('#sources'), [[undefined, 'Principal'], ...sources.map(s => [s.id, s.label])], source, key => {
-      source = key;
-      $('#password').value = $('#login-error').textContent = '';
-    });
+    choices(
+      $('#sources'),
+      [[undefined, 'Principal'], ...sources.map((s) => [s.id, s.label])],
+      source,
+      (key) => {
+        source = key;
+        $('#password').value = $('#login-error').textContent = '';
+      }
+    );
     $('#boot').hidden = true;
     $('#access').hidden = false;
   }
@@ -150,37 +197,55 @@
     $('#reveal').setAttribute('aria-label', hidden ? 'Ocultar senha' : 'Mostrar senha');
     $('#reveal').replaceChildren(icon(hidden ? 'hide' : 'eye'));
   };
-  $('#login').onsubmit = async event => {
+  $('#login').onsubmit = async (event) => {
     event.preventDefault();
     if ($('#enter').disabled) return;
-    const username = $('#username').value.trim(), password = $('#password').value;
+    const username = $('#username').value.trim(),
+      password = $('#password').value;
     if (!username || !password) {
       $('#login-error').textContent = 'Preencha o usuário e a senha.';
       return;
     }
     $('#login-error').textContent = '';
-    $('#login').querySelectorAll('input,button').forEach(node => { node.disabled = true; });
+    if ($('#password').type === 'text') $('#reveal').click();
+    $('#login')
+      .querySelectorAll('input,button')
+      .forEach((node) => {
+        node.disabled = true;
+      });
     $('#enter').setAttribute('aria-busy', 'true');
     try {
       const key = await session.prepare();
-      const data = await api('/api/provider/login', { username, password, source, publicKey: key?.publicKey }, 45000);
+      const data = await api(
+        '/api/provider/login',
+        { username, password, source, publicKey: key?.publicKey },
+        45000
+      );
       $('#password').value = '';
       await session.save(key, data.ticket);
       await api('/api/provider/me');
       enter();
     } catch (error) {
-      $('#login-error').textContent = error.status === 401 ? 'Confira o usuário, a senha e a fonte selecionada.'
-        : error.status === 429 ? 'Muitas tentativas. Aguarde um minuto.'
-        : 'Não foi possível entrar. Tente novamente em instantes.';
+      $('#login-error').textContent =
+        error.status === 401
+          ? 'Confira o usuário, a senha e a fonte selecionada.'
+          : error.status === 429
+            ? 'Muitas tentativas. Aguarde um minuto.'
+            : 'Não foi possível entrar. Tente novamente em instantes.';
     } finally {
       $('#enter').removeAttribute('aria-busy');
-      $('#login').querySelectorAll('input,button').forEach(node => { node.disabled = false; });
+      $('#login')
+        .querySelectorAll('input,button')
+        .forEach((node) => {
+          node.disabled = false;
+        });
     }
   };
 
   function art(item, eager = false) {
     const box = el('span', 'cover ' + item.kind);
     box.append(el('span', 'fallback', item.seriesTitle || item.title));
+    box.setAttribute('aria-hidden', 'true');
     if (/^\/api\/provider\/items\/[a-f0-9-]{36}\/art$/.test(item.artwork)) {
       const img = el('img');
       img.alt = '';
@@ -196,19 +261,26 @@
   function time(seconds) {
     const mins = Math.floor(seconds / 60);
     return [mins >= 60 ? Math.floor(mins / 60) : null, mins % 60, Math.floor(seconds % 60)]
-      .filter(n => n !== null).map(n => String(n).padStart(2, '0')).join(':');
+      .filter((n) => n !== null)
+      .map((n) => String(n).padStart(2, '0'))
+      .join(':');
   }
   function episodeName(item) {
-    return item.episode != null ? (item.season == null ? '' : 'T' + item.season + ' · ') + 'E' + item.episode : '';
+    return item.episode != null
+      ? (item.season == null ? '' : 'T' + item.season + ' · ') + 'E' + item.episode
+      : '';
   }
   function resumeFor(item) {
-    return continueItems.find(row => row.id === item.id ||
-      (item.episodeCount && item.seriesTitle && item.seriesTitle === row.seriesTitle));
+    return continueItems.find(
+      (row) =>
+        row.id === item.id || (item.episodeCount && item.seriesTitle && item.seriesTitle === row.seriesTitle)
+    );
   }
   function card(item, recent = false) {
     const channel = item.kind === 'live';
-    const node = button('card ' + (recent ? 'recent' : item.kind), '', null,
-      () => recent || channel ? player.play(item) : details(item));
+    const node = button('card ' + (recent ? 'recent' : item.kind), '', null, () =>
+      recent || channel ? player.play(item) : details(item)
+    );
     node.dataset.id = item.id;
     const image = art(item);
     if (recent) {
@@ -219,9 +291,21 @@
       image.append(progress, icon('play'), el('span', 'stamp', time(item.resumeAt)));
     }
     const name = recent ? item.seriesTitle || item.title : caption(item).title;
+    node.setAttribute(
+      'aria-label',
+      [name, recent && episodeName(item), recent && time(item.resumeAt)].filter(Boolean).join(' · ')
+    );
     node.append(image, el('strong', '', name));
-    if (recent) node.append(el('small', '', [episodeName(item),
-      Math.max(1, Math.ceil((item.duration - item.resumeAt) / 60)) + ' min restantes'].filter(Boolean).join('  •  ')));
+    if (recent)
+      node.append(
+        el(
+          'small',
+          '',
+          [episodeName(item), Math.max(1, Math.ceil((item.duration - item.resumeAt) / 60)) + ' min restantes']
+            .filter(Boolean)
+            .join('  •  ')
+        )
+      );
     return node;
   }
   function row(title, items, target) {
@@ -247,14 +331,19 @@
       for (const item of [data.movies[n], data.series[n]]) if (item) slides.push(item);
     }
     if (!slides.length) return;
-    const track = el('div', 'highlights'), dots = el('div', 'dots');
+    const track = el('div', 'highlights'),
+      dots = el('div', 'dots');
     track.setAttribute('aria-label', 'Destaques');
     slides.slice(0, 5).forEach((item, index) => {
       const cur = caption(item);
       const frame = el('article', 'hero');
       const copy = el('div', 'copy');
-      const meta = [item.kind === 'series' ? 'Série' : 'Filme', cur.year, cur.category,
-        item.seasonCount ? item.seasonCount + (item.seasonCount === 1 ? ' temporada' : ' temporadas') : ''];
+      const meta = [
+        item.kind === 'series' ? 'Série' : 'Filme',
+        cur.year,
+        cur.category,
+        item.seasonCount ? item.seasonCount + (item.seasonCount === 1 ? ' temporada' : ' temporadas') : '',
+      ];
       copy.append(el('h1', '', cur.title), el('p', '', meta.filter(Boolean).join('  •  ')));
       const actions = el('div', 'actions');
       const watch = button('primary', resumeFor(item) ? 'Continuar' : 'Assistir', 'play', () => {
@@ -268,7 +357,9 @@
       copy.append(actions);
       frame.append(art(item, index === 0), copy);
       track.append(frame);
-      const dot = button('', '', null, () => track.scrollTo({ left: index * track.clientWidth, behavior: 'smooth' }));
+      const dot = button('', '', null, () =>
+        track.scrollTo({ left: index * track.clientWidth, behavior: 'smooth' })
+      );
       dot.setAttribute('aria-label', 'Destaque ' + (index + 1));
       dots.append(dot);
     });
@@ -288,11 +379,14 @@
     $('#status').replaceChildren(loader);
   }
   function problem(node, retry) {
-    node.replaceChildren(el('p', '', 'Não foi possível abrir esta seção.'),
-      button('secondary', 'Tentar novamente', 'restart', retry));
+    node.replaceChildren(
+      el('p', '', 'Não foi possível abrir esta seção.'),
+      button('secondary', 'Tentar novamente', 'restart', retry)
+    );
   }
   async function home(background = false) {
     const epoch = ++loadId;
+    ++historyRevision;
     clearTimeout(poll);
     if (!background) loading();
     try {
@@ -300,7 +394,7 @@
       if (epoch !== loadId) return;
       if (data.state === 'error' && !data.total) throw Error('catalog');
       const oldSlide = $('.highlights')?.scrollLeft || 0;
-      const offsets = [...document.querySelectorAll('.rail')].map(node => node.scrollLeft);
+      const offsets = [...document.querySelectorAll('.rail')].map((node) => node.scrollLeft);
       continueItems = data.continueWatching || [];
       $('#home').replaceChildren();
       $('#status').replaceChildren();
@@ -309,7 +403,9 @@
       row('Canais ao vivo', data.channels, 'live');
       row('Filmes em destaque', data.movies, 'movies');
       row('Séries em destaque', data.series, 'series');
-      document.querySelectorAll('.rail').forEach((node, i) => { node.scrollLeft = offsets[i] || 0; });
+      document.querySelectorAll('.rail').forEach((node, i) => {
+        node.scrollLeft = offsets[i] || 0;
+      });
       if (data.state === 'loading') {
         if (!$('#home').childElementCount) loading();
         poll = setTimeout(() => home(true), data.total ? 10000 : 2000);
@@ -331,8 +427,15 @@
     const kind = kinds.includes(view) ? view : scope;
     const collection = ['favorites', 'watchlist'].includes(view) ? view : '';
     const groups = !cursor && !category && kinds.includes(view);
-    const params = new URLSearchParams({ kind, collection, category, cursor, query,
-      groupSeries: '1', groups: groups ? '1' : '0' });
+    const params = new URLSearchParams({
+      kind,
+      collection,
+      category,
+      cursor,
+      query,
+      groupSeries: '1',
+      groups: groups ? '1' : '0',
+    });
     loading();
     try {
       const data = await api('/api/provider/catalog?' + params);
@@ -357,12 +460,16 @@
         } else grid.append(card(item));
       }
       $('#status').replaceChildren();
-      if (data.next) $('#status').append(button('secondary', 'Mostrar mais', 'down', () => catalog(data.next)));
+      if (data.next)
+        $('#status').append(button('secondary', 'Mostrar mais', 'down', () => catalog(data.next)));
       if (!grid.childElementCount) {
         if (data.state === 'loading') {
           loading();
           poll = setTimeout(() => catalog(), 3000);
-        } else $('#status').textContent = collection ? 'Você ainda não salvou títulos nesta seção.' : 'Nenhum resultado encontrado.';
+        } else
+          $('#status').textContent = collection
+            ? 'Você ainda não salvou títulos nesta seção.'
+            : 'Nenhum resultado encontrado.';
       }
     } catch {
       if (epoch === loadId) problem($('#status'), () => catalog(cursor));
@@ -385,14 +492,25 @@
     $('#search-bar').hidden = next !== 'search';
     $('#saved').hidden = !['favorites', 'watchlist'].includes(view);
     if (!$('#saved').hidden)
-      choices($('#saved'), [['watchlist', 'Salvos'], ['favorites', 'Favoritos']], next, navigate);
+      choices(
+        $('#saved'),
+        [
+          ['watchlist', 'Salvos'],
+          ['favorites', 'Favoritos'],
+        ],
+        next,
+        navigate
+      );
     $('#scopes').hidden = $('#saved').hidden && next !== 'search';
     if (!$('#scopes').hidden) {
-      const options = kinds.map(k => [k, labels[k]]);
+      const options = kinds.map((k) => [k, labels[k]]);
       if (next === 'search') options.unshift(['', 'Tudo']);
-      choices($('#scopes'), options, scope, value => { scope = value; catalog(); });
+      choices($('#scopes'), options, scope, (value) => {
+        scope = value;
+        catalog();
+      });
     }
-    document.querySelectorAll('nav button').forEach(btn => {
+    document.querySelectorAll('nav button').forEach((btn) => {
       const chosen = next === 'favorites' ? 'watchlist' : next;
       if (btn.dataset.view === chosen) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
@@ -410,9 +528,13 @@
     $('nav').append(tab);
   }
   $('#search').onclick = () => navigate(view === 'search' ? previous : 'search');
-  $('#category').onchange = event => { category = event.target.value; catalog(); };
+  $('#category').onchange = (event) => {
+    category = event.target.value;
+    catalog();
+  };
   $('#query').oninput = () => {
     clearTimeout(typing);
+    clearTimeout(poll);
     ++loadId;
     typing = setTimeout(() => catalog(), 300);
   };
@@ -421,6 +543,7 @@
     beforeSheet = document.activeElement;
     $('#contents').replaceChildren();
     $('#modal').hidden = false;
+    $('#app').inert = true;
     document.body.classList.add('dialog');
     $('#sheet').scrollTop = 0;
     $('#sheet .close').focus({ preventScroll: true });
@@ -430,12 +553,15 @@
     if ($('#modal').hidden) return false;
     ++sheetId;
     $('#modal').hidden = true;
+    $('#app').inert = false;
     document.body.classList.remove('dialog');
     beforeSheet?.focus({ preventScroll: true });
     return true;
   }
   $('#sheet .close').onclick = dismiss;
-  $('#modal').onclick = event => { if (event.target === $('#modal')) dismiss(); };
+  $('#modal').onclick = (event) => {
+    if (event.target === $('#modal')) dismiss();
+  };
   $('#profile').onclick = () => {
     showSheet();
     const heading = el('h1', '', 'Minha conta');
@@ -452,7 +578,10 @@
   };
   function saveControls(item, container) {
     const initial = {};
-    for (const [key, prop] of [['favorites', 'favorite'], ['watchlist', 'listed']]) {
+    for (const [key, prop] of [
+      ['favorites', 'favorite'],
+      ['watchlist', 'listed'],
+    ]) {
       const toggle = button('save', labels[key], key, async () => {
         const enabled = toggle.getAttribute('aria-pressed') !== 'true';
         toggle.disabled = true;
@@ -462,15 +591,18 @@
           item[prop] = enabled;
           if (view === key) catalog();
           notify((enabled ? 'Adicionado a ' : 'Removido de ') + labels[key]);
-        } catch { notify('Não foi possível alterar a lista.'); }
-        finally { toggle.disabled = false; }
+        } catch {
+          notify('Não foi possível alterar a lista.');
+        } finally {
+          toggle.disabled = false;
+        }
       });
       toggle.setAttribute('aria-pressed', String(!!item[prop]));
       toggle.disabled = typeof item[prop] !== 'boolean';
       initial[prop] = toggle;
       container.append(toggle);
     }
-    return info => {
+    return (info) => {
       for (const [prop, toggle] of Object.entries(initial)) {
         if (typeof item[prop] === 'boolean') continue;
         toggle.setAttribute('aria-pressed', String(!!info[prop]));
@@ -481,38 +613,59 @@
   function details(item, autoplay = false) {
     const epoch = showSheet();
     const root = $('#contents');
-    const channel = item.kind === 'live', grouped = !!(item.episodeCount && item.seriesTitle);
+    const channel = item.kind === 'live',
+      grouped = !!(item.episodeCount && item.seriesTitle);
     const summary = el('div', 'summary');
     const text = el('div');
     const heading = el('h1', '', caption(item).title);
     heading.id = 'sheet-title';
     const meta = el('p', '', [caption(item).year, caption(item).category].filter(Boolean).join(' · '));
-    text.append(el('small', 'eyebrow', channel ? 'Canal' : item.kind === 'series' ? 'Série' : 'Filme'), heading, meta);
+    text.append(
+      el('small', 'eyebrow', channel ? 'Canal' : item.kind === 'series' ? 'Série' : 'Filme'),
+      heading,
+      meta
+    );
     summary.append(art(item, true), text);
     const resume = resumeFor(item);
     let first = null;
-    const play = button('primary wide', resume ? 'Continuar  ·  ' + time(resume.resumeAt) : 'Assistir', 'play',
-      () => player.play(resume || first || item));
+    const play = button(
+      'primary wide',
+      resume ? 'Continuar  ·  ' + time(resume.resumeAt) : 'Assistir',
+      'play',
+      () => player.play(resume || first || item)
+    );
     play.disabled = grouped && !resume;
     const actions = el('div', 'save-actions');
     const sync = saveControls(item, actions);
     if (resume) actions.append(button('save', 'Do início', 'restart', () => player.play(resume, true)));
     const description = el('div', 'synopsis');
     root.append(summary, play, actions, description);
-    api(itemPath(item) + '/info', null, 32000).then(info => {
-      if (sheetId !== epoch) return;
-      sync(info);
-      if (!info.available) return;
-      meta.textContent = [info.year || caption(item).year, info.genre || caption(item).category,
-        info.durationMinutes ? info.durationMinutes + ' min' : '', info.rating ? '★ ' + info.rating : ''].filter(Boolean).join('  ·  ');
-      if (info.synopsis) description.append(el('p', '', info.synopsis));
-    }).catch(() => { if (epoch === sheetId) sync({}); });
+    api(itemPath(item) + '/info', null, 32000)
+      .then((info) => {
+        if (sheetId !== epoch) return;
+        sync(info);
+        if (!info.available) return;
+        meta.textContent = [
+          info.year || caption(item).year,
+          info.genre || caption(item).category,
+          info.durationMinutes ? info.durationMinutes + ' min' : '',
+          info.rating ? '★ ' + info.rating : '',
+        ]
+          .filter(Boolean)
+          .join('  ·  ');
+        if (info.synopsis) description.append(el('p', '', info.synopsis));
+      })
+      .catch(() => {
+        if (epoch === sheetId) sync({});
+      });
     if (channel) {
-      api(itemPath(item) + '/epg', null, 30000).then(guide => {
-        if (sheetId !== epoch || !guide.available) return;
-        if (guide.current?.title) description.append(el('p', '', 'Agora · ' + guide.current.title));
-        if (guide.next?.title) description.append(el('p', '', 'A seguir · ' + guide.next.title));
-      }).catch(() => {});
+      api(itemPath(item) + '/epg', null, 30000)
+        .then((guide) => {
+          if (sheetId !== epoch || !guide.available) return;
+          if (guide.current?.title) description.append(el('p', '', 'Agora · ' + guide.current.title));
+          if (guide.next?.title) description.append(el('p', '', 'A seguir · ' + guide.next.title));
+        })
+        .catch(() => {});
     }
     if (!grouped) return;
     const seasons = el('select');
@@ -534,9 +687,14 @@
         if (epoch !== sheetId || task !== revision) return;
         if (!season && !cursor && data.seasons?.length) {
           const options = data.seasons;
-          for (const row of options) seasons.add(new Option(row.season == null ? 'Outros episódios' : 'Temporada ' + row.season,
-            String(row.season ?? 'unknown')));
-          const initial = options.find(row => row.season === 1) || options[0];
+          for (const row of options)
+            seasons.add(
+              new Option(
+                row.season == null ? 'Outros episódios' : 'Temporada ' + row.season,
+                String(row.season ?? 'unknown')
+              )
+            );
+          const initial = options.find((row) => row.season === 1) || options[0];
           seasons.value = String(initial.season ?? 'unknown');
           picker.hidden = false;
           if (data.seasons.length > 1) return load(seasons.value);
@@ -544,7 +702,8 @@
         if (!first && data.items.length) {
           first = data.items[0];
           play.disabled = false;
-          if (!resume) play.lastChild.textContent = 'Assistir  ·  ' + (episodeName(first) || 'Primeiro episódio');
+          if (!resume)
+            play.lastChild.textContent = 'Assistir  ·  ' + (episodeName(first) || 'Primeiro episódio');
           if (autoplay) {
             autoplay = false;
             player.play(first);
@@ -559,13 +718,17 @@
           episodes.append(epButton);
         }
         more.replaceChildren();
-        if (data.next) more.append(button('secondary', 'Mais episódios', 'down', () => load(season, data.next)));
+        if (data.next)
+          more.append(button('secondary', 'Mais episódios', 'down', () => load(season, data.next)));
         if (!episodes.childElementCount) more.textContent = 'Nenhum episódio disponível.';
       } catch {
         if (epoch === sheetId && task === revision) problem(more, () => load(season, cursor));
       }
     }
-    seasons.onchange = () => load(seasons.value);
+    seasons.onchange = () => {
+      autoplay = false;
+      load(seasons.value);
+    };
     load();
   }
 

@@ -7,7 +7,6 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
-import android.view.ViewGroup;
 import android.webkit.*;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -53,23 +52,29 @@ public final class MobileActivity extends Activity {
             v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            TextView message = new TextView(this);
-            message.setText("Atualize o Android System WebView pela Play Store para abrir o Seven TV.");
-            message.setTextColor(Color.WHITE);
-            message.setGravity(android.view.Gravity.CENTER);
-            message.setPadding(48, 48, 48, 48);
-            root.addView(message);
-            return;
-        }
         initWeb();
+    }
+
+    private void showWebViewUpdate() {
+        TextView message = new TextView(this);
+        message.setText(R.string.update_webview);
+        message.setTextColor(Color.WHITE);
+        message.setGravity(android.view.Gravity.CENTER);
+        message.setPadding(48, 48, 48, 48);
+        root.addView(message);
+    }
+
+    // Only packaged scripts execute. CSP rejects inline code, frames and cross-origin requests.
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private static void enableCatalog(WebSettings settings) {
+        settings.setJavaScriptEnabled(true);
     }
 
     private void initWeb() {
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(9,8,17));
         WebSettings settings = web.getSettings();
-        settings.setJavaScriptEnabled(true);
+        enableCatalog(settings);
         settings.setDomStorageEnabled(true);
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccess(false);
@@ -77,12 +82,29 @@ public final class MobileActivity extends Activity {
         settings.setUserAgentString(settings.getUserAgentString() + " SevenTV Android Mobile");
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
-        WebViewCompat.addWebMessageListener(web, "SevenNative", Collections.singleton(SITE),
-            (view, message, origin, mainFrame, reply) -> {
-                if (!mainFrame || !ENTRY.equals(view.getUrl())) return;
-                command(message.getData());
-            });
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "SevenNative", Collections.singleton(SITE),
+                (view, message, origin, mainFrame, reply) -> {
+                    if (!mainFrame || !ENTRY.equals(view.getUrl()) ||
+                            message.getType() != androidx.webkit.WebMessageCompat.TYPE_STRING) return;
+                    command(message.getData());
+                });
+        } else {
+            web.destroy();
+            web = null;
+            showWebViewUpdate();
+            return;
+        }
         web.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                root.removeView(view);
+                web = null;
+                if (cinema != null) cinema.finish("close");
+                view.destroy();
+                recreate();
+                return true;
+            }
+
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return true;
             }
@@ -120,7 +142,7 @@ public final class MobileActivity extends Activity {
                     try { startActivity(new Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://seven-tv-two.vercel.app/assinar.html")).addCategory(Intent.CATEGORY_BROWSABLE)); }
                     catch (android.content.ActivityNotFoundException e) {
-                        Toast.makeText(this, "Abra o site do Seven TV para assinar.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, R.string.plans_unavailable, Toast.LENGTH_LONG).show();
                     }
                     return;
                 case "flush":
