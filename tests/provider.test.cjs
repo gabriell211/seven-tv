@@ -4,7 +4,7 @@ const {Readable}=require('node:stream'),{EventEmitter}=require('node:events');
 const {randomBytes}=require('node:crypto');
 const {createVault}=require('../backend/provider/vault.cjs');
 const {parseM3u,sameCredentials}=require('../backend/provider/m3u.cjs');
-const {createProviderNetwork,publicAddress}=require('../backend/provider/network.cjs');
+const {createProviderNetwork,publicAddress,ProviderError}=require('../backend/provider/network.cjs');
 const {createProviderService}=require('../backend/provider/service.cjs');
 const {cursorFrom}=require('../backend/provider/store.cjs');
 const playlist='#EXTM3U\n#EXTINF:-1 group-title="Canal, notícias",Canal de teste\nhttps://media.test/demo/pass/123\n#EXTINF:-1 group-title="Drama",Série de teste S01 E02\nhttps://media.test/series/demo/pass/45.mp4\n';
@@ -369,4 +369,116 @@ test('cancellation, denials, throttling and Retry-After prevent automatic replay
   setImmediate(()=>controller.abort());
   await assert.rejects(result,{code:'unavailable'});
   assert.equal(f.calls.length,2);
+});
+
+test('a signed live relay is restricted to a direct hop, the same channel and an exact approved public endpoint', async () => {
+  const src = 'http://media.test:8080/account1/password1/123';
+  const origin = 'http://93.184.216.34:8080';
+  const target = origin + '/live/account1/password1/123.ts?token=abcdefghijklmnopqrst';
+  const config = { ...dynamicConfig, dynamicMediaOrigins: ['http://media.test:8080'], liveRelayOrigins: [origin] };
+  for (const url of [src, src + '.ts', src.replace('/account1', '/live/account1')]) {
+    const f = networkFixture([redirect(target), transport], undefined, config);
+    (await f.network.open(url)).destroy();
+    assert.equal(f.calls.length, 2);
+    assert.throws(() => f.network.validate(target, 'media'), {code: 'destination'});
+  }
+  for (const bad of [
+    target.replace('123.ts', '345.ts'), target.replace('8080', '80'),
+    target.replace('.34:', '.35:'), target.replace('live/', 'movie/'),
+    target.replace('token=', 'other='), target + '&foo=1', target.split('?')[0],
+  ]) {
+    const f = networkFixture([redirect(bad)], undefined, config);
+    await assert.rejects(f.network.open(src), { code: 'destination' });
+    assert.equal(f.calls.length, 1);
+  }
+  for (const steps of [[redirect(target), redirect(liveEdge)], [redirect(liveEdge), redirect(target)]]) {
+    const f = networkFixture(steps, undefined, config);
+    await assert.rejects(f.network.open(src), { code: 'destination' });
+    assert.equal(f.calls.length, 2);
+  }
+  for (const bad of ['http://localhost', 'http://127.0.0.1:8080', 'https://10.1.1.1', 'http://[::1]', origin+'/live', origin+'1']) {
+    assert.throws(() => networkFixture([], undefined, { ...config, liveRelayOrigins: [bad] }));
+  }
+  const untrusted = networkFixture([redirect(target)], undefined, {...config, liveRelayOrigins: []});
+  await assert.rejects(untrusted.network.open(src), { code: 'destination' });
+  const html = networkFixture([redirect(target), { status: 200, headers: { 'content-type': 'text/html' } }], undefined, config);
+  await assert.rejects(html.network.open(src), { code: 'stream' });
+});
+
+const discoverSource = 'http://media.test:8080';
+const discoverStream = discoverSource + '/account1/password1/123';
+const discoveryConfig = {
+  ...dynamicConfig, dynamicMediaOrigins: [discoverSource], liveDiscoveryOrigins: [discoverSource],
+};
+const relayA = 'http://93.184.216.34:8080/live/account1/password1/123.ts?token=abcdefghijklmnopqrst';
+const relayB = relayA.replace('.34:', '.35:');
+const renewed = (url) => url.replace('abcdefghijklmnopqrst', '1234567890abcdefghij');
+
+test('live IP rotation asks only the source over pinned TLS, per stream and per request', async () => {
+  const f = networkFixture([
+    redirect(relayA), redirect(renewed(relayA)), transport,
+    redirect(relayB), redirect(renewed(relayA)), redirect(renewed(relayB)), transport,
+    redirect(relayA), {status: 403},
+  ], async () => [{address:'93.184.216.80', family:4}], discoveryConfig);
+  for (const target of [relayA, relayB]) {
+    (await f.network.open(discoverStream, {live:true})).destroy();
+    assert.equal(f.calls.at(-1).url.href, target);
+    assert.throws(() => f.network.validate(target, 'media'), {code:'destination'});
+  }
+  await assert.rejects(f.network.open(discoverStream, {live:true}), {code:'denied',status:403});
+  assert.deepEqual(f.calls.map(x => x.options.method),
+    ['GET','HEAD','GET','GET','HEAD','HEAD','GET','GET','HEAD']);
+  for (const {url,options} of f.calls.filter(x=>x.options.method==='HEAD')) {
+    assert.equal(url.href, 'https://media.test/account1/password1/123');
+    assert.equal(options.rejectUnauthorized, true);
+    assert.equal(options.headers.Range, undefined);
+    options.lookup(url.hostname, {}, (error, address) => {
+      assert.ifError(error);
+      assert.equal(address, '93.184.216.80');
+    });
+  }
+});
+
+test('unconfirmed, changed and indirect destinations never receive the login', async () => {
+  for (const steps of [
+    [redirect(relayB), redirect(relayB)], [redirect(relayA.replace('123.ts', '456.ts'))],
+    [redirect(relayA.replace('password1', 'other'))], [redirect(relayA.replace('8080', '80'))],
+    [redirect(relayA.replace('93.184.216.34', '10.1.0.1'))], [redirect(relayA.replace('93.184.216.34', 'fake.test'))],
+    [redirect(relayA.replace('http:', 'https:'))], [redirect(relayA.replace('token=', 'key='))],
+    [redirect(relayA + '&token=abcdefghijklmnopqrst')], [redirect(relayA + '#fragment')],
+    [redirect(relayA.replace('http://','http://someone@'))], [redirect('/next')],
+    [{status: 200}], [{status: 401}], [{status: 429}], [{status: 503}],
+  ]) {
+    const logs = [];
+    const f = networkFixture([redirect(relayA), ...steps], undefined, {...discoveryConfig, logger:x=>logs.push(x)});
+    await assert.rejects(f.network.open(discoverStream, {live:true}), ProviderError);
+    assert.ok(f.calls.every(call => call.url.hostname === 'media.test'));
+    assert.doesNotMatch(logs.join(' '), /account1|password1|token|abcdefghijkl/);
+  }
+  for (const bad of [redirect(liveEdge), {status:200,headers:{'content-type':'text/html'}}]) {
+    const f = networkFixture([redirect(relayA),redirect(renewed(relayA)),bad], undefined, discoveryConfig);
+    await assert.rejects(f.network.open(discoverStream, {live:true}), ProviderError);
+    assert.equal(f.calls.length,3);
+  }
+});
+
+test('discovery is opt-in and isolated to live playback without promoting a relay', async () => {
+  for (const opts of [{}, {live:false}, {live:true,method:'HEAD'}, {live:true,range:'bytes=0-'}]) {
+    const f = networkFixture([redirect(relayA)], undefined, discoveryConfig);
+    await assert.rejects(f.network.open(discoverStream, opts), {code:'destination'});
+    assert.equal(f.calls.length,1);
+  }
+  const disabled = networkFixture([redirect(relayA)], undefined, {...discoveryConfig,liveDiscoveryOrigins:[]});
+  await assert.rejects(disabled.network.open(discoverStream,{live:true}),{code:'destination'});
+  const nested = networkFixture([redirect(liveEdge),redirect(relayA)], undefined, discoveryConfig);
+  await assert.rejects(nested.network.open(discoverStream,{live:true}),{code:'destination'});
+  assert.equal(nested.calls.length,2);
+  const known = networkFixture([redirect(relayA),transport],undefined,{
+    ...discoveryConfig,liveRelayOrigins:[new URL(relayA).origin],
+  });
+  (await known.network.open(discoverStream,{live:true})).destroy();
+  assert.deepEqual(known.calls.map(x=>x.options.method),['GET','GET']);
+  for (const invalid of ['other', ['*'], ['https://media.test'], ['http://media.test:8081'], ['http://127.0.0.1']]) {
+    assert.throws(()=>networkFixture([],undefined,{...discoveryConfig,liveDiscoveryOrigins:invalid}));
+  }
 });

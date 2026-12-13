@@ -204,3 +204,32 @@ test('Continue Watching keeps only the last episode actually watched per series,
  await store.progress(account,second.id,140,1800);
  assert.equal((await recent())[0].id,second.id);
 });
+
+test('live rendition stays within the channel, generation, origin, category and account', {skip:!connectionString}, async t=>{
+ const {Pool}=require('../../backend/node_modules/pg');
+ const {createVault}=require('../../backend/provider/vault.cjs');
+ const {createProviderStore}=require('../../backend/provider/store.cjs');
+ assert.match(new URL(connectionString).pathname,/^\/seven_tv_test(?:_[a-z0-9]+)?$/);
+ const pool=new Pool({connectionString,max:3});t.after(()=>pool.end());
+ const store=createProviderStore(pool,createVault(randomBytes(32)));
+ const a=randomUUID(),b=randomUUID(),credentials={username:'demo',password:'private'};
+ const cookie=await store.issue(a,credentials);await store.issue(b,credentials);
+ const channel=(title,category='Esportes',host='media.test')=>({
+  title,kind:'live',extension:'ts',category,url:'https://'+host+'/'+randomUUID()+'.ts'
+ });
+ const hd=channel('Canal 1 HD'),plus=channel('Canal 1 HD+');
+ await store.import(a,[hd,plus,channel('Canal 1 SD','Local'),channel('Canal 2 HD+'),channel('Canal 1 FHD','Esportes','other.test'),channel('Canal 1 UHD')]);
+ await store.import(b,[channel('Canal 1 HD+'),channel('Canal 1 SD')]);
+ const account=await store.find(cookie);
+ const items=(await store.list(account,{kind:'live'})).items;
+ const get=title=>items.find(x=>x.title===title);
+ const selected=await store.item(account,get(hd.title).id);
+ assert.equal(await store.liveAlternate(account,selected),plus.url);
+ await pool.query('INSERT INTO seven_tv_provider_exclusions(account_id,item_id,status) VALUES ($1,$2,403)',[a,get(plus.title).id]);
+ const uhd=await store.item(account,get('Canal 1 UHD').id);
+ assert.equal(await store.liveAlternate(account,selected),uhd.url);
+ await pool.query('INSERT INTO seven_tv_provider_exclusions(account_id,item_id,status) VALUES ($1,$2,403)',[a,uhd.id]);
+ assert.equal(await store.liveAlternate(account,selected),null);
+ await store.import(a,[hd]);
+ assert.equal(await store.liveAlternate(account,selected),null);
+});

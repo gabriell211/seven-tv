@@ -26,3 +26,27 @@ test('invalid or oversized upstream data never fabricates metadata and stale cac
  for(const value of ['<html>Access denied</html>','x'.repeat(200)]){const f=fixture(()=>value,{maxBytes:100});t.after(()=>f.meta.close());assert.deepEqual(await f.meta.get({id:'a'},item),{available:false})}
  const f=fixture(()=>{throw Error('offline')});t.after(()=>f.meta.close());f.cache.set('a:movie:movie',{expires:0,data:{available:true,synopsis:'Cópia anterior'}});assert.equal((await f.meta.get({id:'a'},item)).synopsis,'Cópia anterior');
 });
+
+test('cached guide advances to the next show without another provider request', async t => {
+  let now = 1800000000;
+  const f = fixture(url => {
+    assert.equal(url.searchParams.get('action'), 'get_short_epg');
+    assert.equal(url.searchParams.get('stream_id'), '123');
+    assert.equal(url.searchParams.get('limit'), '8');
+    return { epg_listings: ['Jornal', 'Esportes', 'Cinema'].map((title, index) => ({
+      title, start_timestamp: now + index * 30, stop_timestamp: now + (index + 1) * 30,
+    })) };
+  }, { clock: () => now * 1000 });
+  t.after(() => f.meta.close());
+  const account = {id: 'a', generation: 'g'};
+  const item = {kind: 'live', url: 'https://media.test/live/u/p/123.ts'};
+  const guide = await f.meta.guide(account, item);
+  assert.equal(guide.current.title, 'Jornal');
+  assert.deepEqual(guide.upcoming.map(show => show.title), ['Esportes', 'Cinema']);
+  now += 30;
+  const updated = await f.meta.guide(account, item);
+  assert.equal(updated.current.title, 'Esportes');
+  assert.equal(updated.next.title, 'Cinema');
+  assert.equal(f.calls, 1);
+  assert.deepEqual((await f.meta.guide(account, {...item, kind:'movies'})).upcoming, []);
+});
