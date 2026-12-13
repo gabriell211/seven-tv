@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const source=fs.readFileSync(require.resolve('../apps/web/tv.js'),'utf8');
 const css=fs.readFileSync(require.resolve('../apps/web/tv.css'),'utf8');
-const functions=source.slice(source.indexOf('function canHideLiveControls(){'),source.indexOf('function syncLiveControls(){'));
+const functions=source.slice(source.indexOf('function canHideLiveControls('),source.indexOf('function syncLiveControls('));
 function fixture(){
  const classes=new Set(),timers=new Map();let next=0,active=true,fullscreen=false,focus=0;
  const button={},stage={classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k)},contains:el=>el===button};

@@ -28,6 +28,11 @@ jobs:
           fi
       - run: find apps/web backend -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
       - run: node --test tests/*.test.cjs
+      - name: TV navigation and playback in Chrome
+        run: |
+          npm ci --prefix backend --ignore-scripts --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/tv-browser" --ignore-scripts --no-audit --no-fund playwright-core@1.55.1
+          NODE_PATH="$RUNNER_TEMP/tv-browser/node_modules" TV_CHROMIUM="$(command -v google-chrome)" node --test tests/browser/*.cjs
       - run: python3 tests/tv_package_test.py
       - run: python3 scripts/prepare_tv.py
       - run: SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_tv.py

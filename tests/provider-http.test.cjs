@@ -108,7 +108,45 @@ test('MP4 opens directly without probing, streams range bytes, and rejects unaut
  assert.equal(response.status,206);assert.equal(response.headers.get('content-range'),'bytes 0-4/10');assert.equal(await response.text(),'video');assert.deepEqual(calls,['bytes=0-4']);
 });
 test('unsatisfiable media range is forwarded without pretending it is playable',async t=>{
- const logs=[],request=await fixture(t,{logger:line=>logs.push(line),network:{open:async()=>{const r=Readable.from([]);r.statusCode=416;r.headers={'content-range':'bytes */100'};return r}}});
+ const logs=[],request=await fixture(t,{logger:line=>logs.push(line),network:{open:async()=>{const r=Readable.from(['denied']);r.statusCode=416;r.headers={'content-range':'bytes */100','content-length':'6'};return r}}});
  const response=await request('/api/provider/items/'+id+'/media',{headers:{Cookie:'owner',Range:'bytes=200-'}});
- assert.equal(response.status,416);assert.equal(response.headers.get('content-range'),'bytes */100');assert.deepEqual(logs,['seven_tv_provider_playback_media_range_416']);
+ assert.equal(response.status,416);assert.equal(response.headers.get('content-length'),'0');assert.equal(await response.text(),'');assert.equal(response.headers.get('content-range'),'bytes */100');assert.deepEqual(logs,['seven_tv_provider_playback_media_range_416']);
+});
+
+test('partial event playlist duration cannot replace a resumable position',async t=>{
+ const store={find:async()=>({id:'owner'}),item:async()=>({id,kind:'series',extension:'mkv'})};
+ const request=await fixture(t,{store});
+ const response=await request('/api/provider/items/'+id+'/progress',{
+  method:'POST',headers:{Cookie:'owner','Content-Type':'application/json'},
+  body:JSON.stringify({position:20,duration:24,completed:false})
+ });
+ assert.equal(response.status,422);
+});
+
+test('device recovery rejects another origin and rate-limits before invoking the proof verifier',async t=>{
+ const request=await fixture(t,{deviceLimit:()=>false,devices:{resume(){throw Error('unexpected')},challenge(){throw Error('unexpected')}}});
+ for(const name of ['challenge','resume']){
+  const path='/api/provider/'+name;
+  const options={method:'POST',headers:{'Content-Type':'application/json'},body:'{}'};
+  assert.equal((await request(path,{...options,headers:{...options.headers,Origin:'https://forged.test'}})).status,403);
+  assert.equal((await request(path,options)).status,429);
+ }
+});
+
+test('conversion respects item, session, mode and refuses live streams',async t=>{
+ const calls=[];
+ const request=await fixture(t,{
+  store:{find:async h=>h?{id:'test',sessionId:h}:null,item:async(a,id)=>({id,kind:a.sessionId==='live'?'live':'series',extension:'mp4'})},
+  network:{open:async()=>{throw new ProviderError('denied',403)}},
+  hls:{start:async(a,item)=>{calls.push([a.sessionId,item.compatibility]);return id}}
+ });
+ const endpoint='/api/provider/items/'+id,attempt='a'.repeat(24);
+ const play=(session,mode)=>request(endpoint+'/play?attempt='+attempt+'&mode='+mode,{method:'POST',headers:{Cookie:session}});
+ assert.equal((await play('live','tv')).status,422);
+ assert.equal((await play('owner','other')).status,422);
+ assert.equal((await play('owner','check')).status,415);
+ assert.equal((await request(endpoint+'/media?attempt='+attempt,{headers:{Cookie:'owner'}})).status,502);
+ assert.equal((await (await play('owner','tv')).json()).code,'provider_denied');
+ assert.equal((await play('other','tv')).status,200);
+ assert.deepEqual(calls,[['other',true]]);
 });

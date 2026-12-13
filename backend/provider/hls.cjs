@@ -7,14 +7,25 @@ const {validatePlaylist}=require('../live/hls.cjs');
 const {observeManifest}=require('./live-status.cjs');
 const {parseRange}=require('../playback/media.cjs');
 const {ProviderError}=require('./network.cjs');
+const {openVodInput}=require('./vod-input.cjs');
 const HEADERS={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'};
 const MIN_FREE_BYTES=1024*1024*1024;
-function ffmpegArgs(item,dir){
+function ffmpegArgs(item,dir,input){
  const live=item.kind==='live';
- const args=['-hide_banner','-loglevel','error','-nostdin','-protocol_whitelist','pipe'];
+ const convert=!live&&item.compatibility===true;
+ if(input&&(!convert||item.extension!=='mp4'||!/^http:\/\/127\.0\.0\.1:\d{1,5}\/[a-f0-9-]{36}\.mp4$/.test(input)))throw new ProviderError('destination');
+ const args=['-hide_banner','-loglevel','error','-nostdin','-protocol_whitelist',input?'http,tcp':'pipe'];
  // Live follows the source clock; VOD reads ahead for a seekable event playlist.
  if(live)args.push('-re','-f','mpegts');else args.push('-readrate','2');
- args.push('-i','pipe:0','-map','0:v:0','-map','0:a:0?','-c:v','copy','-c:a','aac','-b:a','128k','-f','hls','-hls_time','4');
+ if(input)args.push('-f','mov','-enable_drefs','0','-use_absolute_path','0','-rw_timeout','20000000');
+ if(convert)args.push('-threads','2','-filter_threads','1');
+ args.push('-i',input||'pipe:0','-map','0:v:0','-map','0:a:0?');
+ if(convert){
+  args.push('-c:v','libx264','-preset','veryfast','-threads','2','-pix_fmt','yuv420p','-profile:v','main',
+   '-vf',"scale=w='min(iw,1280)':h='min(ih,720)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+   '-fpsmax','30','-crf','22','-maxrate','3500k','-bufsize','7000k','-force_key_frames','expr:gte(t,n_forced*4)','-ac','2','-ar','48000');
+ }else args.push('-c:v','copy');
+ args.push('-c:a','aac','-b:a','128k','-f','hls','-hls_time','4');
  if(live)args.push('-hls_list_size','8','-hls_flags','delete_segments+temp_file');
  else args.push('-hls_playlist_type','event','-hls_flags','temp_file');
  args.push('-hls_segment_filename',path.join(dir,'seg-%d.ts'),path.join(dir,'index.m3u8'));
@@ -23,7 +34,16 @@ function ffmpegArgs(item,dir){
 function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=6*1024**3,freeSpace=async dir=>{const stat=await fs.statfs(dir);return stat.bavail*stat.bsize},spawnImpl=spawn,clock=Date.now}={}){
  if(!path.isAbsolute(directory)||!Number.isSafeInteger(maxVodBytes)||maxVodBytes<1024**3||maxVodBytes>16*1024**3)throw Error('Invalid provider HLS storage');
  const root=path.resolve(directory);
- const jobs=new Map(),pendingAccounts=new Set();let closing=false,pendingReservations=0,pendingJobs=0,storageReady;
+ const jobs=new Map(),pendingAccounts=new Set();let closing=false,pendingReservations=0,pendingJobs=0,converting=false,storageReady;
+ function owns(job,account){
+  return !!job && job.accountId===account.id && job.sessionId===account.sessionId;
+ }
+ // An active HLS slot belongs to its session, even on a shared account.
+ function currentJob(account){
+  const job=[...jobs.values()].find(entry=>entry.accountId===account.id);
+  if(pendingAccounts.has(account.id)||(job&&!owns(job,account)))throw new ProviderError('busy');
+  return job;
+ }
  async function ensureStorage(){
   if(!storageReady)storageReady=(async()=>{
    await fs.mkdir(root,{recursive:true,mode:0o700});
@@ -57,10 +77,12 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
  return {
   async start(account,item){
    if(closing)throw new ProviderError('busy');
-   const current=[...jobs.values()].find(j=>j.accountId===account.id);
-   if(current?.itemId===item.id&&!current.failed){current.touched=clock();await current.ready;return current.id}
+   const current=currentJob(account),convert=item.kind!=='live'&&item.compatibility===true;
+   if(current?.itemId===item.id&&current.convert===convert&&!current.failed){current.touched=clock();await current.ready;return current.id}
    if(current)await stop(current);
    if(jobs.size+pendingJobs>=maxJobs||pendingAccounts.has(account.id))throw new ProviderError('busy');
+   if(convert&&(converting||[...jobs.values()].some(job=>job.convert)))throw new ProviderError('busy');
+   if(convert)converting=true;
    pendingJobs++;pendingAccounts.add(account.id);
    const vod=item.kind!=='live';
    const reserved=[...jobs.values()].filter(j=>j.kind!=='live'&&!j.stopping).length*maxVodBytes+pendingReservations;
@@ -71,32 +93,40 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
     if(closing)throw new ProviderError('busy');
     if(vod&&await freeBytes()-reserved<maxVodBytes+MIN_FREE_BYTES)throw new ProviderError('busy');
     if(closing)throw new ProviderError('busy');
-    job={id:randomUUID(),accountId:account.id,sessionId:account.sessionId,itemId:item.id,kind:item.kind,touched:clock(),controller:new AbortController()};jobs.set(job.id,job);
-   }finally{if(vod)pendingReservations-=maxVodBytes;pendingJobs--;pendingAccounts.delete(account.id)}
+    job={id:randomUUID(),convert,accountId:account.id,sessionId:account.sessionId,itemId:item.id,kind:item.kind,touched:clock(),controller:new AbortController()};jobs.set(job.id,job);
+   }finally{if(convert)converting=false;if(vod)pendingReservations-=maxVodBytes;pendingJobs--;pendingAccounts.delete(account.id)}
    job.ready=(async()=>{
     try{
-     job.dir=await fs.mkdtemp(path.join(root,'seven-tv-hls-'));await fs.chmod(job.dir,0o700);
-     job.response=await network.open(item.url,{kind:'media',signal:job.controller.signal});
-     if(job.response.statusCode!==200)throw new ProviderError();
-     const args=ffmpegArgs(item,job.dir);
-     // Upstream URLs and credentials never enter the child process arguments.
-     job.child=spawnImpl('ffmpeg',args,{stdio:['pipe','ignore','ignore'],windowsHide:true});
-     job.child.on('error',()=>{job.failed=true;job.response.destroy()});
-     job.child.on('exit',code=>{if(code!==0)job.failed=true;job.response.destroy()});
-     job.pipe=pipeline(job.response,job.child.stdin).catch(()=>{});
+     job.dir=await fs.mkdtemp(path.join(root,'seven-tv-hls-'));
+     if(job.stopping){await fs.rm(job.dir,{recursive:true,force:true});throw new ProviderError('stream')}
+     await fs.chmod(job.dir,0o700);
+     if(convert&&item.extension==='mp4'){
+      job.input=await openVodInput(network,item.url,job.controller.signal);
+     }else{
+      job.response=await network.open(item.url,{kind:'media',signal:job.controller.signal});
+      if(job.response.statusCode!==200)throw new ProviderError();
+     }
+     if(job.stopping){job.response?.destroy();job.input?.close();throw new ProviderError('stream')}
+     const args=ffmpegArgs(item,job.dir,job.input?.url);
+     // The source and its credentials stay in the provider client.
+     job.child=spawnImpl('ffmpeg',args,{stdio:[job.input?'ignore':'pipe','ignore','ignore'],windowsHide:true});
+     function finished(code){if(code!==0)job.failed=true;job.response?.destroy();job.input?.close()}
+     job.child.on('error',()=>finished(-1));
+     job.child.on('exit',finished);
+     if(job.response)job.pipe=pipeline(job.response,job.child.stdin).catch(()=>{});
      const deadline=clock()+30000;
      while(clock()<deadline&&!job.failed&&!job.stopping){
       try{const manifest=validatePlaylist(await fs.readFile(path.join(job.dir,'index.m3u8'),'utf8'));if(job.kind==='live')job.observation=observeManifest(null,manifest,clock());return}catch{}
       await wait(200);
      }
-     throw new ProviderError('stream');
+     throw job.input?.failure()||new ProviderError('stream');
     }catch(error){job.failed=true;await stop(job);throw error instanceof ProviderError?error:new ProviderError('stream')}
    })();
    await job.ready;return job.id;
   },
   async status(account,id){
    const job=jobs.get(id);
-   if(!job||job.accountId!==account.id||job.sessionId!==account.sessionId||job.kind!=='live')return null;
+   if(!owns(job,account)||job.kind!=='live')return null;
    if(job.failed||job.stopping)return {state:'interrupted'};
    let file;
    try{
@@ -109,7 +139,7 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
   },
   async serve(req,res,account,id,name){
    const job=jobs.get(id);
-   if(!job||job.accountId!==account.id||job.failed||!(name==='index.m3u8'||/^seg-\d{1,15}\.ts$/.test(name)))return false;
+   if(!owns(job,account)||job.failed||!(name==='index.m3u8'||/^seg-\d{1,15}\.ts$/.test(name)))return false;
    job.touched=clock();let file;
    try{
     file=await fs.open(path.join(job.dir,name),constants.O_RDONLY|constants.O_NOFOLLOW);
@@ -125,9 +155,9 @@ function createProviderHls({network,maxJobs=4,directory=os.tmpdir(),maxVodBytes=
     return true;
    }catch{if(res.headersSent){res.destroy();return true}return false}finally{await file?.close().catch(()=>{})}
   },
-  async stop(account,id){const job=jobs.get(id);if(job&&job.accountId===account.id&&job.sessionId===account.sessionId)await stop(job)},
-  async logout(account){await Promise.all([...jobs.values()].filter(j=>j.accountId===account.id&&j.sessionId===account.sessionId).map(stop))},
-  async prepareDirect(account){await Promise.all([...jobs.values()].filter(j=>j.accountId===account.id).map(stop))},
+  async stop(account,id){const job=jobs.get(id);if(owns(job,account))await stop(job)},
+  async logout(account){await Promise.all([...jobs.values()].filter(j=>owns(j,account)).map(stop))},
+  async prepareDirect(account){await stop(currentJob(account))},
   async close(){closing=true;clearInterval(gc);await Promise.all([...jobs.values()].map(stop))}
  };
 }

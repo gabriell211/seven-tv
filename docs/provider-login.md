@@ -10,6 +10,8 @@ A playlist é lida como stream, com limite de 100 MiB, 500 mil entradas e 16 KiB
 
 Credenciais e URLs de mídia são cifradas com AES-256-GCM e contexto vinculado à conta. A chave fica em um segredo do servidor, fora do Git, com cópia de segurança restrita: perdê-la torna os dados cifrados ilegíveis. Os cookies têm HttpOnly, Secure e SameSite=Strict; o banco armazena apenas o digest do token. Mudar a senha do cliente ao entrar invalida sessões da versão anterior. As credenciais não vão para localStorage, HTML, respostas de catálogo ou URLs do navegador.
 
+O login do fornecedor vale por até 30 dias corridos. O navegador consulta a sessão antes de mostrar o formulário e tenta reconectar se a rede ainda não estiver pronta. Em navegadores com WebCrypto e IndexedDB, o login também guarda localmente uma chave privada não exportável e um comprovante cifrado. Se o cookie sumir, a TV assina um desafio de uso único com validade de um minuto. O servidor confere a assinatura e a sessão original antes de repor o cookie pelo prazo restante. A recuperação não renova a assinatura, não refaz a importação e não ocorre após sair, expirar a sessão ou limpar todos os dados do site. Em aparelho compartilhado, use **Sair** para revogar o acesso.
+
 No Roku, o modo é detectado pela prontidão do backend e apresenta os teclados de usuário e senha; o token fica somente na memória da TV. O ZIP é validado com BrighterScript, mas a execução em aparelho e a certificação continuam exigindo homologação.
 
 O catálogo é atualizado em cada login. Uma interrupção da importação mantém a geração anterior, e o próximo login pode tentar atualizar novamente. O serviço usa uma réplica de backend, duas importações simultâneas e quatro remuxes simultâneos por padrão. SEVEN_TV_PROVIDER_MAX_IMPORTS e SEVEN_TV_PROVIDER_MAX_STREAMS permitem reduzir esses limites conforme a VPS. Filmes remuxados usam um volume em disco separado de `/tmp`: o limite padrão é 6 GiB por sessão, com 1 GiB livre reservado. A admissão considera as sessões simultâneas e interrompe uma sessão que ultrapassa o limite; configure `SEVEN_TV_PROVIDER_HLS_MAX_BYTES` entre 1 e 16 GiB conforme o disco e a taxa das mídias. Pastas órfãs com mais de 24 horas são removidas quando o serviço começa a usá-lo. Uma playlist de centenas de milhares de títulos por cliente exige planejamento de disco, índices e capacidade PostgreSQL. Não carregar o arquivo inteiro no navegador.
@@ -17,6 +19,10 @@ O catálogo é atualizado em cada login. Uma interrupção da importação mant�
 ## Rede e reprodução
 
 A origem da playlist, os hosts aceitos na lista e os destinos de redirecionamento são configurados explicitamente pelo operador. O backend mantém o DNS da origem escolhida; não usa DNS geral como fallback. Redirecionamentos legítimos de mídia podem terminar em IP público. Cada conexão verifica endereços públicos, rejeita respostas DNS mistas e fixa a resolução usada na conexão, impedindo acesso a redes privadas e rebinding. As portas padrão são 80/443; portas adicionais usadas pelo servidor, como 8080, exigem configuração explícita em SEVEN_TV_PROVIDER_PORTS. A porta original dos links é preservada. Cookies e cabeçalhos de autorização do navegador e o token Sigma não são enviados à mídia.
+
+Para fornecedores que alternam domínios de vídeo, `SEVEN_TV_PROVIDER_VOD_RELAYS` aceita uma lista JSON de origens exatas já autorizadas, incluindo esquema e porta quando não for a padrão. O valor padrão é `[]`. Apenas uma resposta de redirecionamento dessas origens em uma requisição de filme ou episódio pode indicar um novo domínio de destino final. A permissão expira com a requisição. O destino deve usar a porta padrão, conservar a extensão de mídia, resolver apenas para IPs públicos e entregar o vídeo sem um novo redirecionamento. Não há repasse de cookies nem de cabeçalhos de autenticação. Use HTTPS sempre que o fornecedor oferecer.
+
+Nos registros do servidor, `seven_tv_provider_media_destination_rejected` identifica uma recusa local. `seven_tv_provider_media_upstream_denied` registra HTTP 403 na origem e, se disponível, a referência de atendimento da CDN. Registros repetidos são limitados por destino. Para suporte, informe o horário, o título e a referência. Nunca envie o link completo da transmissão.
 
 O navegador recebe caminhos privados da mesma origem, nunca os links com usuário e senha. MP4 suporta GET, HEAD e Range. Canais MPEG-TS passam pelo FFmpeg com entrada por pipe, vídeo copiado e áudio AAC, gerando HLS com segmentos limitados. Hls.js é servido pelo próprio backend. O arquivo original não é exposto. Cada transmissão HLS exige sessão, fica isolada por conta, tem limite de simultaneidade e é encerrada após inatividade. URLs privadas não são colocadas nos argumentos do FFmpeg.
 
@@ -31,6 +37,7 @@ SEVEN_TV_PROVIDER_ORIGIN=https://dns-proprio.example.com
 SEVEN_TV_PROVIDER_PLAYLIST_HOSTS=["playlist.example.com"]
 SEVEN_TV_PROVIDER_MEDIA_HOSTS=["stream.example.com"]
 SEVEN_TV_PROVIDER_REDIRECT_HOSTS=["cdn.example.com","*.cdn.example.com"]
+SEVEN_TV_PROVIDER_VOD_RELAYS=["https://cdn.example.com"]
 SEVEN_TV_PROVIDER_PORTS=[80,443,8080]
 SEVEN_TV_PROVIDER_HLS_MAX_BYTES=6442450944
 ```
@@ -45,15 +52,17 @@ Os testes cobrem parser incremental, formato inválido, limites, cifragem e cont
 
 ## Títulos recusados pelo fornecedor
 
-Um HTTP 403 confirmado durante a preparação ou leitura da mídia registra uma exclusão por cliente e título. Esses títulos deixam de aparecer na busca, paginação, episódios, grupos e total visível, inclusive depois de novas importações. Uma série sem episódios disponíveis também desaparece. A checagem MP4 usa somente um Range mínimo antes de liberar o player. Falhas temporárias, incompatibilidade de codec e erros de origem do navegador não excluem títulos. Web e Roku atualizam a lista quando um título é removido.
+Uma recusa de mídia pelo fornecedor mantém o título no catálogo. O MP4 abre diretamente pelo vídeo do navegador e o servidor encaminha o intervalo solicitado. Uma resposta 416 mantém o intervalo informado pela origem e descarta o corpo de erro. Falhas no canal oferecem a opção de tentar novamente sem reconstruir a lista.
 
-Os itens já identificados são verificados e retirados na implantação; novos casos são ocultados quando a reprodução detecta o 403. O serviço não percorre centenas de milhares de vídeos antecipadamente, o que ocuparia as conexões da assinatura.
+Cada transmissão HLS pertence à sessão que a iniciou. O limite atual é de uma transmissão HLS por conta. Se outra sessão tentar reutilizá-la, trocá-la ou abrir um MP4 pelo player durante a transmissão, o servidor sinaliza que está ocupado e preserva a reprodução em curso.
 
 ## Buffer de filmes e séries no player web e Android
 
-O player pré-carrega o vídeo e aguarda uma reserva inicial de 4 segundos. Após uma falta de dados, recompõe até 8 segundos antes de retomar. Vídeos curtos e navegadores que limitam o preload têm saída adaptativa: depois de 8 segundos de espera, uma reserva de pelo menos 1 segundo pode iniciar a reprodução. A pausa manual e a busca enquanto pausado são respeitadas.
+Em navegadores de TV, filmes e séries MP4 usam o elemento de vídeo nativo. Para HLS, o player verifica os dois tipos MIME e prioriza a reprodução nativa em aparelhos compatíveis. No primeiro início o navegador recebe o comando de reprodução sem depender de uma reserva prévia. Se o navegador exigir uma ação, o foco vai para Reproduzir. Se o HLS nativo falhar por formato ou não iniciar em 20 segundos, o modo de compatibilidade tenta a mesma transmissão uma única vez quando disponível. A pausa manual e o fechamento cancelam a troca. A tela Configurações indica o modo HLS inicial.
 
-MP4 usa o buffer nativo com preload automático e Range. Uma falha de rede pode tentar duas reconexões, com intervalos de 1 e 2 segundos, restaurando a posição após os metadados carregarem. O acesso ao título é revalidado; um título excluído encerra o player e atualiza a biblioteca. Erros de codec pedem uma nova tentativa manual em vez de repetir conexões.
+Para HLS com Hls.js, o player pré-carrega o vídeo e aguarda uma reserva inicial de 4 segundos. Após uma falta de dados, recompõe até 8 segundos antes de retomar. Vídeos curtos e navegadores que limitam o preload têm saída adaptativa: depois de 8 segundos de espera, uma reserva de pelo menos 1 segundo pode iniciar a reprodução. A pausa manual e a busca enquanto pausado são respeitadas.
+
+MP4 usa o buffer nativo com preload automático e Range. Uma falha de rede pode tentar duas reconexões, com intervalos de 1 e 2 segundos, restaurando a posição após os metadados carregarem. O servidor revalida o acesso a cada solicitação de mídia. Se a TV recusar o formato no início ou reproduzir apenas o áudio, o player tenta uma vez a conversão para HLS, com vídeo H.264 de até 720p e AAC estéreo. O servidor aceita uma conversão simultânea, além dos limites por sessão e por espaço em disco. A entrada MP4 usa um endereço efêmero de loopback restrito a um único arquivo para permitir leituras por intervalo, inclusive do índice no fim do arquivo. Somente o cliente do fornecedor acessa a origem e valida redirecionamentos. Uma recusa da fonte no GET da tentativa impede que a conversão abra outra conexão. A reprodução convertida permite buscar no trecho já gerado e começa no início. O salvamento de progresso continua restrito ao MP4 direto.
 
 Para HLS de VOD, Hls.js busca uma reserva de 30 segundos, limita a frente a 45 segundos e mantém 15 segundos anteriores, com alvo de memória de 32 MiB. A janela disponível depende do remux e da origem; esses valores não garantem que o fornecedor entregue dados nessa velocidade. O remux de MKV/AVI guarda segmentos no volume `provider_hls` até a sessão terminar, sujeito ao limite e ao espaço livre descritos acima. HLS recupera rede e mídia no motor, com duas tentativas por reprodução. Fechar ou trocar o título elimina temporizadores e callbacks anteriores. O Roku continua utilizando o buffer nativo do aparelho.
 
@@ -73,9 +82,9 @@ A interface web/Android usa categorias laterais e grade de capas para filmes e s
 
 A entrada abre Início, com menu roxo, destaque de um título real, atalhos e fileiras da biblioteca. Os rótulos de destaque da interface seguem a referência visual; a seleção é feita do catálogo, sem uma medição de audiência. O banner abre o filme ou os episódios da série. Os atalhos Infantil e Esportes filtram as categorias fornecidas pelo servidor; a categoria infantil não substitui classificação ou controle parental.
 
-Favoritos e Minha Lista são salvos por conta. Canais, filmes e episódios podem ser adicionados no player. As listas ignoram títulos excluídos e preservam os registros entre importações de mesma identidade. A tela de configurações informa conexão, biblioteca e o comportamento do buffer.
+Favoritos e Minha Lista são salvos por conta. Canais, filmes e episódios podem ser adicionados no player. As listas ignoram títulos excluídos e preservam os registros entre importações de mesma identidade. A preferência de lista ou grade fica apenas no aparelho e pode ser restaurada em Configurações.
 
-Para MP4 com duração conhecida, a reprodução salva posição a cada 10 segundos, na pausa, na busca e ao fechar. As gravações são serializadas e o cliente aguarda o último envio antes de sair da conta. Continuar assistindo aparece acima de Filmes em alta, com filme ou episódio, capa e barra de progresso. O play restaura a posição após os metadados carregarem. Um título concluído, ou que chegou ao último segundo, deixa de aparecer; títulos excluídos também somem. O histórico é vinculado à conta. O remux HLS de janela móvel não oferece retomada arbitrária de MKV/AVI nesta versão.
+Para MP4 com duração conhecida, a reprodução salva posição a cada 10 segundos, na pausa, na busca e ao fechar. As gravações são serializadas e o cliente aguarda o último envio antes de sair da conta. Continuar assistindo aparece antes dos canais em destaque, com filme ou episódio, capa e barra de progresso. O play restaura a posição após os metadados carregarem. Um título concluído, ou que chegou ao último segundo, deixa de aparecer; títulos excluídos também somem. O histórico é vinculado à conta. O remux HLS de janela móvel não oferece retomada arbitrária de MKV/AVI nesta versão.
 
 O resumo pesado da página inicial tem cache por conta e geração por 60 segundos, com no máximo 50 entradas. Alterações de listas e exclusões invalidam o resumo. O histórico é lido novamente em cada abertura do início.
 
@@ -84,3 +93,12 @@ O resumo pesado da página inicial tem cache por conta e geração por 60 segund
 Mais informações consulta player_api.php do próprio servidor configurado, usando as credenciais cifradas da conta. Filmes usam get_vod_info com o identificador da mídia. Séries usam get_series e correspondência exata do nome normalizado para obter o series_id e consultar get_series_info. A interface apresenta sinopse, ano, gênero, duração, avaliação, elenco, direção, país e classificação quando fornecidos. Os campos ausentes ficam omitidos. Títulos sem ficha têm aviso de indisponibilidade, sem sinopses inventadas.
 
 As fichas ficam no PostgreSQL por conta, atualizam após 24 horas e mantêm a cópia anterior em caso de falha da origem. O diretório de séries tem cache de uma hora para até cinco contas. Até quatro fichas são consultadas simultaneamente, com limite de 32 MiB por resposta e prazo de 25 segundos. A API entrega somente campos descritivos validados; URLs privadas, credenciais e dados brutos do fornecedor permanecem no servidor. A rota de informações exige sessão e título visível. O catálogo também abre essa ficha antes da reprodução de filmes e episódios.
+
+
+## Navegação e busca
+
+A lupa abre a pesquisa em toda a biblioteca. O filtro Tudo agrupa episódios de uma mesma série e mantém filmes e canais distintos, mesmo quando têm nomes iguais. Os filtros Canais, Filmes e Séries restringem a pesquisa. A busca de cada seção continua local à seção. O botão Voltar fecha primeiro o painel em uso, limpa uma busca ativa e permite voltar à página anterior.
+
+O módulo tv-library.js controla consultas, filtros, paginação e preferências de tela. A troca de seção cancela requisições e atualizações pendentes. Uma falha de conexão permite repetir a consulta. O controle remoto usa tv-navigation.js e o player fica em tv.js.
+
+O teste de navegador usa Node 22+, playwright-core, Chrome e FFmpeg com um vídeo sintético. Defina TV_CHROMIUM com o caminho do executável e execute `node --test tests/browser/*.cjs`. Nenhum serviço de mídia ou login real é necessário.

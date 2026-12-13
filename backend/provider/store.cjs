@@ -2,10 +2,11 @@
 const {randomBytes,randomUUID,createHash}=require('node:crypto');
 const {normalize}=require('./m3u.cjs');
 const {UUID}=require('../playback/store.cjs');
+const SESSION_SECONDS=30*24*60*60;
 const NAME='__Host-seven_tv_provider';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 function tokenFrom(header){const tokens=typeof header==='string'?header.split(';').map(v=>v.trim()).filter(v=>v.startsWith(NAME+'=')):[];const token=tokens[0]?.slice(NAME.length+1);return tokens.length===1&&/^[a-f0-9]{64}$/.test(token||'')?token:null}
-function cookie(token,ttl=43200){return NAME+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+ttl}
+function cookie(token,ttl=SESSION_SECONDS){return NAME+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+ttl+'; Expires='+new Date(ttl?Date.now()+ttl*1000:0).toUTCString()}
 function cursorFor(row){return Buffer.from(JSON.stringify([row.title,row.id])).toString('base64url')}
 function cursorFrom(value){if(!value)return null;if(typeof value!=='string'||value.length>2000)throw Error('Invalid cursor');let r;try{r=JSON.parse(Buffer.from(value,'base64url').toString('utf8'))}catch{throw Error('Invalid cursor')}if(!Array.isArray(r)||r.length!==2||typeof r[0]!=='string'||r[0].length>300||!UUID.test(r[1]))throw Error('Invalid cursor');return r}
 const episodeOrder=row=>[row.season??2147483647,row.episode??2147483647,row.title,row.id];
@@ -28,13 +29,13 @@ function createProviderStore(pool,vault){
    const version=vault.version(JSON.stringify(credentials)),token=randomBytes(32).toString('hex');
    await pool.query(`INSERT INTO seven_tv_provider_accounts(id,credentials_cipher,credential_version) VALUES($1,$2,$3)
     ON CONFLICT(id) DO UPDATE SET credentials_cipher=EXCLUDED.credentials_cipher,credential_version=EXCLUDED.credential_version,updated_at=now()`,[accountId,vault.seal(JSON.stringify(credentials),accountId+':credentials'),version]);
-   await pool.query("INSERT INTO seven_tv_provider_sessions(token_hash,account_id,credential_version,expires_at) VALUES($1,$2,$3,now()+interval '12 hours')",[digest(token),accountId,version]);
+   await pool.query("INSERT INTO seven_tv_provider_sessions(token_hash,account_id,credential_version,expires_at) VALUES($1,$2,$3,now()+$4 * interval '1 second')",[digest(token),accountId,version,SESSION_SECONDS]);
    return cookie(token);
   },
   async find(header){
    const token=tokenFrom(header);if(!token)return null;
    const {rows}=await pool.query(`SELECT a.id,a.state,a.item_count-(SELECT count(*)::int FROM seven_tv_provider_exclusions e JOIN seven_tv_provider_items i
-     ON i.account_id=e.account_id AND i.id=e.item_id AND i.generation=a.generation WHERE e.account_id=a.id) AS total,a.generation,s.token_hash AS "sessionId"
+     ON i.account_id=e.account_id AND i.id=e.item_id AND i.generation=a.generation WHERE e.account_id=a.id) AS total,a.generation,s.token_hash AS "sessionId",floor(extract(epoch FROM s.expires_at-now()))::int AS remaining
     FROM seven_tv_provider_sessions s JOIN seven_tv_provider_accounts a ON a.id=s.account_id
     WHERE s.token_hash=$1 AND s.expires_at>now() AND s.credential_version=a.credential_version`,[digest(token)]);
    return rows[0]||null;
@@ -65,8 +66,25 @@ function createProviderStore(pool,vault){
     await conn.query("UPDATE seven_tv_provider_accounts SET state='error',updated_at=now() WHERE id=$1",[accountId]).catch(()=>{broken=true});throw error;
    }finally{if(locked)await conn.query('SELECT pg_advisory_unlock(hashtextextended($1,71570194))',[accountId]).catch(()=>{broken=true});conn.release(broken)}
   },
-  async list(account,{kind='',query='',category='',cursor='',series='',collection=''}={}){
+  async list(account,{kind='',query='',category='',cursor='',series='',collection='',groupSeries=false}={}){
    const after=cursorFrom(cursor),params=[account.id,account.generation,kind,'%'+normalize(query).replace(/[\\%_]/g,'\\$&')+'%',category,after?.[0]??null,after?.[1]??null,series,collection];
+   if(groupSeries&&!kind&&!series&&!collection&&query.trim()){
+    // Keep distinct channels and films with identical titles. Only series are grouped.
+    const {rows}=await pool.query(`WITH matches AS (
+     SELECT min(id::text)::uuid AS id,kind,coalesce(series_title,title) AS title,
+       min(category) AS category,max(series_title) AS "seriesTitle",
+       CASE WHEN kind='series' THEN count(*)::int END AS "episodeCount",
+       CASE WHEN kind='series' THEN count(DISTINCT season)::int END AS "seasonCount",
+       min(id::text) FILTER (WHERE artwork_cipher IS NOT NULL) AS "artworkId"
+     FROM seven_tv_provider_items
+     WHERE account_id=$1 AND generation=$2 AND search LIKE $3 AND ($4='' OR category=$4)
+       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
+     GROUP BY kind,coalesce(series_title,title),CASE WHEN kind='series' THEN NULL ELSE id END
+    ) SELECT * FROM matches WHERE ($5::text IS NULL OR (title,id)>($5,$6::uuid))
+      ORDER BY title,id LIMIT 41`,[account.id,account.generation,...params.slice(3,7)]);
+    const items=artworkPage(rows.slice(0,40));
+    return {items,next:rows.length>40?cursorFor(items.at(-1)):null};
+   }
    if(kind==='series'&&!series){
     const {rows}=await pool.query(`WITH folders AS (
      SELECT min(id::text)::uuid AS id,coalesce(series_title,title) AS title,'series'::text AS kind,min(category) AS category,
@@ -115,7 +133,7 @@ function createProviderStore(pool,vault){
    await pool.query(`INSERT INTO seven_tv_provider_progress(account_id,item_id,position_seconds,duration_seconds,completed) VALUES($1,$2,$3,$4,$5) ON CONFLICT(account_id,item_id) DO UPDATE SET position_seconds=EXCLUDED.position_seconds,duration_seconds=EXCLUDED.duration_seconds,completed=EXCLUDED.completed,updated_at=now()`,[account.id,id,Math.min(position,duration),duration,completed]);
   },
   async continueWatching(account){
-   const {rows}=await pool.query(`SELECT i.id,i.title,i.kind,i.category,i.series_title AS "seriesTitle",i.season,i.episode,p.position_seconds AS "resumeAt",p.duration_seconds AS duration,coalesce(CASE WHEN i.artwork_cipher IS NOT NULL THEN i.id END,(SELECT cover.id FROM seven_tv_provider_items cover WHERE cover.account_id=$1 AND cover.generation=$2 AND cover.series_title=i.series_title AND cover.artwork_cipher IS NOT NULL AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=cover.id) ORDER BY cover.id LIMIT 1)) AS "artworkId" FROM seven_tv_provider_progress p JOIN seven_tv_provider_items i ON i.account_id=p.account_id AND i.id=p.item_id AND i.generation=$2 WHERE p.account_id=$1 AND NOT p.completed AND p.position_seconds>=5 AND i.kind<>'live' AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=i.id) ORDER BY p.updated_at DESC,i.id LIMIT 12`,[account.id,account.generation]);
+   const {rows}=await pool.query(`SELECT i.id,i.title,i.kind,i.category,i.series_title AS "seriesTitle",i.season,i.episode,p.position_seconds AS "resumeAt",p.duration_seconds AS duration,coalesce(CASE WHEN i.artwork_cipher IS NOT NULL THEN i.id END,(SELECT cover.id FROM seven_tv_provider_items cover WHERE cover.account_id=$1 AND cover.generation=$2 AND cover.series_title=i.series_title AND cover.artwork_cipher IS NOT NULL AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=cover.id) ORDER BY cover.id LIMIT 1)) AS "artworkId" FROM seven_tv_provider_progress p JOIN seven_tv_provider_items i ON i.account_id=p.account_id AND i.id=p.item_id AND i.generation=$2 WHERE p.account_id=$1 AND NOT p.completed AND p.position_seconds>=5 AND i.extension='mp4' AND i.kind<>'live' AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=i.id) ORDER BY p.updated_at DESC,i.id LIMIT 12`,[account.id,account.generation]);
    return artworkPage(rows);
   },
   async save(account,id,collection,enabled){
