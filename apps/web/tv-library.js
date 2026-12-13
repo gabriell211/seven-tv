@@ -104,6 +104,7 @@
       history = [],
       nextCursor = null,
       groupsKind = null,
+      previewCollapsed = false,
       focusAfterPage = false;
     var liveMode = readMode('live', 'list'),
       vodMode = readMode('vod', 'grid');
@@ -273,11 +274,16 @@
     }
     function bindCatalogCard(button, item) {
       function preview(focusPrimary) {
+        if (previewCollapsed && !focusPrimary) return;
+        previewCollapsed = false;
         window.SevenTVUI.showDetails(
           item,
           {
             inline: isVodCatalog(),
             caption: isVodCatalog() ? captionFor(item) : null,
+            collapse: function () {
+              previewCollapsed = true;
+            },
             saved: function (key, value) {
               saved(key, value);
             },
@@ -311,6 +317,7 @@
       return preview;
     }
     function loadCatalog() {
+      previewCollapsed = false;
       window.SevenTVUI.dismissDetails(false);
       nodes.prev.disabled = true;
       nodes.next.disabled = true;

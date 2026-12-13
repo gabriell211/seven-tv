@@ -1344,7 +1344,10 @@
       closePlayer();
       return true;
     }
-    if (document.activeElement && document.activeElement.closest('.details-inline')) {
+    var preview = document.querySelector('.details-inline');
+    if (preview) {
+      // The inline preview belongs to the grid, not to a separate history entry.
+      if (!preview.contains(document.activeElement)) return library.back();
       library.restoreFocus();
       return true;
     }

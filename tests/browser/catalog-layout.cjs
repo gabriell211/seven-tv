@@ -206,6 +206,17 @@ test('TV catalog keeps counts, posters, filters and details readable with a full
   assert.equal(await activeIndex(), 18);
   await snap('list');
   await page.click('#vod-grid');
+  await page.click('.details-inline .details-close');
+  await key('ArrowDown');
+  assert.equal(await activeIndex(), 24);
+  assert.equal(await page.isVisible('.details-inline'), false);
+  await key('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Assistir agora');
+  await key('Escape');
+  assert.equal(await activeIndex(), 24);
+  assert.equal(await page.isVisible('.details-inline'), true);
+  await key('Escape');
+  assert.equal(await page.getAttribute('body', 'data-view'), 'home');
   await page.click('[data-nav=series]');
   await page.waitForSelector('.details-inline .episode-row');
   await page.mouse.move(0, 0);

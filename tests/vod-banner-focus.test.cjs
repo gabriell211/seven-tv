@@ -5,7 +5,7 @@ const home=fs.readFileSync(require.resolve('../apps/web/home.js'),'utf8').replac
 const binder=tv.slice(tv.indexOf('function bindCatalogCard('),tv.indexOf('function loadCatalog('));
 function fixture(){
  let catalog=true,restoring=false;const calls=[],actions=[],nodes={'player-panel':{hidden:true}};
- const ctx=vm.createContext({nodes,captionFor:require('../apps/web/tv-library.js').captionFor,isVodCatalog:()=>catalog,window:{SevenTVUI:{showDetails:(item,opts,button,focusPrimary)=>{calls.push([item.id,opts.inline,button,focusPrimary]);actions.push(opts.open)},isRestoringDetailsFocus:()=>restoring}},play:item=>calls.push(['play',item.id])});
+ const ctx=vm.createContext({nodes,previewCollapsed:false,captionFor:require('../apps/web/tv-library.js').captionFor,isVodCatalog:()=>catalog,window:{SevenTVUI:{showDetails:(item,opts,button,focusPrimary)=>{calls.push([item.id,opts.inline,button,focusPrimary]);actions.push(opts.open)},isRestoringDetailsFocus:()=>restoring}},play:item=>calls.push(['play',item.id])});
  vm.runInContext(binder,ctx);
  function card(id,kind){const events={},button={addEventListener:(name,fn)=>events[name]=fn};ctx.bindCatalogCard(button,{id,kind});return {button,focus:()=>events.focus?.(),click:()=>button.onclick()}}
  return {card,calls,actions,nodes,setCatalog:v=>catalog=v,setRestoring:v=>restoring=v};

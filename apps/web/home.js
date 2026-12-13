@@ -349,6 +349,7 @@
     watch.type = close.type = 'button';
     close.setAttribute('aria-label', 'Fechar informações');
     close.onclick = function () {
+      if (inline && callbacks.collapse) callbacks.collapse();
       hide(true);
     };
     dismissDetails = function (restore) {
