@@ -6,6 +6,12 @@ sub init()
     m.status = m.top.findNode("status")
     m.video = m.top.findNode("video")
     m.timer = m.top.findNode("pollTimer")
+    m.retry = ""
+    m.ready = false
+    m.videoDeadline = m.top.findNode("videoDeadline")
+    m.videoDeadline.ObserveField("fire", "onVideoDeadline")
+    m.progressTimer = m.top.findNode("progressTimer")
+    m.progressTimer.ObserveField("fire", "writeProgress")
     m.timer.ObserveField("fire", "poll")
     m.menu.ObserveField("itemSelected", "selectItem")
     m.video.ObserveField("state", "videoState")
@@ -29,8 +35,8 @@ sub init()
         m.status.text = "Endereço inválido."
         return
     end if
-    m.description.text = "Abra " + m.origin + "/ativar.html no celular e confirme o código da sua TV."
-    showActions()
+    m.menu.visible = false
+    m.top.SetFocus(true)
     startRequest("readiness")
 end sub
 
@@ -47,20 +53,35 @@ sub startRequest(operation as String)
     if m.busy then return
     m.busy = true
     m.operation = operation
+    if m.provider and operation <> "provider-state" then cancelDetails()
     m.task = CreateObject("roSGNode", "ApiTask")
     m.task.origin = m.origin
     m.task.operation = operation
     m.task.secret = m.secret
     m.task.token = m.token
     if m.provider
-        m.task.username = m.username
-        m.task.password = m.password
+        if operation = "provider-login"
+            m.task.username = m.username
+            m.task.password = m.password
+            m.task.sourceId = m.sourceId
+            m.username = ""
+            m.password = ""
+        end if
+        if operation = "provider-episodes" then m.task.selectedId = m.folderId
+        m.task.season = m.season
+        m.task.attempt = m.attempt
         m.task.kind = m.kind
         m.task.category = m.category
         m.task.query = m.query
         m.task.series = m.series
         m.task.cursor = m.cursor
-        m.task.selectedId = m.selectedId
+        if operation = "provider-episodes" and m.playFirst
+            m.task.selectedId = m.selected.id
+            m.task.cursor = ""
+            m.task.season = "1"
+            if m.firstAvailable then m.task.season = ""
+        end if
+        if operation <> "provider-episodes" then m.task.selectedId = m.selectedId
         m.task.stopPath = m.stopPath
         m.task.collection = m.collection
         m.task.enabled = m.saveEnabled
@@ -70,11 +91,23 @@ sub startRequest(operation as String)
     m.task.control = "RUN"
 end sub
 
+sub retryLater(operation as String)
+    m.retry = operation
+    m.timer.control = "start"
+end sub
+
 sub poll()
-    if m.provider
-        if not m.busy then startRequest("provider-catalog")
+    if m.retry <> ""
+        if m.busy or m.video.visible or m.top.dialog <> invalid
+            m.timer.control = "start"
+            return
+        end if
+        action = m.retry
+        m.retry = ""
+        startRequest(action)
         return
     end if
+    if m.provider then return
     if m.secret = "" or m.busy then return
     if m.polls >= 120
         m.secret = ""
@@ -92,13 +125,27 @@ sub requestFinished()
     m.task.UnobserveField("result")
     m.task = invalid
     if operation = "readiness"
-        if result.data <> invalid
-            if result.data.providerLoginEnabled = true
-                m.provider = true
-                providerInit()
-                return
-            end if
+        mode = readyMode(result)
+        if mode = "retry"
+            m.status.text = "Sem conexão. Vamos tentar novamente."
+            retryLater("readiness")
+            return
         end if
+        m.ready = true
+        m.status.text = ""
+        if mode = "provider"
+            m.provider = true
+            m.sources = loginOptions(result.data.providerSources)
+            providerInit()
+            m.menu.visible = false
+            m.top.findNode("subscriptionContact").visible = false
+            startRequest("provider-session")
+            return
+        end if
+        m.menu.visible = true
+        m.heading.text = "Ativar televisão"
+        m.description.text = "Abra " + m.origin + "/ativar.html no celular e confirme o código da sua TV."
+        showActions()
         startRequest("start")
         return
     end if
@@ -173,7 +220,7 @@ sub showCatalog(data as Object)
 end sub
 
 sub selectItem()
-    if m.busy then return
+    if m.busy or not m.ready then return
     if m.provider
         providerSelect()
         return
@@ -210,37 +257,32 @@ sub selectItem()
 end sub
 
 sub videoState()
-    if m.video.state = "error" and m.provider
-        m.refreshAfterStop = true
-        stopVideo()
-        if not m.busy
-            m.refreshAfterStop = false
-            startRequest("provider-catalog")
-        end if
-        return
-    end if
-    if m.video.state = "finished" or m.video.state = "error"
+    if not m.video.visible then return
+    if m.provider
+        providerVideoState()
+    else if m.video.state = "finished" or m.video.state = "error"
         stopVideo()
     end if
 end sub
 
 sub stopVideo()
-    if m.provider and m.stopPath <> "" and not m.busy then startRequest("provider-stop")
-    m.video.control = "stop"
-    m.video.visible = false
-    m.video.content = invalid
-    if m.provider and m.top.findNode("library").visible
-        focusCatalog()
+    if m.provider
+        endPlayback(false)
     else
+        m.video.visible = false
+        m.video.control = "stop"
+        m.video.content = invalid
         m.menu.SetFocus(true)
     end if
 end sub
 
 function onKeyEvent(key as String, press as Boolean) as Boolean
-    if press and key = "back" and m.video.visible
+    if not press then return false
+    if m.video.visible
+        if key <> "back" then return false
         stopVideo()
         return true
     end if
-    if press and m.provider and not m.video.visible and m.top.findNode("library").visible then return libraryKey(key)
+    if m.provider and m.top.findNode("library").visible then return libraryKey(key)
     return false
 end function

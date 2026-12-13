@@ -6,9 +6,30 @@ sub request()
     origin = m.top.origin
     op = m.top.operation
     provider = Left(op, 9) = "provider-"
+    if not validProviderSessionOrigin(origin)
+        m.top.result = {status: 400}
+        return
+    end if
+    token = m.top.token
+    if op = "provider-session"
+        token = readProviderSession(origin)
+        if token = ""
+            m.top.result = {status: 204}
+            return
+        end if
+    else if op = "provider-logout"
+        ' Forget locally even if the TV loses its connection during logout.
+        if token = "" then token = readProviderSession(origin)
+        forgetProviderSession()
+    end if
+    if provider and op <> "provider-login" and not validProviderSessionToken(token)
+        m.top.result = {status: 401}
+        return
+    end if
     transfer = CreateObject("roUrlTransfer")
     port = CreateObject("roMessagePort")
     transfer.SetMessagePort(port)
+    transfer.RetainBodyOnError(true)
     transfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
     transfer.EnablePeerVerification(true)
     transfer.EnableHostVerification(true)
@@ -30,30 +51,49 @@ sub request()
         getRequest = true
     else if op = "provider-login"
         route = "/api/provider/login"
-        body = FormatJson({username: m.top.username, password: m.top.password})
-    else if op = "provider-catalog"
-        route = "/api/provider/catalog?kind=" + transfer.Escape(m.top.kind) + "&category=" + transfer.Escape(m.top.category) + "&query=" + transfer.Escape(m.top.query) + "&series=" + transfer.Escape(m.top.series) + "&cursor=" + transfer.Escape(m.top.cursor) + "&collection=" + transfer.Escape(m.top.collection) + "&groups=1&counts=1"
+        body = loginBody(m.top.username, m.top.password, m.top.sourceId)
+        if body = ""
+            m.top.result = {status: 400}
+            return
+        end if
+    else if op = "provider-session" or op = "provider-state"
+        route = "/api/provider/me"
         getRequest = true
-    else if op = "provider-info" or op = "provider-save"
-        uuid = CreateObject("roRegex", "^[a-f0-9-]{36}$", "")
-        if not uuid.IsMatch(m.top.selectedId)
+    else if op = "provider-home"
+        route = "/api/provider/home"
+        getRequest = true
+    else if op = "provider-catalog"
+        route = "/api/provider/catalog?kind=" + transfer.Escape(m.top.kind) + "&category=" + transfer.Escape(m.top.category) + "&query=" + transfer.Escape(m.top.query) + "&series=" + transfer.Escape(m.top.series) + "&cursor=" + transfer.Escape(m.top.cursor) + "&collection=" + transfer.Escape(m.top.collection) + "&groups=1&counts=1&groupSeries=1"
+        getRequest = true
+    else if op = "provider-info" or op = "provider-save" or op = "provider-play" or op = "provider-compat" or op = "provider-episodes" or op = "provider-progress" or op = "provider-guide"
+        if not validItemId(m.top.selectedId)
             m.top.result = {status: 400}
             return
         end if
-        if op = "provider-info"
-            route = "/api/provider/items/" + m.top.selectedId + "/info"
+        item = "/api/provider/items/" + m.top.selectedId
+        if op = "provider-info" or op = "provider-guide"
+            route = item + "/info"
+            if op = "provider-guide" then route = item + "/epg"
             getRequest = true
-        else
-            route = "/api/provider/items/" + m.top.selectedId + "/save"
+        else if op = "provider-episodes"
+            route = item + "/episodes?season=" + transfer.Escape(m.top.season) + "&cursor=" + transfer.Escape(m.top.cursor)
+            getRequest = true
+        else if op = "provider-save"
+            route = item + "/save"
             body = FormatJson({collection: m.top.saveCollection, enabled: m.top.enabled})
+        else if op = "provider-progress"
+            route = item + "/progress"
+            body = FormatJson({position: m.top.position, duration: m.top.duration, completed: m.top.completed})
+        else
+            route = item + "/play"
+            if op = "provider-compat"
+                if not validAttempt(m.top.attempt)
+                    m.top.result = {status: 400}
+                    return
+                end if
+                route = route + "?mode=tv&attempt=" + m.top.attempt
+            end if
         end if
-    else if op = "provider-play"
-        uuid = CreateObject("roRegex", "^[a-f0-9-]{36}$", "")
-        if not uuid.IsMatch(m.top.selectedId)
-            m.top.result = {status: 400}
-            return
-        end if
-        route = "/api/provider/items/" + m.top.selectedId + "/play"
     else if op = "provider-stop"
         valid = CreateObject("roRegex", "^/api/provider/streams/[a-f0-9-]{36}/stop$", "")
         if not valid.IsMatch(m.top.stopPath)
@@ -68,8 +108,8 @@ sub request()
         return
     end if
     transfer.SetUrl(origin + route)
-    if provider
-        transfer.AddHeader("Cookie", "__Host-seven_tv_provider=" + m.top.token)
+    if provider and op <> "provider-login"
+        transfer.AddHeader("Cookie", "__Host-seven_tv_provider=" + token)
     else if op = "catalog"
         transfer.AddHeader("Cookie", "__Host-seven_tv=" + m.top.token)
     end if
@@ -86,14 +126,22 @@ sub request()
         m.top.result = {status: 0}
         return
     end if
-    event = wait(45000, port)
+    timeout = 45000
+    if op = "provider-login" then timeout = 100000
+    if op = "provider-play" or op = "provider-compat" then timeout = 65000
+    if op = "readiness" or op = "provider-session" or op = "provider-logout" then timeout = 10000
+    event = wait(timeout, port)
     if type(event) <> "roUrlEvent"
         transfer.AsyncCancel()
         m.top.result = {status: 0}
         return
     end if
-    token = ""
-    if op = "provider-login"
+    status = event.GetResponseCode()
+    if status = 401 and provider and op <> "provider-login" and op <> "provider-progress" and op <> "provider-info" and op <> "provider-guide"
+        forgetProviderSession()
+    end if
+    if op <> "provider-session" or status <> 200 then token = ""
+    if op = "provider-login" and status = 200
         cookiePattern = CreateObject("roRegex", "^__Host-seven_tv_provider=([a-f0-9]{64})(;|$)", "")
         headers = event.GetResponseHeadersArray()
         if headers = invalid then headers = []
@@ -107,5 +155,9 @@ sub request()
         end for
     end if
     data = ParseJson(event.GetString())
-    m.top.result = {status: event.GetResponseCode(), data: data, token: token}
+    if type(data) <> "roAssociativeArray" then data = invalid
+    if op = "provider-login" and data <> invalid and data.ok = true and validProviderSessionToken(token)
+        if not persistProviderSession(origin, token) then forgetProviderSession()
+    end if
+    m.top.result = {status: status, data: data, token: token}
 end sub
