@@ -1,7 +1,23 @@
 # Plataformas
 Seven TV possui backend de autenticação, catálogo, perfis, favoritos, reprodução MP4 e HLS local autorizada e integração preliminar Sigma/InfinitePay. A demonstração antiga não representa uma biblioteca comercial.
 
-## Android / Android TV / Google TV / Fire TV
+## Android para celular
+
+O módulo `:mobile` gera o aplicativo Seven TV para celular, com o identificador `com.seven.tv.mobile`. Ele pode ser instalado junto do aplicativo de TV. Requer Android 8 ou superior e Android System WebView atualizado. O catálogo por toque é empacotado no APK. O login e o catálogo usam a API de assinante por fonte. A origem de produção corresponde à configuração de distribuição das TVs.
+
+Com JDK 17, Gradle 8.9 e Android SDK 35, execute na raiz do projeto
+
+```sh
+gradle -p platforms/android :mobile:testPreviewUnitTest :mobile:lintPreview :mobile:assemblePreview
+```
+
+O arquivo fica em `platforms/android/mobile/build/outputs/apk/preview/mobile-preview.apk`. O CI verifica a assinatura e o conteúdo de `assets` e publica o artefato `Seven-TV-Android-Mobile`. A variante preview usa certificado de teste e desativa a depuração. Instalações com certificados diferentes exigem desinstalar a anterior. Para publicar na loja, use uma chave de lançamento permanente sob controle do responsável pelo aplicativo. Não versionar a chave. Para um servidor de desenvolvimento, use `-PsevenMobileOrigin=https://tv.example.test` com a origem HTTPS canônica do ambiente.
+
+O Media3 reproduz MP4 e HLS em tela cheia. Cada requisição de mídia aceita somente a rota autenticada recebida ou os segmentos do mesmo manifesto. O histórico do servidor suporta MP4 direto. Conversões HLS começam do início. A troca automática de episódio depende do campo `nextEpisode` do servidor.
+
+Para testar a interface com dados simulados, execute `TV_CHROMIUM=/caminho/do/chrome node --test tests/browser/mobile.cjs` com playwright-core disponível. Na homologação física, confira a entrada, a pausa ao trocar de aplicativo, o áudio, o retorno após girar a tela, a retomada no último episódio assistido, o encerramento dos canais e a saída da conta.
+
+## Android TV / Google TV / Fire TV
 A compilação aceita o endereço canônico HTTPS por SEVEN_TV_SITE_URL ou -PsevenTvOrigin. Sem endereço configurado, o APK exibe mensagem de configuração. O WebView navega no mesmo domínio e inicia em /acesso.html; cookies de sessão são aceitos apenas na origem, conteúdo misto é bloqueado e erros TLS não são ignorados. No celular, o checkout InfinitePay de domínio conhecido abre no navegador; TV usa o QR Code. Não é um player nativo Media3; requer homologação da WebView, codecs, foco, controle remoto e sessões em aparelhos reais.
 
 ## LG webOS e Samsung Tizen

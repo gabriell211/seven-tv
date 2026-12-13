@@ -76,11 +76,27 @@ jobs:
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
       - run: sdkmanager --list_installed
-      - run: gradle -p platforms/android assembleDebug -PsevenTvOrigin="$SEVEN_TV_SITE_URL"
+      - run: gradle -p platforms/android :app:assembleDebug :mobile:testPreviewUnitTest :mobile:lintPreview :mobile:assemblePreview -PsevenTvOrigin="$SEVEN_TV_SITE_URL"
       - uses: actions/upload-artifact@v4
         with:
           name: seven-tv-android-debug
           path: platforms/android/app/build/outputs/apk/debug/*.apk
+      - name: Verify mobile APK and signature
+        run: |
+          apk=platforms/android/mobile/build/outputs/apk/preview/mobile-preview.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n '1,6p'
+          for asset in index.html mobile.css mobile.js playback.js seven-logo.svg water.svg video-loader.css tv-session.js tv-library.js; do
+            unzip -t "$apk" "assets/$asset"
+          done
+          mkdir -p phone
+          cp "$apk" phone/Seven-TV-Android-Mobile.apk
+          sha256sum phone/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Seven-TV-Android-Mobile
+          path: phone/*.apk
+          if-no-files-found: error
   roku-package:
     runs-on: ubuntu-latest
     steps:

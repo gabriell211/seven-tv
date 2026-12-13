@@ -47,7 +47,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    }
    const account=await store.find(req.headers.cookie);
    if(!account)return send(res,401,{error:'Entre com seu usuário e senha.'});
-   if(route==='/api/provider/me'&&req.method==='GET')return send(res,200,{state:account.state,total:account.total});
+   if(route==='/api/provider/me'&&req.method==='GET')return send(res,200,{state:account.state,total:account.total,libraryId:account.id,generation:account.generation});
    if(route==='/api/provider/logout'&&req.method==='POST'){
     sameOrigin(req);await hls.logout(account);return send(res,200,{ok:true},{'Set-Cookie':await store.revoke(req.headers.cookie)});
    }
@@ -87,7 +87,9 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
      if(!art&&metadata?.cover&&item.kind!=='live')try{art=await tryCover(await metadata.cover(account,item))}catch{}
      if(!art&&store.alternateArtwork&&item.kind==='series')try{for(const url of await store.alternateArtwork(account,item)){art=await tryCover(url);if(art)break}}catch{}
      if(!art)return send(res,404,{error:'Imagem indisponível'});
-     res.writeHead(200,{...HEADERS,'Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)
+     // The URL includes the catalog generation on the client. Cookies remain part of the
+     // cache key so a shared device cannot reuse another account's private artwork.
+     res.writeHead(200,{...HEADERS,'Cache-Control':'private, max-age=86400','Vary':'Cookie','Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)
     }
     if(parts[5]==='progress'&&req.method==='POST'){
      sameOrigin(req);const b=await readJson(req);

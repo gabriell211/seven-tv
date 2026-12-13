@@ -9,7 +9,8 @@ Node.js 22 e PostgreSQL. Execute as migrações SQL numeradas uma única vez em 
 - SEVEN_TV_TEST_DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/seven_tv_test node --test tests/integration/*.test.cjs (banco descartável; providers fictícios)
 - python3 tests/tv_package_test.py
 - SEVEN_TV_SITE_URL=https://tv.example.test python3 scripts/prepare_tv.py
-- gradle -p platforms/android assembleDebug -PsevenTvOrigin=https://tv.example.test
+- gradle -p platforms/android :app:assembleDebug -PsevenTvOrigin=https://tv.example.test
+- gradle -p platforms/android :mobile:assemblePreview (celular Android, veja docs/platforms.md)
 
 O endereço de exemplo é apenas para compilação e testes. Não representa serviço publicado. A interface demonstrativa antiga não é um catálogo comercial.
 

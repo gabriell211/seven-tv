@@ -1,0 +1,10 @@
+<resources>
+    <style name="SevenTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#090811</item>
+        <item name="android:statusBarColor">#090811</item>
+        <item name="android:navigationBarColor">#090811</item>
+        <item name="android:colorAccent">#B880FF</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

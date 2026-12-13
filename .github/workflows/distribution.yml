@@ -34,7 +34,7 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
-      - run: gradle -p platforms/android assembleDebug -PsevenTvOrigin="$SEVEN_TV_SITE_URL"
+      - run: gradle -p platforms/android :app:assembleDebug -PsevenTvOrigin="$SEVEN_TV_SITE_URL"
       - run: |
           mkdir -p release
           cp platforms/android/app/build/outputs/apk/debug/app-debug.apk "release/Seven-TV-Android-TV-$VERSION.apk"
