@@ -45,21 +45,37 @@ sub playbackResult(result as Object, compatibility as Boolean)
     m.video.SetHttpAgent(mediaHttp())
     m.video.content = content
     m.video.visible = true
+    showNextHint(false)
     m.video.SetFocus(true)
     m.videoDeadline.control = "start"
     m.video.control = "play"
     setNotice("")
 end sub
 
+sub hideNextHint()
+    m.nextHintTimer.control = "stop"
+    m.nextHint.visible = false
+end sub
+
+sub showNextHint(temporary as Boolean)
+    hideNextHint()
+    if not m.video.visible or m.nextEpisode = invalid then return
+    m.nextHint.visible = true
+    if temporary then m.nextHintTimer.control = "start"
+end sub
+
 sub providerVideoState()
     state = m.video.state
     if state = "playing"
+        showNextHint(true)
         m.started = true
         m.videoDeadline.control = "stop"
         if m.format = "mp4" then m.progressTimer.control = "start"
     else if state = "buffering"
+        showNextHint(false)
         if m.started then m.videoDeadline.control = "start"
     else if state = "paused"
+        showNextHint(false)
         m.videoDeadline.control = "stop"
         m.progressTimer.control = "stop"
         writeProgress()
@@ -72,7 +88,11 @@ end sub
 
 sub finishEpisode()
     if not m.started then m.nextEpisode = invalid
-    endPlayback(true)
+    advanceEpisode(true)
+end sub
+
+sub advanceEpisode(completed as Boolean)
+    endPlayback(completed, true)
     ' MP4 has no stop request. HLS continues after the server releases the slot.
     if not m.busy then playSuccessor()
 end sub
@@ -118,6 +138,7 @@ sub playbackFailure()
 end sub
 
 sub detachVideo()
+    hideNextHint()
     m.videoDeadline.control = "stop"
     m.progressTimer.control = "stop"
     m.video.visible = false
@@ -132,8 +153,8 @@ sub releaseStream()
     m.stopPath = ""
 end sub
 
-sub endPlayback(completed as Boolean)
-    if not completed then m.nextEpisode = invalid
+sub endPlayback(completed as Boolean, advance = false as Boolean)
+    if not advance then m.nextEpisode = invalid
     showVideoLoader(m.nextEpisode <> invalid)
     savePosition(completed)
     detachVideo()
