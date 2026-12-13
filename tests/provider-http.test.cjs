@@ -132,3 +132,21 @@ test('device recovery rejects another origin and rate-limits before invoking the
   assert.equal((await request(path,options)).status,429);
  }
 });
+
+test('conversion respects item, session, mode and refuses live streams',async t=>{
+ const calls=[];
+ const request=await fixture(t,{
+  store:{find:async h=>h?{id:'test',sessionId:h}:null,item:async(a,id)=>({id,kind:a.sessionId==='live'?'live':'series',extension:'mp4'})},
+  network:{open:async()=>{throw new ProviderError('denied',403)}},
+  hls:{start:async(a,item)=>{calls.push([a.sessionId,item.compatibility]);return id}}
+ });
+ const endpoint='/api/provider/items/'+id,attempt='a'.repeat(24);
+ const play=(session,mode)=>request(endpoint+'/play?attempt='+attempt+'&mode='+mode,{method:'POST',headers:{Cookie:session}});
+ assert.equal((await play('live','tv')).status,422);
+ assert.equal((await play('owner','other')).status,422);
+ assert.equal((await play('owner','check')).status,415);
+ assert.equal((await request(endpoint+'/media?attempt='+attempt,{headers:{Cookie:'owner'}})).status,502);
+ assert.equal((await (await play('owner','tv')).json()).code,'provider_denied');
+ assert.equal((await play('other','tv')).status,200);
+ assert.deepEqual(calls,[['other',true]]);
+});

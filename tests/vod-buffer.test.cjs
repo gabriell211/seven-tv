@@ -374,3 +374,14 @@ test('a delayed rejected play does not override an explicit pause', async (t) =>
   await Promise.resolve();
   assert.equal(f.states.at(-1).phase, 'paused');
 });
+
+test('HLS starts on the first video frame after an initial audio offset', (t) => {
+  const f = fixture(t);
+  f.video.ranges = [[0.083333, 6]];
+  f.controller.start();
+  assert.equal(f.video.currentTime, 0.083333);
+  assert.equal(f.video.plays, 1);
+  f.video.currentTime = 0;
+  f.controller.check();
+  assert.equal(f.video.currentTime, 0);
+});

@@ -51,7 +51,8 @@
     var started = false,
       attemptId = 0,
       launching = false,
-      fallbackUsed = false;
+      fallbackUsed = false,
+      aligned = false;
     var active = true,
       wanted = true,
       pending = true,
@@ -186,6 +187,17 @@
         }
       }
       if (!reloading && pending && wanted) {
+        // HLS video can start a few frames after audio. Waiting for bytes at
+        // zero then deadlocks even though the first complete segment is ready.
+        if (!direct && !started && !aligned && video.currentTime === 0 && video.readyState >= 1) {
+          try {
+            var first = video.buffered.length ? video.buffered.start(0) : 0;
+            if (first > 0.05 && first < 0.5) {
+              aligned = true;
+              video.currentTime = first;
+            }
+          } catch (error) {}
+        }
         var seconds = ahead(video),
           remaining = Number.isFinite(video.duration)
             ? Math.max(0, video.duration - video.currentTime)

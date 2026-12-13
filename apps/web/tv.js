@@ -647,6 +647,7 @@
         if (response.status === 404 || response.status === 410) throw Error('unavailable');
         if (response.status === 401) throw Error('session');
         if (response.status === 403) throw Error('origin');
+        if (response.status === 415) throw Error('format');
         if (response.status === 429) throw Error('play_rate_limit');
         if (
           [
@@ -711,14 +712,28 @@
     showVodControls();
     if (!alreadyVisible) retry.focus();
   }
-  function play(item, button, fromStart) {
+  function nextAttempt() {
+    var bytes = new Uint8Array(12);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    return Array.prototype.map.call(bytes, function (value) {
+      return ('0' + value.toString(16)).slice(-2);
+    }).join('');
+  }
+  function play(item, button, fromStart, previousAttempt) {
     closePlayer();
     window.SevenTVUI.dismissDetails(false);
     var embedded = item.kind === 'live' && document.body.getAttribute('data-layout') === 'live';
     if (embedded) nodes['player-panel'].removeAttribute('data-focus-scope');
     else nodes['player-panel'].setAttribute('data-focus-scope', '');
     var sequence = ++playSequence,
-      playbackFailure = null;
+      playbackFailure = null,
+      attempt = previousAttempt || nextAttempt(),
+      endpoint = '/api/provider/items/' + encodeURIComponent(item.id) + '/play';
+    if (previousAttempt) {
+      var output = vodMode('hls').engine === 'unsupported' ? 'check' : 'tv';
+      endpoint += '?mode=' + output + '&attempt=' + attempt;
+    }
     lastFocus = button;
     playingItem = item;
     nodes['player-panel'].hidden = false;
@@ -734,7 +749,7 @@
     if (embedded && button && document.contains(button) && button.getClientRects().length)
       button.focus();
     else nodes['close-player'].focus();
-    fetch('/api/provider/items/' + encodeURIComponent(item.id) + '/play', {
+    fetch(endpoint, {
       method: 'POST',
       mode: 'same-origin',
       credentials: 'same-origin',
@@ -756,6 +771,7 @@
         }
         if (!/^\/api\/provider\/(?:items|streams)\/[a-f0-9-]{36}\/(?:media|index\.m3u8)$/.test(data.url))
           throw Error('source');
+        if (data.type === 'mp4' && item.kind !== 'live') data.url += '?attempt=' + attempt;
         updateSavedButtons(
           typeof item.favorite === 'boolean' && favoritePending.has(item.id)
             ? item.favorite
@@ -805,6 +821,11 @@
           nodes.video.load();
           attachHls();
         }
+        function convertForTV() {
+          if (sequence !== playSequence || previousAttempt || isLive) return;
+          // Dispose the native player before requesting a new connection.
+          play(item, button, fromStart, attempt);
+        }
         var lastPhase = '';
         nodes.video.preload = isLive ? 'metadata' : 'auto';
         nodes['buffer-info'].hidden = isLive;
@@ -813,7 +834,7 @@
             video: nodes.video,
             direct: mode.engine === 'native',
             startImmediately: mode.startImmediately,
-            onFallback: mode.fallback ? activateCompatibility : null,
+            onFallback: mode.fallback ? activateCompatibility : previousAttempt ? null : convertForTV,
             restorePosition: data.type === 'mp4',
             startPosition: data.type === 'mp4' && !fromStart ? data.resumeAt : 0,
             onState: function (state) {
@@ -835,8 +856,18 @@
                 ended: 'Reprodução concluída.',
                 error: 'Não foi possível iniciar o vídeo. Tente novamente.',
               };
+              // Some browsers accept the audio track and silently drop the picture.
+              if (!previousAttempt && state.phase === 'playing' && nodes.video.readyState >= 2 &&
+                  nodes.video.currentTime >= 0.5 && nodes.video.videoWidth === 0 && nodes.video.videoHeight === 0) {
+                convertForTV();
+                return;
+              }
               if (state.phase === 'error') {
                 var code = nodes.video.error && nodes.video.error.code;
+                if (!previousAttempt && !playbackFailure && (code === 3 || code === 4) && !nodes.video.currentTime) {
+                  convertForTV();
+                  return;
+                }
                 if (!playbackFailure && code === 3)
                   playbackFailure = 'O aparelho não conseguiu decodificar este vídeo.';
                 if (!playbackFailure && code === 4) playbackFailure = playbackError(Error('format'));
@@ -857,7 +888,7 @@
                 nodes.video.load();
                 return;
               }
-              return fetch('/api/provider/items/' + encodeURIComponent(item.id) + '/play', {
+              return fetch(endpoint, {
                 method: 'POST',
                 mode: 'same-origin',
                 credentials: 'same-origin',
