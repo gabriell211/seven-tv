@@ -129,6 +129,11 @@
       key = e.key,
       legacy = { 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown', 13: 'Enter' },
       media = { 415: 'play', 19: 'pause', 417: 'forward', 412: 'rewind', 413: 'stop' };
+    if (key === 'MediaTrackNext' && !e.repeat && window.SevenTVRemoteMedia &&
+        window.SevenTVRemoteMedia('next')) {
+      e.preventDefault();
+      return;
+    }
     if (media[code] && window.SevenTVRemoteMedia && window.SevenTVRemoteMedia(media[code])) {
       e.preventDefault();
       return;

@@ -6,6 +6,10 @@ sub init()
     m.status = m.top.findNode("status")
     m.video = m.top.findNode("video")
     initVideoLoader()
+    m.nextHint = m.top.findNode("nextHint")
+    m.nextHintTimer = m.top.findNode("nextHintTimer")
+    m.nextHintTimer.ObserveField("fire", "hideNextHint")
+    m.nextHeld = false
     m.timer = m.top.findNode("pollTimer")
     m.retry = ""
     m.ready = false
@@ -314,8 +318,15 @@ sub stopVideo()
 end sub
 
 function onKeyEvent(key as String, press as Boolean) as Boolean
+    if key = "down" and not press then m.nextHeld = false
     if not press then return false
+    if key = "down" and m.nextHeld then return true
     if m.video.visible
+        if key = "down" and m.provider and m.nextEpisode <> invalid and not m.busy
+            m.nextHeld = true
+            advanceEpisode(false)
+            return true
+        end if
         if key <> "back" then return false
         stopVideo()
         return true

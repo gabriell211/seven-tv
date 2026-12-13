@@ -49,6 +49,7 @@
     var direct = options.direct === true,
       nativeStart = direct && options.startImmediately === true;
     var started = false,
+      advanced = false,
       attemptId = 0,
       launching = false,
       fallbackUsed = false,
@@ -59,6 +60,9 @@
       internalPause = false,
       failed = false,
       waitingSince = now(),
+      lastMotionAt = waitingSince,
+      lastTime = video.currentTime,
+      seekPending = false,
       goal = 4,
       retries = 0,
       retryTimer = null,
@@ -104,7 +108,7 @@
       reloading = false;
       pending = true;
       goal = 4;
-      waitingSince = now();
+      lastMotionAt = waitingSince = now();
       cancel(retryTimer);
       retryTimer = null;
       pause();
@@ -129,7 +133,10 @@
           if (!fallback()) fail();
           return;
         }
-        if (error && error.name === 'AbortError' && (reloading || pending)) return;
+        if (error && error.name === 'AbortError' && (reloading || pending || seekPending || video.seeking)) {
+          pending = true;
+          return;
+        }
         if (error && error.name === 'NetworkError') {
           recover('network');
           return;
@@ -147,32 +154,48 @@
     }
     function check() {
       if (!active || failed) return;
-      if (
-        wanted &&
-        !started &&
-        now() - waitingSince >= 20000 &&
-        (nativeStart || fallbackUsed) &&
-        !reloading
-      ) {
-        if (!fallback()) fail();
-        return;
-      }
       if (video.ended) {
         wanted = false;
         pending = false;
         emit('ended');
         return;
       }
+      // Some TV engines resume after a seek without a second "playing" event.
+      // A seek changes currentTime even if the decoder is stuck. Sample only
+      // frames advancing beyond the new baseline, never the jump itself.
+      var position = video.currentTime;
+      if (seekPending && video.seeking === false) {
+        seekPending = false;
+        lastTime = position;
+      }
+      if (wanted && !pending && !reloading && restoring === null && !video.paused &&
+          !video.seeking && !seekPending && video.readyState >= 2 && position > lastTime) {
+        lastMotionAt = now();
+        advanced = true;
+        started = true;
+        launching = false;
+        phase = 'playing';
+      }
+      lastTime = position;
+      if (wanted && retryTimer === null && now() - lastMotionAt >= (reloading && nativeStart ? 45000 : 20000)) {
+        // Keep the bookmark on the original MP4 before considering conversion.
+        if (!started && !(options.restorePosition && (restoring > 0 || position > 0)) && fallback()) return;
+        recover('stalled');
+        return;
+      }
       if (
         nativeStart &&
         pending &&
         wanted &&
-        !reloading &&
+        !reloading && !seekPending && !video.seeking &&
         (restoring === null || video.readyState < 1 || video.duration === 0)
       )
         attempt();
       if (!reloading && restoring !== null) {
-        if (video.readyState < 1 || video.duration === 0) {
+        // On some TVs loadedmetadata precedes byte-range support. A seek
+        // issued too early silently lands at zero and overwrites the bookmark.
+        if (video.readyState < 1 || video.duration === 0 ||
+            (restoring > 0 && video.seekable && !video.seekable.length)) {
           emit();
           return;
         }
@@ -180,13 +203,14 @@
           video.currentTime = Number.isFinite(video.duration)
             ? Math.min(restoring, Math.max(0, video.duration - 0.1))
             : restoring;
+          lastTime = video.currentTime;
           restoring = null;
         } catch (error) {
           emit();
           return;
         }
       }
-      if (!reloading && pending && wanted) {
+      if (!reloading && pending && wanted && !video.seeking && !seekPending) {
         // HLS video can start a few frames after audio. Waiting for bytes at
         // zero then deadlocks even though the first complete segment is ready.
         if (!direct && !started && !aligned && video.currentTime === 0 && video.readyState >= 1) {
@@ -239,6 +263,8 @@
       retries++;
       pending = wanted;
       reloading = true;
+      advanced = false;
+      seekPending = false;
       goal = 8;
       pause();
       emit('recovering');
@@ -247,7 +273,7 @@
         function () {
           retryTimer = null;
           if (!active || failed) return;
-          waitingSince = now();
+          lastMotionAt = waitingSince = now();
           function ready() {
             if (active && !failed && retryTimer === null && nativeStart && reloading) {
               reloading = false;
@@ -270,6 +296,11 @@
       );
       return true;
     }
+    // The progress listener runs next. A restored currentTime alone does not
+    // mean a new episode has actually played.
+    handlers.timeupdate = function () {
+      if (!advanced) check();
+    };
     handlers.loadedmetadata = loaded;
     handlers.progress = check;
     handlers.canplay = check;
@@ -285,6 +316,7 @@
         pause();
         return;
       }
+      if (reloading || restoring !== null || seekPending || video.seeking) return;
       if (pending) {
         pause();
         check();
@@ -317,12 +349,18 @@
       } else wait(8);
     };
     handlers.seeking = function () {
-      if (wanted) {
+      if (!seekPending) lastMotionAt = now();
+      seekPending = true;
+      if (wanted && !reloading) {
         if (direct) emit('buffering');
         else wait(4);
       }
     };
-    handlers.seeked = check;
+    handlers.seeked = function () {
+      seekPending = false;
+      lastTime = video.currentTime;
+      check();
+    };
     handlers.ended = function () {
       wanted = false;
       pending = false;
@@ -341,7 +379,7 @@
     function tick() {
       if (!active) return;
       check();
-      timer = schedule(tick, 500);
+      if (active && !failed) timer = schedule(tick, 500);
     }
     function requestPause() {
       if (!active || failed) return;
@@ -354,6 +392,7 @@
     }
     function requestPlay() {
       if (!active || failed || launching) return;
+      lastMotionAt = now();
       wanted = true;
       if (reloading) {
         pending = true;
@@ -363,6 +402,9 @@
       attempt();
     }
     return {
+      canSavePosition: function () {
+        return active && advanced && !reloading && restoring === null && !video.seeking;
+      },
       wantsPlayback: function () {
         return active && wanted && !video.ended;
       },

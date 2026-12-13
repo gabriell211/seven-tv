@@ -1,6 +1,8 @@
 # Seven TV para a Roku Streaming Store no Brasil
 
-A distribuição pública por assinatura está em preparação. A versão 0.5.1 é um pacote de teste para instalação local. Não a envie à certificação. O canal de desenvolvimento 0.4.2 conserva a opção de pareamento e o material de contato anterior.
+A distribuição pública por assinatura está em preparação. A versão 0.5.2 é um pacote de teste para instalação local. Não a envie à certificação. O canal de desenvolvimento 0.4.3 conserva a opção de pareamento e o material de contato anterior.
+
+No player de séries, use a seta para baixo para abrir o próximo episódio. A indicação aparece no início da reprodução, durante a pausa e no carregamento quando há outro episódio disponível. Para testar o histórico, pule do episódio 2 para o 3, assista cinco minutos e volte ao início. Em “Continuar assistindo”, confira se a série aparece uma vez, no episódio 3, perto de 05:00. O ponto salvo por tempo requer reprodução MP4.
 
 ## Cadastro e suporte
 

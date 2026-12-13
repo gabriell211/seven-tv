@@ -127,6 +127,7 @@ sub request()
         return
     end if
     timeout = 45000
+    if op = "provider-progress" then timeout = 5000
     if op = "provider-login" then timeout = 100000
     if op = "provider-play" or op = "provider-compat" then timeout = 65000
     if op = "readiness" or op = "provider-session" or op = "provider-logout" then timeout = 10000

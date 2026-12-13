@@ -11,6 +11,8 @@ sub playItem(item as Object, fromStart = false as Boolean)
     m.started = false
     m.format = ""
     m.previousPosition = -1
+    m.firstPosition = true
+    m.retryAt = invalid
     setNotice("")
     showVideoLoader(true)
     startRequest("provider-play")
@@ -41,13 +43,27 @@ sub playbackResult(result as Object, compatibility as Boolean)
     end if
     m.nextEpisode = episodeAfter(m.playingItem, data.nextEpisode)
     content = playbackContent(data)
+    if m.format = "mp4" and content.PlayStart <> invalid then m.previousPosition = content.PlayStart
     m.video.SetHttpAgent(mediaHttp())
     m.video.content = content
     m.video.visible = true
+    showNextHint(false)
     m.video.SetFocus(true)
     m.videoDeadline.control = "start"
     m.video.control = "play"
     setNotice("")
+end sub
+
+sub hideNextHint()
+    m.nextHintTimer.control = "stop"
+    m.nextHint.visible = false
+end sub
+
+sub showNextHint(temporary as Boolean)
+    hideNextHint()
+    if not m.video.visible or m.nextEpisode = invalid then return
+    m.nextHint.visible = true
+    if temporary then m.nextHintTimer.control = "start"
 end sub
 
 sub providerVideoState()
@@ -57,10 +73,20 @@ sub providerVideoState()
             m.activeLink = invalid
             launchComplete()
         end if
+        showNextHint(true)
         m.started = true
         m.videoDeadline.control = "stop"
-        if m.format = "mp4" then m.progressTimer.control = "start"
+        if m.format = "mp4"
+            m.progressTimer.duration = 20
+            if m.firstPosition and m.playingItem.kind = "series" then m.progressTimer.duration = 1
+            m.progressTimer.control = "start"
+        end if
+    else if state = "buffering"
+        showNextHint(false)
+        if m.started then m.videoDeadline.control = "start"
     else if state = "paused"
+        showNextHint(false)
+        m.videoDeadline.control = "stop"
         m.progressTimer.control = "stop"
         writeProgress()
     else if state = "error"
@@ -72,7 +98,11 @@ end sub
 
 sub finishEpisode()
     if not m.started then m.nextEpisode = invalid
-    endPlayback(true)
+    advanceEpisode(true)
+end sub
+
+sub advanceEpisode(completed as Boolean)
+    endPlayback(completed, true)
     ' MP4 has no stop request. HLS continues after the server releases the slot.
     if not m.busy then playSuccessor()
 end sub
@@ -88,7 +118,20 @@ sub playSuccessor()
 end sub
 
 sub onVideoDeadline()
-    if m.video.visible and not m.started then playbackFailure()
+    if not m.video.visible or m.video.state = "paused" or m.video.state = "playing" then return
+    if m.format = "mp4" and m.retryAt = invalid and m.playingItem.kind <> "live" and not m.busy
+        ' A single retry keeps the bookmark before the HLS compatibility path.
+        point = m.video.content.PlayStart
+        if m.started and m.video.position >= 5 then point = m.video.position
+        if point <> invalid and point >= 5
+            m.retryAt = Int(point)
+            detachVideo()
+            showVideoLoader(true)
+            startRequest("provider-play")
+            return
+        end if
+    end if
+    playbackFailure()
 end sub
 
 sub playbackFailure()
@@ -105,6 +148,7 @@ sub playbackFailure()
 end sub
 
 sub detachVideo()
+    hideNextHint()
     m.videoDeadline.control = "stop"
     m.progressTimer.control = "stop"
     m.video.visible = false
@@ -119,10 +163,11 @@ sub releaseStream()
     m.stopPath = ""
 end sub
 
-sub endPlayback(completed as Boolean)
-    if not completed then m.nextEpisode = invalid
+sub endPlayback(completed as Boolean, advance = false as Boolean)
+    if not advance then m.nextEpisode = invalid
     showVideoLoader(m.nextEpisode <> invalid)
     savePosition(completed)
+    if not advance and m.showHome and m.progressTask <> invalid then m.refreshProgressHome = true
     detachVideo()
     releaseStream()
     if m.activeLink <> invalid
@@ -140,7 +185,17 @@ sub savePosition(completed as Boolean)
     seconds = m.video.position
     duration = m.video.duration
     if not canSavePosition(seconds, duration) then return
-    if not completed and (seconds < 5 or seconds = m.previousPosition) then return
+    if not completed
+        if seconds <= 0 or seconds = m.previousPosition then return
+        if m.playingItem.kind <> "series" and seconds < 5 then return
+        if m.firstPosition and seconds < m.previousPosition then return
+    end if
+    if m.firstPosition and m.video.state = "playing" and not completed
+        m.progressTimer.control = "stop"
+        m.progressTimer.duration = 20
+        m.progressTimer.control = "start"
+    end if
+    m.firstPosition = false
     m.previousPosition = seconds
     task = CreateObject("roSGNode","ApiTask")
     task.operation = "provider-progress"
@@ -150,8 +205,37 @@ sub savePosition(completed as Boolean)
     task.position = seconds
     task.duration = duration
     task.completed = completed
-    m.progressTask = task
-    task.control = "RUN"
+    ' Preserve the order of writes across episode changes, including a slow
+    ' final request from the previous video. Keep only the newest queued point.
+    if m.progressWrites = invalid then m.progressWrites = []
+    count = m.progressWrites.Count()
+    if count > 0 and m.progressWrites[count - 1].selectedId = task.selectedId then m.progressWrites.Pop()
+    m.progressWrites.Push(task)
+    sendProgress()
+end sub
+
+sub sendProgress()
+    if m.progressTask <> invalid then return
+    while m.progressWrites.Count() > 0
+        task = m.progressWrites.Shift()
+        if task.token = m.token
+            m.progressTask = task
+            task.ObserveField("result", "progressWritten")
+            task.control = "RUN"
+            return
+        end if
+    end while
+    if m.refreshProgressHome = true
+        m.refreshProgressHome = false
+        if m.provider and m.showHome and not m.busy and not m.video.visible then loadPage()
+    end if
+end sub
+
+sub progressWritten()
+    if m.progressTask = invalid then return
+    m.progressTask.UnobserveField("result")
+    m.progressTask = invalid
+    sendProgress()
 end sub
 
 function playbackContent(data as Object) as Object
@@ -164,7 +248,11 @@ function playbackContent(data as Object) as Object
     content.HttpCookies = ["dom=" + Mid(m.origin, 9) + ";path=/;name=__Host-seven_tv_provider;val=" + m.token + ";"]
     if data.type = "mp4"
         content.url = content.url + "?attempt=" + m.attempt
-        if not m.fromStart and data.resumeAt <> invalid and data.resumeAt >= 5 then content.PlayStart = Int(data.resumeAt)
+        if m.retryAt <> invalid
+            content.PlayStart = m.retryAt
+        else if not m.fromStart and data.resumeAt <> invalid and data.resumeAt >= 1
+            content.PlayStart = Int(data.resumeAt)
+        end if
     end if
     return content
 end function

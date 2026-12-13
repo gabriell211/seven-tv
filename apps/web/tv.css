@@ -156,6 +156,12 @@ body.live-fullscreen-open{overflow:hidden}
 .vod-control-row button{background:#181522d9;color:#fff;border:1px solid #ffffff35;border-radius:8px;padding:9px 12px;font-size:clamp(12px,1.5vw,20px)}
 .vod-control-row button:focus,.vod-control-row input:focus,.vod-timeline input:focus{outline:3px solid #cfa7ff;outline-offset:3px}
 .vod-control-row button:disabled{opacity:.45}
+#vod-next-episode:not([hidden]){display:inline-flex;align-items:center;gap:.55em;white-space:nowrap;font-weight:600;background:#40216de8;border-color:#bd92ff88}
+#vod-next-episode:focus,#vod-next-episode:hover{background:#7736d4;border-color:#fff}
+.next-icon{display:inline-flex;align-items:center;height:1em}
+.next-icon::before{content:"";border-left:.72em solid currentColor;border-top:.47em solid transparent;border-bottom:.47em solid transparent}
+.next-icon::after{content:"";height:.94em;width:.16em;background:currentColor;margin-left:.08em}
+@media(max-width:700px){#vod-next-episode .next-label{display:none}}
 .vod-spacer{flex:1}
 #vod-volume{width:clamp(45px,9vw,130px);accent-color:#b98aff}
 .vod-cinema #player-status,.vod-cinema #player-feedback{position:absolute;z-index:5;left:10%;right:10%;top:40%;text-align:center;pointer-events:none;color:white;background:#000b;padding:12px;border-radius:8px}

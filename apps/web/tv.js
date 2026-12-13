@@ -2,11 +2,13 @@
   'use strict';
   var playingItem = null,
     playProgress = null,
+    lastSave = Promise.resolve(),
     hls = null,
     vod = null,
     stopUrl = null,
     lastFocus = null,
     playSequence = 0,
+    playbackRequest = null,
     favoritePending = new Set();
   var nodes = {};
   [
@@ -81,6 +83,7 @@
     'vod-rewind',
     'vod-toggle',
     'vod-forward',
+    'vod-next-episode',
     'vod-mute',
     'vod-volume',
     'vod-captions',
@@ -521,6 +524,7 @@
     if (
       vodActive() &&
       panel.classList.contains('vod-cinema') &&
+      nodes['video-loader'].hidden &&
       !vodSeekEditing &&
       !nodes.video.paused &&
       !nodes.video.ended
@@ -548,6 +552,11 @@
   function vodPlayCommand(command) {
     if (!vodActive() || nodes.video.hidden) return false;
     var video = nodes.video;
+    if (command === 'next') {
+      if (nodes['vod-next-episode'].hidden) return false;
+      nodes['vod-next-episode'].click();
+      return true;
+    }
     if (command === 'toggle') command = (vod ? vod.wantsPlayback() : !video.paused) ? 'pause' : 'play';
     if (command === 'play') {
       if (vod) vod.requestPlay();
@@ -592,12 +601,19 @@
   }
   function showVideoLoader(visible) {
     nodes['video-loader'].hidden = !visible;
+    if (vodActive()) showVodControls();
   }
   function closePlayer() {
+    if (playbackRequest) {
+      playbackRequest.abort();
+      playbackRequest = null;
+    }
     showVideoLoader(false);
-    var saved = playProgress ? playProgress.close() : Promise.resolve();
+    if (playProgress) lastSave = playProgress.close();
     playProgress = null;
     playingItem = null;
+    nodes['vod-next-episode'].hidden = true;
+    nodes['vod-next-episode'].onclick = null;
     nodes['vod-retry'].hidden = true;
     nodes['vod-retry'].onclick = null;
     setVodControls(false);
@@ -638,7 +654,27 @@
     lastFocus = null;
     if (source && document.contains(source) && source.getClientRects().length) source.focus();
     else if (source && library) library.restoreFocus();
-    return saved;
+    return lastSave;
+  }
+  function requestPlayback(endpoint) {
+    if (playbackRequest) playbackRequest.abort();
+    var request = new AbortController();
+    playbackRequest = request;
+    // The server can spend up to 30 seconds preparing the first HLS playlist.
+    var deadline = setTimeout(function () { request.abort(); }, 45000);
+    return fetch(endpoint, {
+      method: 'POST',
+      mode: 'same-origin',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
+      body: '{}',
+      signal: request.signal,
+    })
+      .then(playbackResponse)
+      .finally(function () {
+        clearTimeout(deadline);
+        if (playbackRequest === request) playbackRequest = null;
+      });
   }
   function playbackResponse(response) {
     if (response.ok) return response.json();
@@ -767,14 +803,7 @@
     if (embedded && button && document.contains(button) && button.getClientRects().length)
       button.focus();
     else nodes['close-player'].focus();
-    fetch(endpoint, {
-      method: 'POST',
-      mode: 'same-origin',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
-      body: '{}',
-    })
-      .then(playbackResponse)
+    requestPlayback(endpoint)
       .then(function (data) {
         if (sequence !== playSequence || nodes['player-panel'].hidden) {
           if (data.stop)
@@ -847,6 +876,20 @@
         var lastPhase = '',
           started = false,
           nextEpisode = isNextEpisode(item, data.nextEpisode) ? data.nextEpisode : null;
+        function advanceEpisode() {
+          if (sequence !== playSequence || !nextEpisode) return;
+          var successor = nextEpisode;
+          nextEpisode = null;
+          // closePlayer saves the current position. Only a real end marks it complete.
+          play(successor, button, true);
+        }
+        if (nextEpisode) {
+          var nextButton = nodes['vod-next-episode'];
+          nextButton.title = 'Próximo episódio · T' + nextEpisode.season + ' E' + nextEpisode.episode;
+          nextButton.setAttribute('aria-label', nextButton.title);
+          nextButton.onclick = advanceEpisode;
+          nextButton.hidden = false;
+        }
         nodes.video.preload = isLive ? 'metadata' : 'auto';
         nodes['buffer-info'].hidden = isLive;
         if (!isLive)
@@ -869,9 +912,7 @@
               // Native webOS can signal the end through both the timer and the media event.
               if (state.phase === 'ended' && started && nextEpisode && nodes.video.ended &&
                   !nodes.video.error && !playbackFailure && nodes['vod-retry'].hidden) {
-                var successor = nextEpisode;
-                nextEpisode = null;
-                play(successor, button, true);
+                advanceEpisode();
                 return;
               }
               if (state.phase !== lastPhase) {
@@ -920,16 +961,7 @@
                 nodes.video.load();
                 return;
               }
-              return fetch(endpoint, {
-                method: 'POST',
-                mode: 'same-origin',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
-                body: '{}',
-              })
-                .then(function (r) {
-                  return playbackResponse(r);
-                })
+              return requestPlayback(endpoint)
                 .then(function (next) {
                   if (!next) return;
                   if (sequence !== playSequence) {
@@ -980,7 +1012,12 @@
           playProgress = window.SevenTVProgress.create({
             video: nodes.video,
             page: document,
+            canSave: vod.canSavePosition,
+            previous: lastSave,
+            series: item.kind === 'series',
             send: function (progress) {
+              var request = new AbortController();
+              var deadline = setTimeout(function () { request.abort(); }, 5000);
               return fetch('/api/provider/items/' + encodeURIComponent(item.id) + '/progress', {
                 method: 'POST',
                 mode: 'same-origin',
@@ -988,9 +1025,10 @@
                 keepalive: true,
                 headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
                 body: JSON.stringify(progress),
+                signal: request.signal,
               }).then(function (r) {
                 if (!r.ok) throw Error('progress');
-              });
+              }).finally(function () { clearTimeout(deadline); });
             },
           });
         if (useHlsJs) attachHls();
@@ -1369,6 +1407,7 @@
     el: el,
     play: play,
     closePlayer: closePlayer,
+    beforeHome: function () { return lastSave; },
     current: function () {
       return playingItem;
     },

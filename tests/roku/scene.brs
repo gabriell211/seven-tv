@@ -29,12 +29,37 @@ function stepTest(phase as Integer) as Boolean
         url = "/api/provider/items/" + m.playingItem.id + "/media"
         media = playbackContent({url:url,type:"mp4",resumeAt:12})
         if media.url <> m.origin + url + "?attempt=" + m.attempt or media.playStart <> 12 then return false
+        m.retryAt = 47
+        retried = playbackContent({url:url,type:"mp4",resumeAt:12})
+        if retried.PlayStart <> 47 then return false
+        m.retryAt = invalid
         stream = "/api/provider/streams/12345678-1234-1234-1234-123456789012/index.m3u8"
         hls = playbackContent({url:stream,type:"hls"})
         if hls.url <> m.origin + stream or hls.streamFormat <> "hls" then return false
         m.format = "mp4"
         playbackFailure()
     else if phase = 5
+        if m.testProgress = invalid
+            m.testProgress = true
+            realVideo = m.video
+            m.video = {state:"paused",position:35,duration:1800}
+            m.format = "mp4"
+            m.started = true
+            m.firstPosition = true
+            m.previousPosition = 35
+            savePosition(false)
+            if m.progressTask <> invalid then print "FAIL saved a seek without playback"
+            m.video.position = 37
+            savePosition(false)
+            m.video.position = 45
+            savePosition(false)
+            m.video.position = 50
+            savePosition(false)
+            if m.progressWrites.Count() <> 1 or m.progressWrites[0].position <> 50 then print "FAIL queued progress"
+            m.video = realVideo
+            return false
+        end if
+        if m.progressTask <> invalid or m.progressWrites.Count() <> 0 then return false
         if m.testAdvance = invalid
             if not m.converted then return false
             m.testAdvance = true
@@ -46,7 +71,23 @@ function stepTest(phase as Integer) as Boolean
             if m.operation <> "provider-stop" then print "FAIL release before autoplay"
             return false
         end if
-        if m.playingItem.title <> "Capítulo 3" or not m.fromStart or m.nextEpisode <> invalid then return false
+        if m.testSkip = invalid
+            if m.playingItem.title <> "Capítulo 3" or not m.fromStart or m.nextEpisode <> invalid then return false
+            m.testSkip = true
+            m.format = "mp4"
+            m.video.visible = true
+            showNextHint(false)
+            if m.nextHint.visible or onKeyEvent("down",true) then print "FAIL no next"
+            m.nextEpisode = {id:"42345678-1234-1234-1234-123456789012",kind:"series",title:"Capítulo 4",seriesTitle:"Minha Série",season:2,episode:2}
+            showVideoLoader(true)
+            showNextHint(false)
+            if not m.nextHint.visible or not onKeyEvent("down",true) then print "FAIL manual skip"
+            if m.nextHint.visible or m.video.visible or m.nextEpisode <> invalid then print "FAIL old video"
+            if not onKeyEvent("down",true) then print "FAIL repeated skip"
+            released = onKeyEvent("down",false)
+            return false
+        end if
+        if m.playingItem.title <> "Capítulo 4" or not m.fromStart or m.nextEpisode <> invalid then return false
         if m.operation <> "provider-play" then return false
         content = playbackContent({type:"mp4",url:"/media",resumeAt:20})
         if content.PlayStart = 20 then return false

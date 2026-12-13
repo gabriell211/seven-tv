@@ -11,7 +11,7 @@ function option(select,value,label){var o=document.createElement('option');o.val
 function save(force,keepalive){
  if(!ready||!Number.isFinite(video.currentTime))return;
  var seconds=Math.min(duration,Math.max(0,Math.floor(video.currentTime)));
- if(seconds===last||(!force&&Math.abs(seconds-last)<15))return;
+ if(seconds===0||seconds===last||(!force&&Math.abs(seconds-last)<15))return;
  last=seconds;
  fetch(base+'/progress',{method:'POST',credentials:'same-origin',keepalive:!!keepalive,headers:{'Content-Type':'application/json','X-Seven-TV-Profile':profileId},body:JSON.stringify({position:seconds})}).then(function(r){if(!r.ok&&last===seconds)last=-1}).catch(function(){if(last===seconds)last=-1});
 }
@@ -20,7 +20,7 @@ function start(at){
  video.currentTime=at;restart.hidden=true;resume.hidden=true;
  video.play().catch(function(){status.textContent='Pressione reproduzir no player.'});
 }
-function navigate(autoplay){if(!next)return;save(true,true);location.assign('player.html?id='+encodeURIComponent(next.id)+(autoplay?'&autoplay=1':''))}
+function navigate(){if(!next)return;var target=next;next=null;save(true,true);location.assign('player.html?id='+encodeURIComponent(target.id)+'&autoplay=1')}
 function loadSubtitles(items){
  option(subtitles,'off','Desativadas');
  items.forEach(function(item){
@@ -54,14 +54,14 @@ video.addEventListener('loadedmetadata',function(){
  ready=true;loadAudio();status.textContent='Selecione uma opção ou use os controles do player.';restart.hidden=false;
  resume.hidden=!(position>0&&position<duration*.95&&position<video.duration);
  if(!resume.hidden){resume.textContent='Continuar assistindo ('+Math.floor(position/60)+' min)';resume.focus()}
- if(params.get('autoplay')==='1'&&auto.checked)start(0);
+ if(params.get('autoplay')==='1')start(0);
 });
 if(video.audioTracks&&video.audioTracks.addEventListener){video.audioTracks.addEventListener('addtrack',loadAudio);video.audioTracks.addEventListener('removetrack',loadAudio)}
 restart.onclick=function(){start(0)};resume.onclick=function(){start(Math.min(position,video.duration))};
-nextButton.onclick=function(){navigate(false)};
-video.addEventListener('timeupdate',function(){if(!video.paused)save(false,false)});
+nextButton.onclick=navigate;
+video.addEventListener('timeupdate',function(){if(!video.paused&&!video.seeking)save(last<0,false)});
 video.addEventListener('pause',function(){save(true,true)});
-video.addEventListener('ended',function(){save(true,true);if(auto.checked&&next)navigate(true)});
+video.addEventListener('ended',function(){save(true,true);if(auto.checked&&next)navigate()});
 video.addEventListener('error',function(){ready=false;status.textContent='Não foi possível reproduzir este conteúdo.'});
 window.addEventListener('pagehide',function(){save(true,true)});
 })();
