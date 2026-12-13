@@ -13,9 +13,18 @@ function stepTest(phase as Integer) as Boolean
         returnToSeries()
     else if phase = 3
         if m.selected.title <> "Minha Série" or m.folderId <> "" then return false
+        showVideoLoader(true)
+        if not m.videoLoader.visible then return false
+        m.loaderFrame = 7
+        advanceWater()
+        if m.loaderFrames.translation[0] <> 0 or m.loaderFrames.translation[1] <> -96 then return false
+        m.loaderFrame = 47
+        advanceWater()
+        if m.loaderFrame <> 0 then return false
+        showVideoLoader(false)
         chooseDetail(0)
     else if phase = 4
-        if m.playingItem.title <> "Capítulo 1" then return false
+        if m.playingItem.title <> "Capítulo 1" or m.videoLoader.visible then return false
         if m.top.findNode("catalogStatus").text <> "A fonte recusou este título." then return false
         url = "/api/provider/items/" + m.playingItem.id + "/media"
         media = playbackContent({url:url,type:"mp4",resumeAt:12})

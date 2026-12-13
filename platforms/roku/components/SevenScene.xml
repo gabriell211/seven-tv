@@ -48,5 +48,12 @@
         <Timer id="videoDeadline" duration="25" repeat="false"/>
         <Timer id="progressTimer" duration="20" repeat="true"/>
         <Video id="video" width="1280" height="720" visible="false"/>
+        <Group id="videoLoader" visible="false">
+            <Rectangle width="1280" height="720" color="0x080613B0"/>
+            <Group translation="[592,312]" clippingRect="[0,0,96,96]">
+                <Poster id="loaderFrames" uri="pkg:/loader.png" width="768" height="576"/>
+            </Group>
+        </Group>
+        <Timer id="loaderClock" duration="0.05833" repeat="true"/>
     </children>
 </component>

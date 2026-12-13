@@ -1,0 +1,39 @@
+/* Keep the remote and the video controls usable while waiting for media. */
+.video-loader {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: clamp(72px, 14vh, 160px);
+  height: clamp(72px, 14vh, 160px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+  background: #fff;
+  -webkit-mask: url("seven-logo.svg") center / contain no-repeat;
+  mask: url("seven-logo.svg") center / contain no-repeat;
+}
+.video-loader[hidden] { display: none; }
+.video-loader::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 200%;
+  height: 112.5%;
+  background: url("water.svg") 0 0 / 100% 100% no-repeat;
+  animation: seven-fill 2.8s linear infinite;
+}
+@keyframes seven-fill {
+  0% { transform: translate(-50%, 88%); opacity: 1; }
+  86% { transform: translate(-7%, -7%); opacity: 1; }
+  92% { transform: translate(-4%, -7%); opacity: 1; }
+  100% { transform: translate(0, -7%); opacity: 0; }
+}
+.live-stage:not(:fullscreen):not(.live-expanded) .video-loader {
+  width: clamp(48px, 7vw, 94px);
+  height: clamp(48px, 7vw, 94px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .video-loader::after { animation: none; transform: translate(-25%, 36%); }
+}

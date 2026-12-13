@@ -37,6 +37,7 @@ sub providerInit()
     m.cursors = []
     m.stopPath = ""
     m.selectedId = ""
+    showVideoLoader(false)
     m.playingItem = invalid
     m.nextEpisode = invalid
     m.fromStart = false

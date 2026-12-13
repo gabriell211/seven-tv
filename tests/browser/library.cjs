@@ -57,7 +57,8 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   });
   page.setDefaultTimeout(4500);
   let offline = false,
-    canPlay = false;
+    canPlay = false,
+    releasePlay;
   const { execFileSync } = require('node:child_process');
   const clip = execFileSync('ffmpeg', [
     '-loglevel',
@@ -110,6 +111,7 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
       return route.fulfill({ json: { items: [episode], seasons: [{ season: 1, count: 1 }] } });
     if (pathname.endsWith('/play')) {
       plays.push(pathname.split('/')[4]);
+      if (releasePlay) await releasePlay.promise;
       if (canPlay) {
         const id = plays.at(-1);
         const nextEpisode = id === episode.id ? second : id === second.id ? finale : null;
@@ -177,6 +179,7 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await key(13);
   await visible('#vod-retry');
   assert.deepEqual(plays, [episode.id]);
+  assert.equal(await page.isHidden('#video-loader'), true);
   await key(461);
   await key(461);
   assert.equal(await page.inputValue('#q'), '');
@@ -190,9 +193,23 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   assert.equal(plays.at(-1), movie.id);
   await key(461);
   canPlay = true;
+  releasePlay = Promise.withResolvers();
   await click('.tv-card');
   await key(13);
+  await visible('#video-loader');
+  assert.equal(await page.textContent('#player-status'), '');
+  assert.equal(await page.locator('#video-loader').evaluate((node) =>
+    getComputedStyle(node, '::after').animationName), 'seven-fill');
+  await snap('loading');
+  releasePlay.resolve();
+  releasePlay = null;
   await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
+  assert.equal(await page.isHidden('#video-loader'), true);
+  await page.locator('#video').evaluate((v) => v.dispatchEvent(new Event('waiting')));
+  await visible('#video-loader');
+  assert.equal(await page.textContent('#player-status'), '');
+  await page.locator('#video').evaluate((v) => v.dispatchEvent(new Event('playing')));
+  assert.equal(await page.isHidden('#video-loader'), true);
   await key(19);
   await page.waitForFunction(() => document.getElementById('video').paused);
   await key(415);

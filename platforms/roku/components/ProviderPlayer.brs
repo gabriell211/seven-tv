@@ -11,13 +11,15 @@ sub playItem(item as Object, fromStart = false as Boolean)
     m.started = false
     m.format = ""
     m.previousPosition = -1
-    setNotice("Abrindo " + item.title)
+    setNotice("")
+    showVideoLoader(true)
     startRequest("provider-play")
 end sub
 
 sub playbackResult(result as Object, compatibility as Boolean)
     data = result.data
     if result.status <> 200 or not validPlayback(data, m.playingItem.id, compatibility)
+        showVideoLoader(false)
         if m.cancelPlay then return
         if result.status = 404 or result.status = 410
             loadPage()
@@ -33,6 +35,7 @@ sub playbackResult(result as Object, compatibility as Boolean)
     m.format = data.type
     if data.type = "hls" then m.stopPath = data.stop
     if m.cancelPlay
+        showVideoLoader(false)
         releaseStream()
         return
     end if
@@ -73,7 +76,10 @@ end sub
 sub playSuccessor()
     episode = m.nextEpisode
     m.nextEpisode = invalid
-    if episode = invalid or m.cancelPlay or m.pendingLink <> invalid then return
+    if episode = invalid or m.cancelPlay or m.pendingLink <> invalid
+        showVideoLoader(false)
+        return
+    end if
     playItem(episode, true)
 end sub
 
@@ -86,7 +92,7 @@ sub playbackFailure()
         ' The same attempt lets the server block a conversion after a provider denial.
         m.converted = true
         detachVideo()
-        setNotice("Ajustando o vídeo para a TV…")
+        showVideoLoader(true)
         startRequest("provider-compat")
         return
     end if
@@ -111,6 +117,7 @@ end sub
 
 sub endPlayback(completed as Boolean)
     if not completed then m.nextEpisode = invalid
+    showVideoLoader(m.nextEpisode <> invalid)
     savePosition(completed)
     detachVideo()
     releaseStream()
