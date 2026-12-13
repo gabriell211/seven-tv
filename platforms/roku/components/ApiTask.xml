@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component name="ApiTask" extends="Task">
 <script type="text/brightscript" uri="pkg:/components/ApiTask.brs"/>
+<script type="text/brightscript" uri="pkg:/components/ProviderSession.brs"/>
+<script type="text/brightscript" uri="pkg:/components/ProviderProtocol.brs"/>
 <interface>
+<field id="sourceId" type="string"/>
+<field id="season" type="string"/>
+<field id="attempt" type="string"/>
+<field id="position" type="float"/>
+<field id="duration" type="float"/>
+<field id="completed" type="boolean"/>
 <field id="origin" type="string"/>
 <field id="operation" type="string"/>
 <field id="secret" type="string"/>

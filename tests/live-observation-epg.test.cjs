@@ -17,7 +17,7 @@ test('guide decodes provider titles, chooses current and next, rejects malformed
  const current=Buffer.from('Notícias do dia').toString('base64');
  const result=parseGuide({epg_listings:[row('Próximo programa',now+1000,now+2000),row(current,now-1000,now+1000),row('Expired',now-2000,now-1000),row('Bad',now+5000,now+4000)]},now);
  assert.equal(result.current.title,'Notícias do dia');assert.equal(result.next.title,'Próximo programa');assert.equal(result.available,true);
- assert.deepEqual(parseGuide({},now),{available:false,current:null,next:null});
+ assert.deepEqual(parseGuide({},now),{available:false,current:null,next:null,upcoming:[]});
  assert.equal(parseGuide({epg_listings:[row('Expired',now-10000,now-1000)]},now).available,false);
 });
 
@@ -49,4 +49,28 @@ test('only a confirmed active channel displays the live indicator',()=>{
   assert.equal(label.hidden,!confirmed);assert.equal(edge.hidden,!confirmed);
   assert.equal(b.hidden,true);assert.equal(b.textContent,'');
  }
+});
+
+test('guide preserves the next entry and keeps a bounded, ordered schedule across midnight', () => {
+  const now = Date.parse('2026-12-13T23:40:00-03:00');
+  const row = (title, from, to) => ({
+    title, start_timestamp: now / 1000 + from * 60, stop_timestamp: now / 1000 + to * 60,
+  });
+  const data = { epg_listings: [
+    row('Depois', 50, 100), row('Agora', -10, 20), row('Duplicado', -10, 20),
+    row('Sobreposto', 10, 30), row('À meia-noite', 20, 45), row('Duplicado', 20, 45),
+    row('Overlap', 40, 60), row('Sem duração', 60, 60), row('', 45, 50), null,
+  ] };
+  const result = parseGuide(data, now);
+  assert.equal(result.current.title, 'Agora');
+  assert.equal(result.next, result.upcoming[0]);
+  assert.deepEqual(result.upcoming.map(p => p.title), ['À meia-noite', 'Depois']);
+  const gap = parseGuide({epg_listings: [row('À meia-noite', 20, 45), row('Depois', 50, 100)]}, now + 46 * 60000);
+  assert.equal(gap.current, null);
+  assert.equal(gap.next.title, 'Depois');
+  const future = parseGuide({epg_listings:[row('Depois', 10, 20)]}, now);
+  assert.equal(future.current, null);
+  assert.equal(future.next.title, 'Depois');
+  const many = Array.from({length:20}, (_, i) => row('Programa ' + i, i + 1, i + 2));
+  assert.equal(parseGuide({epg_listings:many}, now).upcoming.length, 8);
 });

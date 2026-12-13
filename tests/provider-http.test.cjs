@@ -12,9 +12,21 @@ async function fixture(t,overrides={}){
 }
 test('provider routes require authenticated session and same-origin login',async t=>{
  const request=await fixture(t);assert.equal((await request('/api/provider/catalog')).status,401);
+ assert.deepEqual(await (await request('/api/provider/me',{headers:{Cookie:'owner'}})).json(),{state:'ready',total:1,libraryId:'owner',generation:'generation'});
  assert.equal((await request('/api/provider/login',{method:'POST',headers:{Origin:'https://forged.test','Content-Type':'application/json'},body:'{}'})).status,403);
  const r=await request('/api/provider/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'demo',password:'pass'})});
  assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/HttpOnly/);assert.doesNotMatch(await r.text(),/pass|private/);
+});
+
+test('cached Home can refresh the authenticated library via me without losing the current generation',async t=>{
+ const calls=[];
+ const request=await fixture(t,{service:{refresh(account){calls.push(account.id);return true}}});
+ assert.equal((await request('/api/provider/me')).status,401);
+ assert.deepEqual(calls,[]);
+ const response=await request('/api/provider/me',{headers:{Cookie:'owner'}});
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{state:'ready',total:1,libraryId:'owner',generation:'generation'});
+ assert.deepEqual(calls,['owner']);
 });
 
 test('title information requires the owner session and a visible item',async t=>{
@@ -57,7 +69,7 @@ test('artwork is authenticated and an artwork 403 never excludes playable conten
  assert.equal((await request('/api/provider/items/'+id+'/art')).status,401);
  const missing=await request('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(missing.status,404);assert.equal(excluded,0);
  const ok=await fixture(t,{store,artwork:{get:async()=>({body:Buffer.from([1,2,3]),type:'image/png'})}});
- const r=await ok('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'private, no-store');assert.equal((await r.arrayBuffer()).byteLength,3);
+ const r=await ok('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'private, max-age=86400');assert.equal(r.headers.get('vary'),'Cookie');assert.equal((await r.arrayBuffer()).byteLength,3);
  assert.equal((await ok('/api/provider/items/'+id+'/art',{method:'HEAD',headers:{Cookie:'owner'}})).status,200);
 });
 
@@ -149,4 +161,20 @@ test('conversion respects item, session, mode and refuses live streams',async t=
  assert.equal((await (await play('owner','tv')).json()).code,'provider_denied');
  assert.equal((await play('other','tv')).status,200);
  assert.deepEqual(calls,[['other',true]]);
+});
+
+test('only series playback carries successor metadata, with fresh authorization for every episode',async t=>{
+ const nextEpisode={id:'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',title:'Sul S02 E01',seriesTitle:'Sul',kind:'series',season:2,episode:1};
+ const store={find:async h=>h==='owner'?{id:'owner'}:null,
+  item:async(a,key,{includeNextEpisode})=>key===id?{id,title:'Sul S01 E10',kind:'series',extension:'mp4',
+   url:'https://private.test/secret',nextEpisode:includeNextEpisode?nextEpisode:null}:null};
+ const request=await fixture(t,{store,hls:{start:async()=>id}});
+ const play=(key,cookie='owner',mode='')=>request('/api/provider/items/'+key+'/play'+mode,{method:'POST',headers:{Cookie:cookie}});
+ assert.equal((await play(id,'other')).status,401);
+ for(const mode of ['','?mode=tv&attempt=1234567890abcdef12345678']){
+  const data=await (await play(id,'owner',mode)).json();
+  assert.deepEqual(data.nextEpisode,nextEpisode);
+  assert.doesNotMatch(JSON.stringify(data),/secret|private/);
+ }
+ assert.equal((await play(nextEpisode.id)).status,404);
 });

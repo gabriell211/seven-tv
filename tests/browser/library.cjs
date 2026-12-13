@@ -1,5 +1,6 @@
 'use strict';
 const { chromium } = require('playwright-core');
+const { parseRange } = require('../../backend/playback/media.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -28,8 +29,11 @@ const episode = title(4, 'series', 'Estação Sul S01 E01', {
   season: 1,
   episode: 1,
 });
+const second = title(5, 'series', 'Estação Sul S01 E02', { seriesTitle: series.title, season: 1, episode: 2 });
+const finale = title(6, 'series', 'Estação Sul S02 E01', { seriesTitle: series.title, season: 2, episode: 1 });
 const home = {
   state: 'ready',
+  continueWatching: [{ ...second, resumeAt: 8, duration: 12 }],
   movies: [movie],
   series: [series],
   channels: [channel],
@@ -47,14 +51,19 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   });
   const errors = [],
     plays = [],
+    completed = [],
+    positions = [],
     queries = [];
+  const channels = [channel, ...Array.from({ length: 20 }, (_, i) => title(100 + i, 'live', 'TV ' + (i + 1)))];
   page.on('pageerror', (error) => {
     errors.push(error);
     console.error(error);
   });
   page.setDefaultTimeout(4500);
   let offline = false,
-    canPlay = false;
+    canPlay = false,
+    releasePlay,
+    holdEpisode;
   const { execFileSync } = require('node:child_process');
   const clip = execFileSync('ffmpeg', [
     '-loglevel',
@@ -88,18 +97,23 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
       const kind = searchParams.get('kind');
       queries.push(Object.fromEntries(searchParams));
       if (offline) return route.fulfill({ status: 503, json: {} });
-      const items = [channel, movie, series].filter((item) => !kind || item.kind === kind);
+      const items = kind === 'live' ? channels : [channel, movie, series].filter((item) => !kind || item.kind === kind);
       return route.fulfill({ json: { items, groups: ['Destaques'], state: 'ready', next: null } });
     }
     if (pathname.endsWith('/info'))
       return route.fulfill({ json: { available: true, synopsis: 'Uma viagem pelo sul do Brasil.' } });
     if (pathname.endsWith('/epg')) {
       const now = Date.now();
+      const next = { title: 'Esporte em pauta', start: now + 1800000, end: now + 3600000 };
+      const upcoming = [next, ...Array.from({ length: 4 }, (_, i) => ({
+        title: 'Sessão de cinema ' + (i + 1), start: next.end + i * 3600000, end: next.end + (i + 1) * 3600000,
+      }))];
       return route.fulfill({
         json: {
           available: true,
           current: { title: 'Jornal da noite', start: now - 100000, end: now + 1800000 },
-          next: { title: 'Esporte em pauta', start: now + 1800000, end: now + 3600000 },
+          next,
+          ...(pathname.includes(channel.id) ? {} : { upcoming }),
         },
       });
     }
@@ -107,14 +121,32 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
       return route.fulfill({ json: { items: [episode], seasons: [{ season: 1, count: 1 }] } });
     if (pathname.endsWith('/play')) {
       plays.push(pathname.split('/')[4]);
-      if (canPlay)
+      if (releasePlay) await releasePlay.promise;
+      if (canPlay) {
+        const id = plays.at(-1);
+        const nextEpisode = id === episode.id ? second : id === second.id ? finale : null;
         return route.fulfill({
-          json: { type: 'mp4', url: '/api/provider/items/' + plays.at(-1) + '/media', resumeAt: 0 },
+          json: { type: 'mp4', url: '/api/provider/items/' + id + '/media', resumeAt: id === second.id ? 8 : 0, nextEpisode },
         });
+      }
       return route.fulfill({ status: 502, json: { code: 'play_destination' } });
     }
-    if (pathname.endsWith('/media')) return route.fulfill({ body: clip, contentType: 'video/mp4' });
-    if (pathname.endsWith('/progress')) return route.fulfill({ json: { ok: true } });
+    if (pathname.endsWith('/media')) {
+      if (holdEpisode && pathname.includes(episode.id)) await holdEpisode.promise;
+      const range = parseRange(route.request().headers().range, clip.length);
+      if (!range) return route.fulfill({ body: clip, contentType: 'video/mp4' });
+      return route.fulfill({
+        status: 206,
+        contentType: 'video/mp4',
+        headers: { 'accept-ranges': 'bytes', 'content-range': 'bytes ' + range.start + '-' + range.end + '/' + clip.length },
+        body: clip.subarray(range.start, range.end + 1),
+      });
+    }
+    if (pathname.endsWith('/progress')) {
+      positions.push({ id: pathname.split('/')[4], ...route.request().postDataJSON() });
+      if (route.request().postDataJSON().completed) completed.push(pathname.split('/')[4]);
+      return route.fulfill({ json: { ok: true } });
+    }
     return route.fulfill({ status: 404, body: '' });
   });
   const visible = (selector) => page.locator(selector).first().waitFor({ state: 'visible' });
@@ -127,6 +159,28 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
       code
     );
   const click = (selector) => page.locator(selector).first().click();
+  const failure = async () => {
+    await visible('#player-status:not(:empty)');
+    assert.equal(await page.isHidden('#video-loader'), true);
+    assert.equal(await page.locator('#player-panel button').filter({ hasText: /Tentar novamente|Fechar/i }).count(), 0);
+  };
+  const borderless = async () => {
+    const frame = await page.evaluate(() => {
+      const panel = document.querySelector('#player-panel');
+      const stage = document.querySelector('#video-stage');
+      return [panel, stage, document.querySelector('#video')].map((el) => {
+        const style = getComputedStyle(el);
+        return {
+          id: el.id, border: style.borderWidth, outline: style.outlineStyle,
+          radius: style.borderRadius, shadow: style.boxShadow, padding: style.padding,
+          fullWidth: el.clientWidth === panel.clientWidth,
+        };
+      });
+    });
+    for (const { id, ...style } of frame) assert.deepEqual(style, {
+      border: '0px', outline: 'none', radius: '0px', shadow: 'none', padding: '0px', fullWidth: true,
+    }, id);
+  };
   const sectionFromHome = async (section) => {
     if (await page.isVisible('#header-home')) {
       assert.equal(await page.isVisible('.primary-menu'), false);
@@ -166,8 +220,10 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await click('.tv-card');
   await visible('.episode-row');
   await key(13);
-  await visible('#vod-retry');
+  await failure();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
   assert.deepEqual(plays, [episode.id]);
+  assert.equal(await page.isHidden('#video-loader'), true);
   await key(461);
   await key(461);
   assert.equal(await page.inputValue('#q'), '');
@@ -177,21 +233,101 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await click('.tv-card');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Assistir agora');
   await key(13);
-  await visible('#vod-retry');
+  await failure();
   assert.equal(plays.at(-1), movie.id);
-  await key(461);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
   canPlay = true;
-  await click('.tv-card');
+  releasePlay = Promise.withResolvers();
   await key(13);
+  await visible('#video-loader');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'player-panel');
+  assert.equal(await page.isHidden('#vod-stop'), true);
+  assert.equal(await page.textContent('#player-status'), '');
+  assert.equal(await page.locator('#video-loader').evaluate((node) =>
+    getComputedStyle(node, '::after').animationName), 'seven-fill');
+  await snap('loading');
+  releasePlay.resolve();
+  releasePlay = null;
   await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
+  assert.deepEqual(plays.slice(-2), [movie.id, movie.id]);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
+  await borderless();
+  assert.equal(await page.isHidden('#video-loader'), true);
+  assert.equal(await page.isHidden('#vod-next-episode'), true);
+  await page.locator('#video').evaluate((v) => v.dispatchEvent(new Event('waiting')));
+  await visible('#video-loader');
+  assert.equal(await page.textContent('#player-status'), '');
+  await page.locator('#video').evaluate((v) => v.dispatchEvent(new Event('playing')));
+  assert.equal(await page.isHidden('#video-loader'), true);
   await key(19);
   await page.waitForFunction(() => document.getElementById('video').paused);
   await key(415);
   await page.waitForFunction(() => !document.getElementById('video').paused);
   await key(461);
   assert.equal(await page.isHidden('#player-panel'), true);
+  await sectionFromHome('home');
+  await click('.home-rail.continue .home-card');
+  await page.waitForFunction(() => {
+    const v = document.querySelector('#video');
+    return !v.paused && v.currentTime > 8.1 && document.querySelector('#video-loader').hidden;
+  });
+  assert.equal(plays.at(-1), second.id);
+  // Simulate a TV that emits waiting and seeked, but no new playing event.
+  await page.locator('#video').evaluate((v) => {
+    v.addEventListener('playing', (e) => e.stopImmediatePropagation(), { capture: true, once: true });
+    v.currentTime = 5;
+    v.dispatchEvent(new Event('waiting'));
+  });
+  await page.waitForFunction(() => {
+    const v = document.querySelector('#video');
+    return v.currentTime > 5.2 && v.currentTime < 8 && document.querySelector('#video-loader').hidden;
+  });
+  await key(19);
+  await page.waitForFunction(() => document.querySelector('#video').paused);
+  await key(39);
+  await key(39);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-next-episode');
+  assert.match(await page.getAttribute('#vod-next-episode', 'aria-label'), /T2 E1/);
+  await snap('next-episode');
+  const beforeSkip = plays.length;
+  await key(13);
+  await page.waitForFunction((name) => {
+    const v = document.querySelector('#video');
+    return document.querySelector('#player-title').textContent === name && !v.paused && v.currentTime > 0.2;
+  }, finale.title);
+  assert.deepEqual(plays.slice(beforeSkip), [finale.id]);
+  assert.equal(await page.isHidden('#vod-next-episode'), true);
+  assert.equal(completed.includes(second.id), false);
+  assert.ok(positions.some((p) => p.id === second.id && !p.completed && p.position >= 5 && p.position < 8));
+  await key(461);
   await sectionFromHome('series');
   await visible('.episode-row');
+  holdEpisode = Promise.withResolvers();
+  await click('.details-actions .primary');
+  await visible('#vod-next-episode');
+  await visible('#video-loader');
+  await key(39);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-next-episode');
+  await snap('next-buffering');
+  await page.evaluate(() => {
+    for (const repeat of [false, true])
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'MediaTrackNext', repeat, bubbles: true }));
+  });
+  holdEpisode.resolve();
+  holdEpisode = null;
+  await page.waitForFunction((name) => {
+    const v = document.querySelector('#video');
+    return document.querySelector('#player-title').textContent === name &&
+      !v.paused && v.currentTime > 0.2 && v.currentTime < 5;
+  }, second.title);
+  assert.deepEqual(plays.slice(-2), [episode.id, second.id]);
+  assert.equal(completed.includes(episode.id), false);
+  assert.equal(positions.some((p) => p.id === episode.id), false);
+  const flushed = page.waitForResponse((r) => r.url().endsWith('/' + second.id + '/progress'));
+  await key(461);
+  await flushed;
+  assert.equal(positions.at(-1).id, second.id);
+  assert.ok(positions.at(-1).position > 0 && positions.at(-1).position < 5);
   await click('.details-actions .primary');
   await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
   assert.equal(plays.at(-1), episode.id);
@@ -200,6 +336,22 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await page.waitForFunction(() => document.getElementById('video').paused);
   await key(13);
   await page.waitForFunction(() => !document.getElementById('video').paused);
+  // Real video end events, including a new season and a previously watched successor.
+  const beforeAuto = plays.length;
+  const finishVideo = () => page.locator('#video').evaluate((v) => { v.playbackRate = 12; });
+  for (const successor of [second, finale]) {
+    await finishVideo();
+    await page.waitForFunction((name) => {
+      const v = document.querySelector('#video');
+      return document.querySelector('#player-title').textContent === name &&
+        !v.paused && v.currentTime > 0 && v.currentTime < 5;
+    }, successor.title);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
+  }
+  await finishVideo();
+  await page.waitForFunction(() => document.querySelector('#video').ended);
+  assert.deepEqual(plays.slice(beforeAuto), [second.id, finale.id]);
+  assert.deepEqual([...new Set(completed)].slice(0, 2), [episode.id, second.id]);
   await key(461);
   canPlay = false;
   await click('#vod-list');
@@ -207,16 +359,51 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await visible('.channel-card');
   await snap('live');
   canPlay = true;
-  await click('.channel-card');
+  const selected = page.locator('.channel-card').nth(13);
+  await selected.focus();
+  const scroll = () => page.locator('.catalog-feed').evaluate(node => node.scrollTop);
+  const beforePlaying = await scroll();
+  assert.ok(beforePlaying > 0);
+  await key(13);
   await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'live-toggle');
+  assert.equal(plays.at(-1), channels[13].id);
   await visible('#live-programming');
+  await borderless();
+  assert.equal(await page.isHidden('#vod-next-episode'), true);
   assert.match(await page.textContent('#live-programming'), /Jornal da noite/);
+  assert.equal(await page.locator('.guide-row').count(), 6);
+  assert.deepEqual(await page.locator('.guide-label').allTextContents(), ['Agora', 'A seguir']);
+  assert.equal(await page.locator('.guide-row[aria-current=time] progress').count(), 1);
+  assert.ok(await page.locator('.guide-row progress').evaluate(p => p.value > 0 && p.value < p.max));
+  assert.ok(await page.locator('.guide-row').nth(1).evaluate(row =>
+    row.getBoundingClientRect().bottom <= document.getElementById('player-panel').getBoundingClientRect().bottom + 1));
   assert.equal(await page.isVisible('.channel-live-badge'), false);
   await snap('live-playing');
+  const connected = plays.length;
+  await key(461);
+  assert.ok(await selected.evaluate(node => node === document.activeElement));
+  assert.equal(await scroll(), beforePlaying);
+  await key(13);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'live-toggle');
+  assert.equal(plays.length, connected);
+  for (let i = 0; i < 6; i++) await key(40);
+  assert.match(await page.textContent('.guide-row:focus'), /Sessão de cinema 4/);
+  assert.ok(await page.locator('#live-programming').evaluate(list => list.scrollTop > 0));
+  assert.equal(await page.locator('#player-panel').evaluate(panel => panel.scrollTop), 0);
+  await snap('guide');
+  await key(461);
+  assert.ok(await selected.evaluate(node => node === document.activeElement));
+  assert.equal(await page.locator('#player-panel').evaluate(panel => panel.scrollTop), 0);
+  assert.equal(await page.locator('#live-programming').evaluate(list => list.scrollTop), 0);
+  await key(13);
   await click('#live-fullscreen');
   await page.waitForFunction(() => document.fullscreenElement || document.querySelector('.live-expanded'));
   await key(461);
   await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.live-expanded'));
+  await visible('.channel-card:focus');
+  assert.ok(await selected.evaluate(node => node === document.activeElement));
+  assert.equal(await scroll(), beforePlaying);
   assert.equal(await page.isVisible('#video'), true);
   assert.equal(await page.evaluate(() => document.getElementById('video').paused), false);
   const playCount = plays.length;
@@ -231,13 +418,26 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await key(461);
   canPlay = false;
   await click('.channel-card');
-  await visible('#vod-retry');
+  await failure();
+  assert.ok(await page.locator('.channel-card:focus').count());
+  await snap('live-error');
   const count = queries.length;
-  await click('#vod-retry');
-  await visible('#vod-retry');
+  await key(13);
+  await failure();
   assert.equal(count, queries.length);
   assert.deepEqual(plays.slice(-2), [channel.id, channel.id]);
+  canPlay = true;
+  await click('#live-toggle');
+  await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
+  await visible('#live-programming');
+  assert.equal(await page.locator('.guide-row').count(), 2);
+  assert.equal(await page.textContent('#player-status'), '');
   await key(461);
+  assert.equal(await page.isVisible('#video'), true);
+  assert.ok(await page.locator('.channel-card:focus').count());
+  await key(461);
+  assert.equal(await page.isHidden('#player-panel'), true);
+  assert.ok(await page.locator('.channel-card:focus').count());
   offline = true;
   await sectionFromHome('series');
   await visible('#library-retry');

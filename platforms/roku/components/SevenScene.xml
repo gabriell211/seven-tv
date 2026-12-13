@@ -1,40 +1,68 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component name="SevenScene" extends="Scene">
     <script type="text/brightscript" uri="pkg:/components/SevenScene.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderProtocol.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderAccess.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderLibrary.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderDetails.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderPlayer.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/StoreLaunch.brs"/>
+    <interface>
+        <field id="launchRequest" type="assocarray" alwaysNotify="true" onChange="receiveLaunch"/>
+    </interface>
     <children>
-        <Rectangle width="1280" height="720" color="0x100D18FF"/>
-        <Label translation="[55,32]" text="7  Seven TV" color="0xC44BFFFF" width="300" height="52"/>
-        <Label id="heading" translation="[55,100]" width="1170" height="75" text="Ativar televisão"/>
-        <Label id="description" translation="[55,185]" width="1170" height="105" wrap="true"/>
-        <Label id="status" translation="[55,300]" width="1170" height="75" wrap="true"/>
-        <LabelList id="menu" translation="[55,390]" itemSize="[1150,48]" numRows="6"/>
-        <Group id="subscriptionContact" visible="false" translation="[905,170]">
-            <Rectangle width="320" height="390" color="0x241A36FF"/>
-            <Label translation="[15,12]" width="290" height="45" horizAlign="center" text="Ainda não é assinante?"/>
-            <Poster translation="[45,65]" width="230" height="230" uri="pkg:/subscription-qr.png"/>
-            <Label translation="[10,305]" width="300" height="70" horizAlign="center" wrap="true" text="WhatsApp: (48) 98433-9063"/>
+        <Rectangle width="1280" height="720" color="0x0C0B17FF"/>
+        <Rectangle width="1280" height="82" color="0x161326FF"/>
+        <Rectangle translation="[0,81]" width="1280" height="1" color="0x32294AFF"/>
+        <Poster translation="[48,18]" width="48" height="48" uri="pkg:/icon.png"/>
+        <Label translation="[106,20]" text="Seven TV" color="0xFAF8FFFF" width="280" height="44" font="font:MediumBoldSystemFont"/>
+        <Label id="sectionHint" translation="[600,21]" width="616" height="42" horizAlign="right" color="0xCDBDEAFF" font="font:SmallSystemFont"/>
+        <Label id="heading" translation="[76,154]" width="740" height="68" font="font:LargeBoldSystemFont"/>
+        <Label id="description" translation="[76,230]" width="740" height="72" wrap="true" color="0xD3CBE7FF"/>
+        <LabelList id="menu" translation="[76,330]" itemSize="[690,49]" numRows="5" color="0xF8F5FFFF"/>
+        <Label id="status" translation="[76,596]" width="748" height="72" wrap="true" color="0xD3CBE7FF"/>
+        <Group id="subscriptionContact" visible="false" translation="[875,165]">
+            <Rectangle width="330" height="406" color="0x1C192FFF"/>
+            <Rectangle width="330" height="4" color="0x9E62FFFF"/>
+            <Label translation="[12,22]" width="306" height="45" horizAlign="center" text="Ainda não é assinante?" font="font:SmallBoldSystemFont"/>
+            <Poster translation="[50,80]" width="230" height="230" uri="pkg:/subscription-qr.png"/>
+            <Label translation="[12,322]" width="306" height="65" horizAlign="center" wrap="true" font="font:SmallSystemFont" text="WhatsApp (48) 98433-9063"/>
         </Group>
         <Group id="library" visible="false">
-            <Rectangle translation="[32,93]" width="188" height="588" color="0x171222FF"/>
-            <Rectangle translation="[230,93]" width="218" height="588" color="0x1D1728FF"/>
-            <Rectangle translation="[950,93]" width="298" height="588" color="0x1D1728FF"/>
-            <Label translation="[46,103]" width="165" height="35" text="MENU" color="0xB9A4CFFF"/>
-            <LabelList id="nav" translation="[42,148]" itemSize="[168,44]" numRows="10" color="0xF4EDFFFF"/>
-            <Label id="categoryTitle" translation="[241,103]" width="195" height="35" text="CATEGORIAS" color="0xB9A4CFFF"/>
-            <LabelList id="categories" translation="[240,148]" itemSize="[198,40]" numRows="12"/>
-            <Label id="catalogTitle" translation="[462,94]" width="475" height="42" text="Canais ao vivo"/>
-            <Label id="catalogStatus" translation="[462,139]" width="475" height="32" color="0xB9A4CFFF"/>
-            <LabelList id="channelList" translation="[462,185]" itemSize="[475,43]" numRows="10" visible="false"/>
-            <PosterGrid id="posterGrid" translation="[468,188]" basePosterSize="[108,155]" itemSpacing="[10,16]" numColumns="4" numRows="2" caption1NumLines="1" caption2NumLines="0" visible="false"/>
-            <Poster id="detailArt" translation="[961,106]" width="276" height="180" loadDisplayMode="scaleToFit"/>
-            <Label id="detailTitle" translation="[965,298]" width="268" height="70" wrap="true"/>
-            <Label id="detailCategory" translation="[965,370]" width="268" height="38" color="0xC4A5E7FF"/>
-            <Label id="detailSynopsis" translation="[965,410]" width="268" height="128" wrap="true" color="0xDDD1E8FF"/>
-            <LabelList id="detailActions" translation="[965,548]" itemSize="[268,40]" numRows="3"/>
-            <Label id="pageInfo" translation="[462,650]" width="470" height="30" color="0xB9A4CFFF"/>
+            <Rectangle translation="[42,104]" width="184" height="566" color="0x171429FF"/>
+            <Rectangle translation="[235,104]" width="204" height="566" color="0x141222FF"/>
+            <Rectangle translation="[942,104]" width="296" height="566" color="0x1B172DFF"/>
+            <Rectangle translation="[942,104]" width="296" height="4" color="0x9564FFFF"/>
+            <Label translation="[56,113]" width="158" height="34" text="MENU" color="0xC0A1FFFF" font="font:SmallBoldSystemFont"/>
+            <LabelList id="nav" translation="[51,158]" itemSize="[166,41]" numRows="12" font="font:SmallSystemFont" color="0xF4EDFFFF"/>
+            <Label id="categoryTitle" translation="[247,113]" width="184" height="34" text="CATEGORIAS" color="0xC0A1FFFF" font="font:SmallBoldSystemFont"/>
+            <LabelList id="categories" translation="[245,158]" itemSize="[184,41]" numRows="12" font="font:SmallSystemFont"/>
+            <Label id="catalogTitle" translation="[458,103]" width="470" height="42" font="font:MediumBoldSystemFont"/>
+            <Label id="catalogStatus" translation="[458,148]" width="470" height="32" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+            <LabelList id="channelList" translation="[458,195]" itemSize="[468,42]" numRows="10" visible="false" font="font:SmallSystemFont"/>
+            <PosterGrid id="posterGrid" translation="[463,198]" basePosterSize="[104,156]" itemSpacing="[12,20]" numColumns="4" numRows="2" caption1NumLines="1" caption2NumLines="0" visible="false"/>
+            <Poster id="detailArt" translation="[954,120]" width="272" height="157" loadDisplayMode="scaleToFit"/>
+            <Label id="detailTitle" translation="[958,284]" width="264" height="62" wrap="true" font="font:SmallBoldSystemFont"/>
+            <Label id="detailCategory" translation="[958,350]" width="264" height="32" color="0xC5A6FFFF" font="font:SmallSystemFont"/>
+            <Label id="detailSynopsis" translation="[958,388]" width="264" height="98" wrap="true" color="0xE3D9F2FF" font="font:SmallSystemFont"/>
+            <LabelList id="detailActions" translation="[958,495]" itemSize="[264,40]" numRows="4" font="font:SmallSystemFont"/>
+            <Label id="pageInfo" translation="[458,632]" width="470" height="31" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
         </Group>
         <Timer id="pollTimer" duration="5" repeat="false"/>
+        <Timer id="videoDeadline" duration="25" repeat="false"/>
+        <Timer id="progressTimer" duration="20" repeat="true"/>
         <Video id="video" width="1280" height="720" visible="false"/>
+        <Group id="videoLoader" visible="false">
+            <Rectangle width="1280" height="720" color="0x080613B0"/>
+            <Group translation="[592,312]" clippingRect="[0,0,96,96]">
+                <Poster id="loaderFrames" uri="pkg:/loader.png" width="768" height="576"/>
+            </Group>
+        </Group>
+        <Group id="nextHint" visible="false" translation="[909,64]">
+            <Rectangle width="295" height="54" color="0x53249BED"/>
+            <Label width="295" height="54" horizAlign="center" vertAlign="center" text="↓  Próximo episódio" color="0xFFFFFFFF" font="font:SmallBoldSystemFont"/>
+        </Group>
+        <Timer id="nextHintTimer" duration="5" repeat="false"/>
+        <Timer id="loaderClock" duration="0.05833" repeat="true"/>
     </children>
 </component>

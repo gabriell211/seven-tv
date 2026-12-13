@@ -34,7 +34,7 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
-      - run: gradle -p platforms/android assembleDebug -PsevenTvOrigin="$SEVEN_TV_SITE_URL"
+      - run: gradle -p platforms/android :app:assembleDebug -PsevenTvOrigin="$SEVEN_TV_SITE_URL"
       - run: |
           mkdir -p release
           cp platforms/android/app/build/outputs/apk/debug/app-debug.apk "release/Seven-TV-Android-TV-$VERSION.apk"
@@ -55,7 +55,8 @@ jobs:
           python3 scripts/prepare_roku.py
           unzip -t dist/seven-tv-roku.zip
           mkdir -p release
-          cp dist/seven-tv-roku.zip "release/Seven-TV-Roku-TV-$VERSION-dev.zip"
+          roku_version=$(awk -F= '/^(major_version|minor_version|build_version)=/ {print $2}' platforms/roku/manifest | paste -sd.)
+          cp dist/seven-tv-roku.zip "release/Seven-TV-Roku-TV-$roku_version-dev.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: Roku-TV
@@ -112,6 +113,11 @@ jobs:
           tag="v$VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Version already exists; refusing to overwrite immutable release."
+            # A platform-only build stays available in Actions until the next bundle.
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ -f Seven-TV-Roku-TV-*-dev.zip ] && [ ! -f "Seven-TV-Roku-TV-$VERSION-dev.zip" ]; then
+              echo "Standalone Roku build is available in the Roku-TV artifact." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             exit 1
           fi
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Seven TV $VERSION — Smart TVs" --prerelease --notes "Pacotes de teste: Android TV/Google TV/Fire TV (APK debug), LG webOS (IPK Developer Mode), Roku (ZIP sideload), Samsung Tizen (código para assinatura WGT). Origem HTTPS de produção. Roku mantém interface SceneGraph própria; homologação física e certificação das lojas pendentes." *

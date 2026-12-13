@@ -7,7 +7,7 @@ function fixture(){
  const classes=new Set(['vod-cinema']),timers=new Map();let counter=0;
  const panel={classList:{contains:k=>classes.has(k),add:k=>classes.add(k),remove:k=>classes.delete(k),toggle(k,b){if(b)classes.add(k);else classes.delete(k)}},contains:()=>true};
  const video={hidden:false,duration:100,currentTime:50,paused:false,ended:false};
- const nodes={'player-panel':panel,video};
+ const nodes={'player-panel':panel,'video-loader':{hidden:true},video};
  const ctx=vm.createContext({nodes,playingItem:{kind:'series'},vod:null,document:{},clearTimeout:id=>timers.delete(id),setTimeout(fn,ms){assert.equal(ms,3500);timers.set(++counter,fn);return counter}});
  vm.runInContext(source.slice(source.indexOf('var vodHideTimer'),source.indexOf('function closePlayer(')),ctx);
  return {ctx,video,classes,timers,fire(){const f=[...timers.values()];timers.clear();f.forEach(fn=>fn())}};
@@ -23,4 +23,10 @@ test('cinema hides controls in playback and wakes without activating hidden focu
  assert.equal(prevented,1);assert.equal(stopped,1);assert.equal(f.classes.has('vod-idle'),false);
  f.video.paused=true;f.fire();assert.equal(f.classes.has('vod-idle'),false);
  assert.match(css,/\.vod-cinema\.vod-idle \.vod-controls/);assert.match(html,/id="vod-seek"\s+type="range"/);
+});
+
+test('loading a series wakes the controls and keeps the next action reachable until playback resumes',()=>{
+ const f=fixture();f.ctx.showVodControls();f.fire();assert.equal(f.classes.has('vod-idle'),true);
+ f.ctx.showVideoLoader(true);f.fire();assert.equal(f.classes.has('vod-idle'),false);
+ f.ctx.showVideoLoader(false);f.fire();assert.equal(f.classes.has('vod-idle'),true);
 });

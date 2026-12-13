@@ -63,3 +63,57 @@ test('VOD remux serves an event playlist with retained segments',{skip:!ffmpeg},
  await new Promise(resolve=>setTimeout(resolve,2000));
  assert.equal((await fetch(root+'/'+first)).status,200);
 });
+
+test('live retries replace a clean EOF or a stalled playlist without taking another session', async t => {
+ const { EventEmitter } = require('node:events');
+ const { Writable } = require('node:stream');
+ const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+ const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'seven-reopen-'));
+ const owner = { id: 'owner', sessionId: 'tv' };
+ const item = { id: 'channel', kind: 'live', url: 'https://media.test/live.ts' };
+ let child, opens = 0, time = 1;
+ const hls = createProviderHls({
+  directory, maxJobs: 1, clock: () => time,
+  network: { open: async () => {
+   opens++;
+   return Object.assign(Readable.from([]), { statusCode: 200 });
+  } },
+  spawnImpl: (_, args) => {
+   fs.writeFileSync(args.at(-1), '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg-0.ts\n');
+   child = Object.assign(new EventEmitter(), {
+    stdin: new Writable({ write: (_, __, done) => done() }), exitCode: null,
+    kill() { this.exitCode = 0; process.nextTick(() => this.emit('exit', 0)); },
+   });
+   return child;
+  },
+ });
+ t.after(async () => { await hls.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+ const first = await hls.start(owner, item);
+ assert.equal(await hls.start(owner, item), first);
+ child.exitCode = 0;
+ child.emit('exit', 0);
+ await assert.rejects(hls.start({ ...owner, sessionId: 'other' }, item), e => e.code === 'busy');
+ const second = await hls.start(owner, item);
+ assert.notEqual(second, first);
+ assert.equal(await hls.status(owner, first), null);
+ time += 16000;
+ assert.deepEqual(await hls.status(owner, second), { state: 'interrupted' });
+ assert.notEqual(await hls.start(owner, item), second);
+ assert.equal(opens, 3);
+});
+
+test('only a missing live rendition can use one alternative', async t => {
+ for(const [kind,status,expected] of [['live',404,2],['live',401,1],['live',403,1],['live',503,1],['movies',404,1]]){
+  const attempts = [];
+  const hls = createProviderHls({
+   network: { open: async url => { attempts.push(url); throw new ProviderError('denied',status); } },
+   liveAlternate: async () => 'https://media.test/hd-plus.ts',
+   freeSpace: async () => 12 * 1024 ** 3,
+  });
+  t.after(()=>hls.close());
+  await assert.rejects(hls.start({id:'a',sessionId:'s'},{id:'i',kind,url:'https://media.test/hd.ts'}),
+   e=>e instanceof ProviderError && e.status===status);
+  assert.equal(attempts.length,expected);
+  assert.equal(new Set(attempts).size,expected);
+ }
+});

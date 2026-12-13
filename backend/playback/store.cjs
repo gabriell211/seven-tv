@@ -21,11 +21,19 @@ function createPlaybackStore(pool){
    return rowCount===1;
   },
   async recent(account,profile=account){
-   const {rows}=await profileQuery(pool,profile,`SELECT c.id,c.title,c.kind,m.duration_seconds AS duration,p.position_seconds AS position
-   FROM seven_tv_watch_progress p JOIN seven_tv_catalog c ON c.id=p.catalog_id JOIN seven_tv_media m ON m.catalog_id=c.id
-   WHERE p.account_id=$1 AND ${eligible} AND ${available}
-   AND p.position_seconds>0 AND p.position_seconds<m.duration_seconds*0.95
-   ORDER BY p.updated_at DESC,p.catalog_id LIMIT 25`,[account]);return rows;
+   const {rows}=await profileQuery(pool,profile,`WITH ranked AS (
+     SELECT c.id,c.title,c.kind,m.duration_seconds AS duration,p.position_seconds AS position,p.updated_at,
+       row_number() OVER (PARTITION BY coalesce(season.series_id,c.id)
+         ORDER BY p.updated_at DESC,p.catalog_id) AS recency
+     FROM seven_tv_watch_progress p
+     JOIN seven_tv_catalog c ON c.id=p.catalog_id JOIN seven_tv_media m ON m.catalog_id=c.id
+     LEFT JOIN seven_tv_episodes episode ON episode.catalog_id=c.id
+     LEFT JOIN seven_tv_seasons season ON season.id=episode.season_id
+     WHERE p.account_id=$1 AND p.profile_id=$PROFILE AND p.position_seconds>0 AND ${eligible} AND ${available}
+   )
+   SELECT id,title,kind,duration,position FROM ranked
+   WHERE recency=1 AND position<duration*0.95
+   ORDER BY updated_at DESC,id LIMIT 25`,[account]);return rows;
   }
  };
 }

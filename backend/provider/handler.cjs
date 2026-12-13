@@ -3,6 +3,7 @@ const {pipeline}=require('node:stream/promises');
 const {send,readJson,HttpError,createLimiter}=require('../http/handler.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {ProviderError}=require('./network.cjs');
+const {parseGuide}=require('./epg.cjs');
 const {HEADERS}=require('./hls.cjs');
 const {startVideo}=require('./start-video.cjs');
 const {createMediaAttempts}=require('./media-attempts.cjs');
@@ -46,7 +47,11 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    }
    const account=await store.find(req.headers.cookie);
    if(!account)return send(res,401,{error:'Entre com seu usuário e senha.'});
-   if(route==='/api/provider/me'&&req.method==='GET')return send(res,200,{state:account.state,total:account.total});
+   if(route==='/api/provider/me'&&req.method==='GET'){
+    // A cached Home can skip /home entirely. Keep serving the last committed generation.
+    if(account.generation)service?.refresh?.(account);
+    return send(res,200,{state:account.state,total:account.total,libraryId:account.id,generation:account.generation});
+   }
    if(route==='/api/provider/logout'&&req.method==='POST'){
     sameOrigin(req);await hls.logout(account);return send(res,200,{ok:true},{'Set-Cookie':await store.revoke(req.headers.cookie)});
    }
@@ -73,8 +78,8 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     return send(res,404,{error:'Transmissão indisponível'});
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
-    const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
-    if(parts[5]==='epg'&&req.method==='GET'){if(item.kind!=='live')return send(res,404,{error:'Canal indisponível'});return send(res,200,metadata?.guide?await metadata.guide(account,item):{available:false,current:null,next:null})}
+    const item=await store.item(account,parts[4],{includeNextEpisode:parts[5]==='play'&&req.method==='POST'});if(!item)return send(res,404,{error:'Título indisponível'});
+    if(parts[5]==='epg'&&req.method==='GET'){if(item.kind!=='live')return send(res,404,{error:'Canal indisponível'});return send(res,200,metadata?.guide?await metadata.guide(account,item):parseGuide())}
     if(parts[5]==='info'&&req.method==='GET')return send(res,200,{...(metadata?await metadata.get(account,item):{available:false}),favorite:!!item.favorite,listed:!!item.listed});
     if(parts[5]==='episodes'&&req.method==='GET'){
      if(item.kind!=='series'||!item.seriesTitle)return send(res,404,{error:'Série indisponível'});
@@ -90,7 +95,9 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
      if(!art&&metadata?.cover&&item.kind!=='live')try{art=await tryCover(await metadata.cover(account,item))}catch{}
      if(!art&&store.alternateArtwork&&item.kind==='series')try{for(const url of await store.alternateArtwork(account,item)){art=await tryCover(url);if(art)break}}catch{}
      if(!art)return send(res,404,{error:'Imagem indisponível'});
-     res.writeHead(200,{...HEADERS,'Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)
+     // The URL includes the catalog generation on the client. Cookies remain part of the
+     // cache key so a shared device cannot reuse another account's private artwork.
+     res.writeHead(200,{...HEADERS,'Cache-Control':'private, max-age=86400','Vary':'Cookie','Content-Type':art.type,'Content-Length':art.body.length});return res.end(req.method==='HEAD'?undefined:art.body)
     }
     if(parts[5]==='progress'&&req.method==='POST'){
      sameOrigin(req);const b=await readJson(req);
@@ -112,7 +119,8 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
       if(mode==='check')return send(res,415,{code:'format'});
      }
      const result=await startVideo({account,item,mode,hls,network,res});
-     return send(res,200,{title:item.title,...result,favorite:!!item.favorite,listed:!!item.listed});
+     return send(res,200,{title:item.title,...result,favorite:!!item.favorite,listed:!!item.listed,
+      nextEpisode:item.kind==='series'?(item.nextEpisode??null):undefined});
     }
     if(parts[5]==='media'&&['GET','HEAD'].includes(req.method)){
      if(item.extension!=='mp4')return send(res,404,{error:'Formato indisponível'});

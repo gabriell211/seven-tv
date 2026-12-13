@@ -6,12 +6,16 @@
   function create(options) {
     var video = options.video,
       now = options.now || Date.now,
+      // Serialize the final write of the previous episode with this one
+      // without making the media request wait for the progress endpoint.
+      previous = options.previous || Promise.resolve(),
       active = true,
       last = -Infinity,
       pending = null,
       inflight = null,
       handlers = {};
     function payload(ended) {
+      if (options.canSave && !options.canSave()) return null;
       var p = video.currentTime,
         d = video.duration;
       if (
@@ -21,16 +25,16 @@
         d > 172800 ||
         p < 0 ||
         p > d + 1 ||
-        (p < 1 && !ended)
+        (!ended && (options.series ? p <= 0 : p < 1))
       )
         return null;
       return { position: Math.min(p, d), duration: d, completed: !!ended };
     }
     function drain() {
-      if (inflight || !pending) return inflight || Promise.resolve();
+      if (inflight || !pending) return inflight || previous;
       var body = pending;
       pending = null;
-      inflight = Promise.resolve()
+      inflight = previous
         .then(function () {
           return options.send(body);
         })

@@ -385,3 +385,88 @@ test('HLS starts on the first video frame after an initial audio offset', (t) =>
   f.controller.check();
   assert.equal(f.video.currentTime, 0);
 });
+
+test('webOS resumes when the clock advances after seeking without another playing event', (t) => {
+  const f = fixture(t, { direct: true, startImmediately: true, startPosition: 45 });
+  const v = f.video;
+  v.readyState = 0;
+  f.controller.start();
+  v.readyState = 3;
+  v.dispatch('loadedmetadata');
+  v.seeking = true;
+  v.dispatch('seeking');
+  v.dispatch('waiting');
+  f.advance(500);
+  assert.equal(v.currentTime, 45);
+  assert.equal(f.states.at(-1).phase, 'buffering');
+  v.seeking = false;
+  v.dispatch('seeked');
+  f.advance(500);
+  assert.equal(f.states.at(-1).phase, 'buffering');
+  for (let elapsed = 1; elapsed <= 35; elapsed++) {
+    v.currentTime = 45 + elapsed;
+    f.advance(1000);
+    assert.equal(f.states.at(-1).phase, 'playing');
+  }
+  assert.equal(v.plays, 1);
+});
+
+test('repeated waiting cannot postpone a stalled bookmark retry or lose the MP4 position', (t) => {
+  const positions = [];
+  const f = fixture(t, {
+    direct: true, startImmediately: true, startPosition: 45, restorePosition: true,
+    reload(position) {
+      positions.push(position);
+      f.video.currentTime = 0;
+      f.video.readyState = 0;
+    },
+    onFallback: () => assert.fail('should keep direct resume'),
+  });
+  f.controller.start();
+  for (let i = 0; i < 21; ++i) {
+    f.video.dispatch('waiting');
+    f.advance(1000);
+  }
+  assert.deepEqual(positions, [45]);
+  f.video.readyState = 3;
+  f.video.dispatch('loadedmetadata');
+  assert.equal(f.video.currentTime, 45);
+  f.video.currentTime += 1;
+  f.advance(500);
+  assert.equal(f.states.at(-1).phase, 'playing');
+  f.controller.requestPause();
+  f.advance(60000);
+  assert.deepEqual(positions, [45]);
+});
+
+test('empty MSE and missing reload metadata have a finite recovery budget', (t) => {
+  let reloads = 0;
+  const f = fixture(t, { reload() { reloads++; } });
+  f.controller.start();
+  f.advance(90000);
+  assert.equal(reloads, 2);
+  assert.equal(f.states.at(-1).phase, 'error');
+});
+
+test('late seekable ranges do not replace a saved bookmark with the opening seconds', (t) => {
+  const f = fixture(t, { direct: true, startImmediately: true, startPosition: 45 });
+  const v = f.video;
+  v.readyState = 0;
+  v.seekable = { length: 0 };
+  f.controller.start();
+  v.readyState = 2;
+  v.dispatch('loadedmetadata');
+  v.currentTime = 2;
+  f.advance(2000);
+  assert.equal(f.controller.canSavePosition(), false);
+  assert.equal(f.states.at(-1).phase, 'loading');
+  v.seekable.length = 1;
+  v.dispatch('progress');
+  assert.equal(v.currentTime, 45);
+  assert.equal(f.controller.canSavePosition(), false);
+  v.currentTime = 46;
+  v.dispatch('timeupdate');
+  assert.equal(f.controller.canSavePosition(), true);
+  f.advance(500);
+  assert.equal(f.states.at(-1).phase, 'playing');
+});

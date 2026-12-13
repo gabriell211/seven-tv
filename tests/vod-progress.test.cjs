@@ -36,3 +36,22 @@ test('closing sends the latest position even if the previous request fails',asyn
  await closed;
  assert.deepEqual(sent,[15,90]);
 });
+test('closing before the resume seek is possible does not overwrite the bookmark',async()=>{
+ const sent=[],v=video(),tracker=create({video:v,canSave:()=>false,send:async body=>sent.push(body)});
+ v.currentTime=2;v.emit('timeupdate');v.emit('pause');await tracker.close();
+ assert.deepEqual(sent,[]);
+});
+test('the first watched frame of a new episode follows the final write of the previous one',async()=>{
+ const v=video(),sent=[],pending=Promise.withResolvers();
+ const old=create({video:v,series:true,send:async body=>{sent.push(body.position);await pending.promise}});
+ v.currentTime=78;v.emit('timeupdate');await tick();
+ v.currentTime=85;
+ const saved=old.close();
+ const current=create({video:v,series:true,previous:saved,send:async body=>sent.push(body.position)});
+ v.currentTime=0;v.emit('timeupdate');
+ v.currentTime=0.25;v.emit('timeupdate');await tick();
+ assert.deepEqual(sent,[78]);
+ pending.resolve();await saved;await tick();
+ assert.deepEqual(sent,[78,85,0.25]);
+ v.currentTime=300;await current.close();assert.equal(sent.at(-1),300);
+});

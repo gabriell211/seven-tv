@@ -196,7 +196,34 @@ function createProviderStore(pool,vault){
    await pool.query(`INSERT INTO seven_tv_provider_progress(account_id,item_id,position_seconds,duration_seconds,completed) VALUES($1,$2,$3,$4,$5) ON CONFLICT(account_id,item_id) DO UPDATE SET position_seconds=EXCLUDED.position_seconds,duration_seconds=EXCLUDED.duration_seconds,completed=EXCLUDED.completed,updated_at=now()`,[account.id,id,Math.min(position,duration),duration,completed]);
   },
   async continueWatching(account){
-   const {rows}=await pool.query(`SELECT i.id,i.title,i.kind,i.category,i.series_title AS "seriesTitle",i.season,i.episode,p.position_seconds AS "resumeAt",p.duration_seconds AS duration,coalesce(CASE WHEN i.artwork_cipher IS NOT NULL THEN i.id END,(SELECT cover.id FROM seven_tv_provider_items cover WHERE cover.account_id=$1 AND cover.generation=$2 AND cover.series_title=i.series_title AND cover.artwork_cipher IS NOT NULL AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=cover.id) ORDER BY cover.id LIMIT 1)) AS "artworkId" FROM seven_tv_provider_progress p JOIN seven_tv_provider_items i ON i.account_id=p.account_id AND i.id=p.item_id AND i.generation=$2 WHERE p.account_id=$1 AND NOT p.completed AND p.position_seconds>=5 AND i.extension='mp4' AND i.kind<>'live' AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=i.id) ORDER BY p.updated_at DESC,i.id LIMIT 12`,[account.id,account.generation]);
+   // Rank before removing finished titles. Otherwise an older skipped episode
+   // resurfaces after the viewer finishes the most recently watched one.
+   const {rows}=await pool.query(`WITH ranked AS (
+     SELECT i.id,i.title,i.kind,i.category,i.series_title,i.season,i.episode,
+       i.artwork_cipher IS NOT NULL AS has_cover,p.position_seconds,p.duration_seconds,p.completed,p.updated_at,
+       row_number() OVER (
+         PARTITION BY i.kind,CASE WHEN i.kind='series' AND i.series_title<>''
+           THEN 'series:'||i.series_title ELSE 'item:'||i.id::text END
+         ORDER BY p.updated_at DESC,i.id
+       ) AS recency
+     FROM seven_tv_provider_progress p
+     JOIN seven_tv_provider_items i ON i.account_id=p.account_id AND i.id=p.item_id AND i.generation=$2
+     WHERE p.account_id=$1 AND i.extension='mp4' AND i.kind<>'live'
+       AND (p.completed OR (i.kind='series' AND p.position_seconds>0) OR p.position_seconds>=5)
+       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=i.id)
+   ), recent AS (
+     SELECT * FROM ranked WHERE recency=1 AND NOT completed ORDER BY updated_at DESC,id LIMIT 12
+   )
+   SELECT i.id,i.title,i.kind,i.category,i.series_title AS "seriesTitle",i.season,i.episode,
+     i.position_seconds AS "resumeAt",i.duration_seconds AS duration,
+     CASE WHEN i.has_cover THEN i.id ELSE (
+       SELECT cover.id FROM seven_tv_provider_items cover
+       WHERE cover.account_id=$1 AND cover.generation=$2 AND cover.series_title=i.series_title
+         AND cover.artwork_cipher IS NOT NULL
+         AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=cover.id)
+       ORDER BY cover.id LIMIT 1
+     ) END AS "artworkId"
+   FROM recent i ORDER BY i.updated_at DESC,i.id`,[account.id,account.generation]);
    return artworkPage(rows);
   },
   async save(account,id,collection,enabled){
@@ -235,11 +262,46 @@ function createProviderStore(pool,vault){
    const urls=new Set();for(const row of rows){try{const url=vault.open(row.artwork_cipher,account.id+':'+row.id+':artwork');if(url!==item.artworkUrl)urls.add(url)}catch{}}
    return [...urls].slice(0,2);
   },
-  async item(account,id){
+  async liveAlternate(account,item){
+   if(item.kind!=='live'||item.extension!=='ts')return null;
+   const match=/^(.+) (HD\+|HD|UHD|FHD|SD)$/i.exec(item.title);
+   if(!match)return null;
+   const titles=['HD','HD+','SD','FHD','UHD'].filter(q=>q!==match[2].toUpperCase()).map(q=>match[1]+' '+q);
+   const {rows}=await pool.query(`SELECT alt.id,alt.url_cipher
+    FROM seven_tv_provider_items src
+    JOIN seven_tv_provider_items alt ON alt.account_id=src.account_id AND alt.generation=src.generation
+      AND alt.category=src.category AND alt.kind=src.kind AND alt.extension='ts' AND alt.id<>src.id
+    WHERE src.account_id=$1 AND src.generation=$2 AND src.id=$3 AND src.kind='live'
+      AND alt.title=ANY($4::text[])
+      AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e
+        WHERE e.account_id=src.account_id AND e.item_id IN (src.id,alt.id))
+    ORDER BY array_position($4::text[],alt.title),alt.id LIMIT 12`,[account.id,account.generation,item.id,titles]);
+   const origin=new URL(item.url).origin;
+   for(const row of rows){
+    const value=vault.open(row.url_cipher,account.id+':'+row.id);
+    if(value!==item.url&&new URL(value).origin===origin)return value;
+   }
+   return null;
+  },
+  async item(account,id,{includeNextEpisode=false}={}){
    if(!UUID.test(id))return null;
-   const {rows}=await pool.query(`SELECT id,title,kind,extension,url_cipher,artwork_cipher,series_title AS "seriesTitle",EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='favorites') AS favorite,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='watchlist') AS listed,coalesce((SELECT p.position_seconds FROM seven_tv_provider_progress p WHERE p.account_id=$1 AND p.item_id=$3 AND NOT p.completed),0) AS "resumeAt" FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)`,[account.id,account.generation,id]);
+   // Resolve the successor only for /play. A strict numeric pair skips alternate
+   // encodes of the same episode and crosses page and season boundaries.
+   const successor=includeNextEpisode?`CASE WHEN i.kind='series' AND i.series_title<>''
+     AND i.season IS NOT NULL AND i.episode IS NOT NULL THEN (
+       SELECT json_build_object('id',n.id,'kind',n.kind,'title',n.title,'seriesTitle',n.series_title,
+         'season',n.season,'episode',n.episode)
+       FROM seven_tv_provider_items n
+       WHERE n.account_id=i.account_id AND n.generation=i.generation
+         AND n.kind='series' AND n.series_title=i.series_title
+         AND n.season IS NOT NULL AND n.episode IS NOT NULL
+         AND (n.season,n.episode)>(i.season,i.episode)
+         AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=n.account_id AND e.item_id=n.id)
+       ORDER BY n.season,n.episode,n.id LIMIT 1
+     ) END AS "nextEpisode",`:'';
+   const {rows}=await pool.query(`SELECT ${successor}id,title,kind,extension,url_cipher,artwork_cipher,series_title AS "seriesTitle",EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='favorites') AS favorite,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='watchlist') AS listed,coalesce((SELECT p.position_seconds FROM seven_tv_provider_progress p WHERE p.account_id=$1 AND p.item_id=$3 AND NOT p.completed),0) AS "resumeAt" FROM seven_tv_provider_items i WHERE account_id=$1 AND generation=$2 AND id=$3 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=i.id)`,[account.id,account.generation,id]);
    const item=rows[0];if(!item)return null;
-   return {id:item.id,title:item.title,kind:item.kind,extension:item.extension,resumeAt:item.resumeAt,favorite:item.favorite,listed:item.listed,seriesTitle:item.seriesTitle,url:vault.open(item.url_cipher,account.id+':'+id),artworkUrl:item.artwork_cipher?vault.open(item.artwork_cipher,account.id+':'+id+':artwork'):null};
+   return {id:item.id,title:item.title,kind:item.kind,extension:item.extension,resumeAt:item.resumeAt,nextEpisode:item.nextEpisode,favorite:item.favorite,listed:item.listed,seriesTitle:item.seriesTitle,url:vault.open(item.url_cipher,account.id+':'+id),artworkUrl:item.artwork_cipher?vault.open(item.artwork_cipher,account.id+':'+id+':artwork'):null};
   }
  };
 }

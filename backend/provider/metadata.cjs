@@ -31,18 +31,18 @@ function createMetadata({network,store,clock=Date.now,maxBytes=32*1024*1024}={})
  return {
   cover(account,item){return covers.get(account,item)},
   async guide(account,item){
-   if(closed||item.kind!=='live')return {available:false,current:null,next:null};
+   if(closed||item.kind!=='live')return parseGuide();
    const id=/\/(\d{1,16})(?:\.[a-z0-9]+)?$/i.exec(new URL(item.url).pathname)?.[1];
-   if(!id)return {available:false,current:null,next:null};
+   if(!id)return parseGuide();
    const key=account.id+':epg:'+account.generation+':'+id;
    const cached=guides.get(key);if(cached&&cached.expires>clock())return parseGuide(cached.data,clock());
    if(inflight.has(key))return inflight.get(key);
-   if(inflight.size>=4)return {available:false,current:null,next:null};
+   if(inflight.size>=4)return parseGuide();
    const promise=(async()=>{try{
     const credentials=await store.credentials(account),data=await json(credentials,'get_short_epg',id);
     if(guides.size>=256)guides.delete(guides.keys().next().value);
     guides.set(key,{data,expires:clock()+60000});return parseGuide(data,clock());
-   }catch{return {available:false,current:null,next:null}}})().finally(()=>inflight.delete(key));
+   }catch{return parseGuide()}})().finally(()=>inflight.delete(key));
    inflight.set(key,promise);return promise;
   },
   async get(account,item){

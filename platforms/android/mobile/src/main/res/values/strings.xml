@@ -1,0 +1,7 @@
+<resources>
+    <string name="application_title">Seven TV</string>
+    <string name="update_webview">Atualize o Android System WebView pela Play Store para abrir o Seven TV.</string>
+    <string name="plans_unavailable">Abra o site do Seven TV para assinar.</string>
+    <string name="back">Voltar</string>
+    <string name="next_episode">Próximo EP  ›</string>
+</resources>

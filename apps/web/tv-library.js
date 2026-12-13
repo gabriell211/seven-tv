@@ -119,7 +119,10 @@
       focusAfterPage = false;
     var liveMode = readMode('live', 'list'),
       vodMode = readMode('vod', 'grid');
-    var requests = createRequests(window.fetch.bind(window));
+    var requests = createRequests(function (url, init) {
+      if (url !== '/api/provider/home' || !options.beforeHome) return window.fetch(url, init);
+      return options.beforeHome().then(function () { return window.fetch(url, init); });
+    });
     var names = { live: 'Canais ao vivo', movies: 'Filmes', series: 'Séries' };
     [
       'library-retry',
