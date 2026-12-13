@@ -6,6 +6,10 @@
     <script type="text/brightscript" uri="pkg:/components/ProviderLibrary.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderDetails.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderPlayer.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/StoreLaunch.brs"/>
+    <interface>
+        <field id="launchRequest" type="assocarray" alwaysNotify="true" onChange="receiveLaunch"/>
+    </interface>
     <children>
         <Rectangle width="1280" height="720" color="0x0C0B17FF"/>
         <Rectangle width="1280" height="82" color="0x161326FF"/>

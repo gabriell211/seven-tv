@@ -47,6 +47,10 @@ end sub
 sub providerVideoState()
     state = m.video.state
     if state = "playing"
+        if m.activeLink <> invalid
+            m.activeLink = invalid
+            launchComplete()
+        end if
         m.started = true
         m.videoDeadline.control = "stop"
         if m.format = "mp4" then m.progressTimer.control = "start"
@@ -96,6 +100,10 @@ sub endPlayback(completed as Boolean)
     savePosition(completed)
     detachVideo()
     releaseStream()
+    if m.activeLink <> invalid
+        m.activeLink = invalid
+        if m.pendingLink = invalid then launchComplete()
+    end if
 end sub
 
 sub writeProgress()
@@ -126,6 +134,7 @@ function playbackContent(data as Object) as Object
     content.url = m.origin + data.url
     content.streamFormat = data.type
     content.title = m.playingItem.title
+    if GetInterface(data.title, "ifString") <> invalid and data.title <> "" then content.title = data.title
     content.HttpCertificatesFile = "common:/certs/ca-bundle.crt"
     content.HttpCookies = ["dom=" + Mid(m.origin, 9) + ";path=/;name=__Host-seven_tv_provider;val=" + m.token + ";"]
     if data.type = "mp4"

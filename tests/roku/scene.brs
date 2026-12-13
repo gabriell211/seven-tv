@@ -27,8 +27,19 @@ function stepTest(phase as Integer) as Boolean
         playbackFailure()
     else if phase = 5
         if not m.converted then return false
-        chooseNavigation(11)
+        if m.storeBuild
+            if not m.launched then return false
+            if libraryKey("back") then return false
+            m.top.launchRequest = {mediaType:"episode",contentId:"22345678-1234-1234-1234-123456789012"}
+        end if
     else if phase = 6
+        if m.storeBuild
+            if m.playingItem.id <> "22345678-1234-1234-1234-123456789012" then return false
+            if m.selected.title <> "Minha Série" then return false
+        end if
+        chooseNavigation(11)
+    else if phase = 7
+        if m.storeBuild and m.top.findNode("subscriptionContact").visible then return false
         if m.token <> "" or not m.menu.visible then return false
         if m.menu.content.GetChild(1).title <> "Infinity 222" then return false
         providerResult({status:503}, "provider-session")

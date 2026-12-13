@@ -1,4 +1,5 @@
-sub providerInit()
+sub providerInit(prompt = true as Boolean)
+    m.activeLink = invalid
     m.timer.control = "stop"
     m.retry = ""
     m.token = ""
@@ -45,11 +46,18 @@ sub providerInit()
     m.grid.content = invalid
     m.top.findNode("detailArt").uri = ""
     m.top.findNode("sectionHint").text = ""
-    m.top.findNode("subscriptionContact").visible = true
+    m.top.findNode("subscriptionContact").visible = prompt and not m.storeBuild
     m.heading.text = "Entrar na Seven TV"
     m.description.text = "Escolha a fonte da sua assinatura para entrar."
     m.status.text = ""
-    providerLoginMenu()
+    if prompt
+        providerLoginMenu()
+        loginShown()
+    else
+        m.menu.visible = false
+        m.heading.text = "Seven TV"
+        m.description.text = ""
+    end if
 end sub
 
 sub providerAction(content as Object, title as String, action as String)
@@ -158,6 +166,7 @@ end sub
 
 sub signedIn(token as String)
     m.token = token
+    reportAuthentication()
     m.menu.visible = false
     m.top.findNode("subscriptionContact").visible = false
     m.heading.text = "Sua biblioteca"
@@ -168,6 +177,7 @@ end sub
 
 sub providerResult(result as Object, operation as String)
     if operation = "provider-logout" or (result.status = 401 and operation <> "provider-login")
+        if operation = "provider-logout" then m.pendingLink = invalid
         providerInit()
         return
     end if

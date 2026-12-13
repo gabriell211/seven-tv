@@ -77,3 +77,17 @@ function readyMode(result as Object) as String
     if result.data.loginEnabled = true then return "pairing"
     return "retry"
 end function
+
+' Only accept identifiers. The signed-in account resolves the media on the server.
+function parseLaunch(launchData as Dynamic) as Dynamic
+    if type(launchData) <> "roAssociativeArray" then return invalid
+    if not validItemId(launchData.contentId) then return invalid
+    if GetInterface(launchData.mediaType, "ifString") = invalid then return invalid
+    media = LCase(launchData.mediaType)
+    kind = ""
+    if media = "movie" then kind = "movies"
+    if media = "episode" or media = "series" then kind = "series"
+    if media = "livefeed" then kind = "live"
+    if kind = "" then return invalid
+    return {id:launchData.contentId, kind:kind, title:"Seven TV", folder:(media = "series")}
+end function

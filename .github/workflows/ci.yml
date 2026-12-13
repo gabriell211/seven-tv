@@ -89,12 +89,21 @@ jobs:
         with:
           node-version: '22'
       - run: npx --yes brighterscript@0.73.8 --root-dir platforms/roku --create-package false --copy-to-staging false
-      - run: python3 scripts/prepare_roku.py
+      - name: Install local SVG renderer for store artwork
+        run: |
+          if ! command -v inkscape >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends inkscape fonts-dejavu-core
+          fi
+      - run: python3 scripts/prepare_roku.py --store
+      - run: python3 tests/roku/store.py
       - run: unzip -t dist/seven-tv-roku.zip
       - name: Verify Roku authentication and SceneGraph navigation
         run: |
           npm install --prefix "$RUNNER_TEMP/roku" --ignore-scripts --no-audit --no-fund brs-node@2.7.3
-          BRS_CLI="$RUNNER_TEMP/roku/node_modules/.bin/brs-cli" python3 tests/roku/run.py
+          export BRS_CLI="$RUNNER_TEMP/roku/node_modules/.bin/brs-cli"
+          python3 tests/roku/run.py
+          python3 tests/roku/run.py --store
       - uses: actions/upload-artifact@v4
         with:
           name: seven-tv-roku-development

@@ -184,6 +184,8 @@ function libraryKey(key as String) as Boolean
             focusCatalog()
         else if m.folderId <> ""
             returnToSeries()
+        else if m.showHome and m.storeBuild
+            return false
         else if m.nav.HasFocus()
             if m.showHome then return false
             openHome()
