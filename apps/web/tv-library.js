@@ -34,14 +34,21 @@
       clearTimeout(stale.timer);
       stale.controller.abort();
     }
-    function run(url, render, fail) {
+    function run(url, render, fail, retries) {
       cancel();
       var task = { controller: new AbortController() };
       current = task;
-      task.timer = setTimeout(function () {
+      function recover(error) {
         if (current !== task) return;
         cancel();
-        fail(new Error('timeout'));
+        if (retries > 0 && (error.message === 'timeout' || error.message === 'temporary' || error.name === 'TypeError')) {
+          poll = setTimeout(function () {
+            run(url, render, fail, retries - 1);
+          }, 1000);
+        } else fail(error);
+      }
+      task.timer = setTimeout(function () {
+        recover(new Error('timeout'));
       }, timeout || 20000);
       function repeat(callback, delay) {
         if (task === current)
@@ -60,6 +67,7 @@
         })
         .then(function (response) {
           if (current !== task) return;
+          if (response.status >= 500 || response.status === 408 || response.status === 429) throw Error('temporary');
           if (!response.ok) throw Error(response.status === 401 ? 'session' : 'request');
           return response.json();
         })
@@ -67,7 +75,7 @@
           if (current === task) render(data, repeat);
         })
         .catch(function (error) {
-          if (current === task) fail(error);
+          recover(error);
         })
         .then(function () {
           clearTimeout(task.timer);
@@ -321,6 +329,21 @@
         });
       return preview;
     }
+    // Poll the lightweight account state. Rebuilding a large gallery on each tick
+    // would interrupt the remote control and keep the database unnecessarily busy.
+    function watchImport(snapshot, repeat) {
+      function check() {
+        requests.run('/api/provider/me', function (account, schedule) {
+          var changed = account.state !== 'loading' || account.total !== snapshot.total;
+          var modal = document.querySelector('[data-focus-scope]:not([hidden])');
+          if (changed && !modal && !options.current()) {
+            groupsKind = null;
+            load();
+          } else schedule(check, snapshot.total ? 4000 : 1200);
+        }, fail, 3);
+      }
+      repeat(check, snapshot.total ? 4000 : 1200);
+    }
     function loadCatalog() {
       previewCollapsed = false;
       window.SevenTVUI.dismissDetails(false);
@@ -348,12 +371,14 @@
         '/api/provider/catalog?' + params.toString(),
         function (data, repeat) {
           if (!Array.isArray(data.items)) throw Error('catalog');
-          if (data.state === 'loading' && !data.items.length) {
-            repeat(load, 2500);
-            return;
+          if (data.state === 'loading') {
+            watchImport(data, repeat);
+            if (!data.items.length) {
+              nodes.status.textContent = 'Os títulos desta seção aparecerão automaticamente.';
+              return;
+            }
           }
           if (data.state === 'error' && !data.items.length) throw Error('catalog');
-          if (data.state === 'loading') repeat(load, 4000);
           if (data.groups && wantsGroups) {
             groupsKind = kind;
             renderGroups(data.groups, data.categoryCounts);
@@ -464,6 +489,8 @@
         location.replace('acesso.html');
         return;
       }
+      if (view === 'home' && nodes['home-view'].querySelector('.first-library-progress'))
+        nodes['home-view'].textContent = '';
       finish('Não foi possível abrir a biblioteca. Confira sua conexão.');
       nodes['library-retry'].hidden = false;
       if (focusAfterPage || document.activeElement === document.body) nodes['library-retry'].focus();
@@ -511,11 +538,17 @@
       play(item, button);
     }
     function loadHome() {
+      if (!nodes['home-view'].firstChild) {
+        window.SevenTVUI.renderHome({state:'loading',counts:{},total:0,movies:[],series:[],channels:[]}, {});
+      }
       return requests.run(
         '/api/provider/home',
         function (data, repeat) {
           var loading = data.state === 'loading';
-          if (data.state === 'error' && !data.total) throw Error('home');
+          if (data.state === 'error' && !data.total) {
+            nodes['home-view'].textContent = '';
+            throw Error('home');
+          }
           nodes['header-notices'].textContent = loading
             ? 'A biblioteca está sendo atualizada.'
             : data.state === 'error'
@@ -527,10 +560,11 @@
             navigate: navigate,
             playEpisode: playHomeEpisode,
           });
-          if (loading) repeat(load, 4000);
+          if (loading) watchImport(data, repeat);
           else finish('');
         },
-        fail
+        fail,
+        3
       );
     }
     function navigate(next, options) {

@@ -1,6 +1,7 @@
 'use strict';
 const {randomBytes,randomUUID,createHash}=require('node:crypto');
 const {normalize}=require('./m3u.cjs');
+const {createFirstLibrary}=require('./first-library.cjs');
 const {UUID}=require('../playback/store.cjs');
 const SESSION_SECONDS=30*24*60*60;
 const NAME='__Host-seven_tv_provider';
@@ -20,6 +21,7 @@ function episodeCursorFrom(value){
 function collectionFilter(param){return `(${param}='' OR (${param}='featured' AND category !~* '(adult|xxx|private)') OR (${param}='kids' AND category ~* '(infanti|desenho|anima[çc]|fam[ií]lia)') OR (${param}='sports' AND category ~* '(esport|sport|espn|premiere|nba|futebol|cazetv|zapping)') OR (${param} IN ('favorites','watchlist') AND EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=seven_tv_provider_items.account_id AND saved.item_id=seven_tv_provider_items.id AND saved.collection=${param})))`}
 function artworkPage(rows){return rows.map(row=>{const {artworkId,...item}=row;const target=artworkId||(['movies','series'].includes(item.kind)?item.id:null);return {...item,artwork:target?'/api/provider/items/'+target+'/art':null}})}
 function createProviderStore(pool,vault){
+ const firstLibrary=createFirstLibrary();
  const homeCache=new Map();function invalidateHome(id){for(const key of homeCache.keys())if(key.startsWith(id+':'))homeCache.delete(key)}
  return {
   async credentials(account){const {rows}=await pool.query('SELECT credentials_cipher FROM seven_tv_provider_accounts WHERE id=$1',[account.id]);return JSON.parse(vault.open(rows[0].credentials_cipher,account.id+':credentials'))},
@@ -28,44 +30,84 @@ function createProviderStore(pool,vault){
   async issue(accountId,credentials){
    const version=vault.version(JSON.stringify(credentials)),token=randomBytes(32).toString('hex');
    await pool.query(`INSERT INTO seven_tv_provider_accounts(id,credentials_cipher,credential_version) VALUES($1,$2,$3)
-    ON CONFLICT(id) DO UPDATE SET credentials_cipher=EXCLUDED.credentials_cipher,credential_version=EXCLUDED.credential_version,updated_at=now()`,[accountId,vault.seal(JSON.stringify(credentials),accountId+':credentials'),version]);
+    ON CONFLICT(id) DO UPDATE SET credentials_cipher=EXCLUDED.credentials_cipher,credential_version=EXCLUDED.credential_version,updated_at=now(),
+      generation=CASE WHEN seven_tv_provider_accounts.credential_version=EXCLUDED.credential_version THEN seven_tv_provider_accounts.generation END,
+      item_count=CASE WHEN seven_tv_provider_accounts.credential_version=EXCLUDED.credential_version THEN seven_tv_provider_accounts.item_count ELSE 0 END,
+      state=CASE WHEN seven_tv_provider_accounts.credential_version=EXCLUDED.credential_version THEN seven_tv_provider_accounts.state ELSE 'loading' END`,[accountId,vault.seal(JSON.stringify(credentials),accountId+':credentials'),version]);
    await pool.query("INSERT INTO seven_tv_provider_sessions(token_hash,account_id,credential_version,expires_at) VALUES($1,$2,$3,now()+$4 * interval '1 second')",[digest(token),accountId,version,SESSION_SECONDS]);
    return cookie(token);
   },
   async find(header){
    const token=tokenFrom(header);if(!token)return null;
-   const {rows}=await pool.query(`SELECT a.id,a.state,a.item_count-(SELECT count(*)::int FROM seven_tv_provider_exclusions e JOIN seven_tv_provider_items i
+   const {rows}=await pool.query(`SELECT a.id,a.state,a.credential_version AS version,a.item_count-(SELECT count(*)::int FROM seven_tv_provider_exclusions e JOIN seven_tv_provider_items i
      ON i.account_id=e.account_id AND i.id=e.item_id AND i.generation=a.generation WHERE e.account_id=a.id) AS total,a.generation,s.token_hash AS "sessionId",floor(extract(epoch FROM s.expires_at-now()))::int AS remaining
     FROM seven_tv_provider_sessions s JOIN seven_tv_provider_accounts a ON a.id=s.account_id
     WHERE s.token_hash=$1 AND s.expires_at>now() AND s.credential_version=a.credential_version`,[digest(token)]);
-   return rows[0]||null;
+   if(!rows[0])return null;
+   const {version,...account}=rows[0];
+   return firstLibrary.forSession(account,version);
   },
   async revoke(header){const token=tokenFrom(header);if(token)await pool.query('DELETE FROM seven_tv_provider_sessions WHERE token_hash=$1',[digest(token)]);return cookie('',0)},
-  async import(accountId,entries){
-   const conn=await pool.connect(),generation=randomUUID();let locked=false,broken=false,inTransaction=false;
+  async import(accountId,entries,{credentialVersion=null}={}){
+   const conn=await pool.connect(),generation=randomUUID();
+   let locked=false,broken=false,inTransaction=false,committed=false,preview;
    try{
-    const r=await conn.query('SELECT pg_try_advisory_lock(hashtextextended($1,71570194)) AS locked',[accountId]);locked=r.rows[0]?.locked===true;
+    const r=await conn.query('SELECT pg_try_advisory_lock(hashtextextended($1,71570194)) AS locked',[accountId]);
+    locked=r.rows[0]?.locked===true;
     if(!locked)return {state:'busy'};
-    await conn.query("UPDATE seven_tv_provider_accounts SET state='loading',updated_at=now() WHERE id=$1",[accountId]);
+    const started=await conn.query(`UPDATE seven_tv_provider_accounts SET state='loading',updated_at=now()
+      WHERE id=$1 AND ($2::text IS NULL OR credential_version=$2) RETURNING generation,credential_version`,[accountId,credentialVersion]);
+    if(!started.rowCount)throw Error('Stale import');
+    credentialVersion=started.rows[0].credential_version;
+    if(!started.rows[0].generation)preview=firstLibrary.begin(accountId,generation,credentialVersion);
     await conn.query('BEGIN');inTransaction=true;
-    // A provider can repeat the same URL in one INSERT. Keep the first occurrence.
     let batch=[],total=0;
-    const flush=async()=>{if(!batch.length)return;await conn.query(`INSERT INTO seven_tv_provider_items(account_id,generation,id,title,kind,category,search,extension,series_title,season,episode,url_cipher,artwork_cipher)
-     SELECT $1,$2,x.id,x.title,x.kind,x.category,x.search,x.extension,x.series_title,x.season,x.episode,x.url_cipher,x.artwork_cipher
-     FROM jsonb_to_recordset($3::jsonb) AS x(id uuid,title text,kind text,category text,search text,extension text,series_title text,season integer,episode integer,url_cipher text,artwork_cipher text)
-     ON CONFLICT(account_id,generation,id) DO NOTHING`,[accountId,generation,JSON.stringify(batch)]);batch=[]};
-    for await(const entry of entries){const id=vault.id(accountId+':item:'+entry.url);batch.push({id,title:entry.title,kind:entry.kind,category:entry.category,search:normalize(entry.title+' '+entry.category),extension:entry.extension,series_title:entry.seriesTitle,season:entry.season,episode:entry.episode,url_cipher:vault.seal(entry.url,accountId+':'+id),artwork_cipher:entry.artworkUrl?vault.seal(entry.artworkUrl,accountId+':'+id+':artwork'):null});total++;if(batch.length>=500)await flush()}
-    await flush();if(!total)throw Error('Empty provider catalog');
-    const count=await conn.query('SELECT count(*)::int AS n FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2',[accountId,generation]);
-    await conn.query("UPDATE seven_tv_provider_accounts SET generation=$2,state='ready',item_count=$3,updated_at=now() WHERE id=$1",[accountId,generation,count.rows[0].n]);
-    await conn.query('COMMIT');inTransaction=false;
+    const flush=async()=>{
+     if(!batch.length)return;
+     const inserted=await conn.query(`INSERT INTO seven_tv_provider_items(account_id,generation,id,title,kind,category,search,extension,series_title,season,episode,url_cipher,artwork_cipher)
+       SELECT $1,$2,x.id,x.title,x.kind,x.category,x.search,x.extension,x.series_title,x.season,x.episode,x.url_cipher,x.artwork_cipher
+       FROM jsonb_to_recordset($3::jsonb) AS x(id uuid,title text,kind text,category text,search text,extension text,series_title text,season integer,episode integer,url_cipher text,artwork_cipher text)
+       ON CONFLICT(account_id,generation,id) DO NOTHING`,[accountId,generation,JSON.stringify(batch)]);
+     total+=inserted.rowCount;
+     if(preview && batch.length===500 && preview.shouldPublish(batch,total)){
+      await conn.query('COMMIT');inTransaction=false;
+      preview.publish(total);
+      await conn.query('BEGIN');inTransaction=true;
+     }
+     batch=[];
+    };
+    for await(const entry of entries){
+     const id=vault.id(accountId+':item:'+entry.url);
+     batch.push({id,title:entry.title,kind:entry.kind,category:entry.category,
+       search:normalize(entry.title+' '+entry.category),extension:entry.extension,
+       series_title:entry.seriesTitle,season:entry.season,episode:entry.episode,
+       url_cipher:vault.seal(entry.url,accountId+':'+id),
+       artwork_cipher:entry.artworkUrl?vault.seal(entry.artworkUrl,accountId+':'+id+':artwork'):null});
+     if(batch.length>=500)await flush();
+    }
+    await flush();
+    if(!total)throw Error('Empty provider catalog');
+    const changed=await conn.query(`UPDATE seven_tv_provider_accounts SET generation=$2,state='ready',item_count=$3,updated_at=now()
+      WHERE id=$1 AND credential_version=$4`,[accountId,generation,total,credentialVersion]);
+    if(!changed.rowCount)throw Error('Stale import');
+    await conn.query('COMMIT');inTransaction=false;committed=true;
+    preview?.close();
     await conn.query('DELETE FROM seven_tv_provider_items WHERE account_id=$1 AND generation<>$2',[accountId,generation]);
     await conn.query('DELETE FROM seven_tv_provider_sessions WHERE expires_at<now()');
-    return {state:'ready',total:count.rows[0].n};
+    return {state:'ready',total};
    }catch(error){
+    preview?.close();
     if(inTransaction)await conn.query('ROLLBACK').catch(()=>{broken=true});
-    await conn.query("UPDATE seven_tv_provider_accounts SET state='error',updated_at=now() WHERE id=$1",[accountId]).catch(()=>{broken=true});throw error;
-   }finally{if(locked)await conn.query('SELECT pg_advisory_unlock(hashtextextended($1,71570194))',[accountId]).catch(()=>{broken=true});conn.release(broken)}
+    if(locked&&!committed){
+     if(preview)await conn.query(`DELETE FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2
+       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_accounts WHERE id=$1 AND generation=$2)`,[accountId,generation]).catch(()=>{broken=true});
+     await conn.query("UPDATE seven_tv_provider_accounts SET state='error',updated_at=now() WHERE id=$1 AND credential_version=$2",[accountId,credentialVersion]).catch(()=>{broken=true});
+    }
+    throw error;
+   }finally{
+    if(locked)await conn.query('SELECT pg_advisory_unlock(hashtextextended($1,71570194))',[accountId]).catch(()=>{broken=true});
+    conn.release(broken);
+   }
   },
   async list(account,{kind='',query='',category='',cursor='',series='',collection='',groupSeries=false}={}){
    const after=cursorFrom(cursor),params=[account.id,account.generation,kind,'%'+normalize(query).replace(/[\\%_]/g,'\\$&')+'%',category,after?.[0]??null,after?.[1]??null,series,collection];
@@ -144,7 +186,8 @@ function createProviderStore(pool,vault){
    invalidateHome(account.id);
   },
   async home(account){
-   const key=account.id+':'+account.generation;let entry=homeCache.get(key);
+   if(!account.generation)return {state:account.state,total:0,counts:{},movies:[],series:[],channels:[],continueWatching:[]};
+   const key=account.id+':'+account.generation+(account.preview?':preview:'+account.total:'');let entry=homeCache.get(key);
    if(!entry||entry.expires<Date.now()){
     entry={expires:Date.now()+60000,promise:(async()=>{
    const [movies,series,live,stats]=await Promise.all([

@@ -23,10 +23,18 @@ function createProviderService({network,store,vault,maxImports=2,logger=()=>{}})
     const first=await iterator.next();
     if(first.done||!sameCredentials(first.value.url,username,password))throw new ProviderError('credentials');
     const accountId=vault.id((selected.accountOrigin||selected.sourceOrigin)+':'+username),cookie=await store.issue(accountId,credentials);
-    if(!imports.has(accountId)){
+    const version=vault.version(JSON.stringify(credentials)),previous=imports.get(accountId);
+    if(!closing&&previous?.version!==version){
+     previous?.controller.abort();
      const entries=(async function*(){yield first.value;for(;;){const next=await iterator.next();if(next.done)break;yield next.value}})();
-     const job=store.import(accountId,entries).catch(()=>logger('seven_tv_provider_import_failed')).finally(()=>{clearTimeout(deadline);response.destroy();imports.delete(accountId)});
-     imports.set(accountId,{job,controller});handedOff=true;
+     const job=(async()=>{
+      if(previous)await previous.job;
+      if(!controller.signal.aborted)await store.import(accountId,entries,{credentialVersion:version});
+     })().catch(()=>{if(!controller.signal.aborted)logger('seven_tv_provider_import_failed')}).finally(()=>{
+      clearTimeout(deadline);response.destroy();
+      if(imports.get(accountId)?.controller===controller)imports.delete(accountId);
+     });
+     imports.set(accountId,{job,controller,version});handedOff=true;
     }
     return {cookie};
    }catch(error){if(error instanceof ProviderError)throw error;throw new ProviderError()}

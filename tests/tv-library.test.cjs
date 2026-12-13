@@ -77,3 +77,25 @@ test('switching away from a loading catalog cancels scheduled polling', async ()
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(polled, false);
 });
+
+test('retry is bounded and cancelled when navigation or a 401 ends the current request', async () => {
+  let calls = 0;
+  const errors = [];
+  const queue = createRequests(async () => ({ok:false,status:++calls === 1 ? 503 : 401}));
+  await queue.run('home', assert.fail, e=>errors.push(e.message), 3);
+  queue.cancel();
+  await queue.run('another', assert.fail, e=>errors.push(e.message), 3);
+  await new Promise(resolve=>setTimeout(resolve,1050));
+  assert.equal(calls,2);
+  assert.deepEqual(errors,['session']);
+});
+test('the current TV view recovers one timed-out poll automatically', async () => {
+  let calls = 0;
+  const result = Promise.withResolvers();
+  const queue = createRequests((url, {signal}) => ++calls === 1
+    ? new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('cancelled'))))
+    : Promise.resolve({ok:true,json:async()=>42}), 30);
+  await queue.run('home',result.resolve,result.reject,1);
+  assert.equal(await result.promise,42);
+  assert.equal(calls,2);
+});

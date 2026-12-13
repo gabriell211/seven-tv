@@ -266,3 +266,55 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   }
   assert.deepEqual(errors, []);
 });
+
+test('first login hides misleading zeros, recovers a missed poll and fills the gallery without another login', async (t) => {
+  const browser = await chromium.launch({
+    executablePath: process.env.TV_CHROMIUM || undefined,
+    args: ['--disable-gpu'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({userAgent:'webOS Smart-TV',viewport:{width:1280,height:720}});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let polls = 0, homes = 0;
+  page.setDefaultTimeout(10000);
+  await page.route('**/*', async route => {
+    const {pathname} = new URL(route.request().url());
+    if (pathname === '/hls.min.js') return route.fulfill({body:'',contentType:'text/javascript'});
+    if (/^\/[a-z0-9.-]+\.(css|svg|html|js)$/.test(pathname))
+      return route.fulfill({path:path.join(web,path.basename(pathname))});
+    if (pathname.endsWith('/home')) {
+      homes++;
+      if (homes === 1) return route.fulfill({json:{
+        state:'loading',total:0,counts:{live:0,movies:0,series:0},movies:[],channels:[],series:[],
+      }});
+      if (homes === 2) return route.fulfill({json:{
+        ...home,state:'loading',total:500,series:[],counts:{movies:39,live:461,series:0},
+      }});
+      return route.fulfill({json:{...home,total:428206,counts:{movies:22316,live:461,series:10359}}});
+    }
+    if (pathname.endsWith('/me')) {
+      polls++;
+      if (polls === 1) return route.fulfill({status:503,json:{}});
+      return route.fulfill({json:polls===2?{state:'loading',total:500}:{state:'ready',total:428206}});
+    }
+    return route.fulfill({status:404,body:''});
+  });
+  await page.goto('https://tv.test/tv.html');
+  await page.waitForSelector('.first-library-progress');
+  assert.equal(await page.locator('.primary-menu small:visible').count(),0);
+  await page.waitForSelector('.first-library-note');
+  assert.equal(await page.isVisible('#library-retry'),false);
+  assert.equal(await page.isVisible('[data-nav=series] small'),false);
+  assert.equal(await page.textContent('[data-nav=live] small'),'461');
+  const card = page.locator('[data-home-id="'+movie.id+'"]');
+  await card.focus();
+  if(process.env.TV_SNAPSHOTS)await page.screenshot({path:path.join(process.env.TV_SNAPSHOTS,'first-library.png')});
+  await page.waitForSelector('[data-nav=series] small:visible');
+  assert.equal((await page.textContent('[data-nav=series] small')).replace(/\D/g,''),'10359');
+  assert.equal(await page.isVisible('.first-library-note'),false);
+  assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('data-home-id')),movie.id);
+  assert.equal(homes,3);
+  assert.equal(polls,3);
+  assert.deepEqual(errors,[]);
+});
