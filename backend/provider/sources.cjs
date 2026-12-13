@@ -27,9 +27,8 @@ function createSources(primary, definitions = [], common = {}) {
     for (const host of mediaHosts) {
       if (definition.detectTransport === true) mixed.add(host);
       if (media.has(host)) throw Error('Ambiguous media host');
-      try { primary.validate('https://' + host + '/', 'media'); }
-      catch { media.set(host, network); continue; }
-      throw Error('Overlapping media host');
+      if (primary.allowsMediaHost(host)) throw Error('Overlapping media host');
+      media.set(host, network);
     }
     byId.set(id, {
       ...network,

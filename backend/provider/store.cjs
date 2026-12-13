@@ -48,11 +48,12 @@ function createProviderStore(pool,vault){
     if(!locked)return {state:'busy'};
     await conn.query("UPDATE seven_tv_provider_accounts SET state='loading',updated_at=now() WHERE id=$1",[accountId]);
     await conn.query('BEGIN');inTransaction=true;
+    // A provider can repeat the same URL in one INSERT. Keep the first occurrence.
     let batch=[],total=0;
     const flush=async()=>{if(!batch.length)return;await conn.query(`INSERT INTO seven_tv_provider_items(account_id,generation,id,title,kind,category,search,extension,series_title,season,episode,url_cipher,artwork_cipher)
      SELECT $1,$2,x.id,x.title,x.kind,x.category,x.search,x.extension,x.series_title,x.season,x.episode,x.url_cipher,x.artwork_cipher
      FROM jsonb_to_recordset($3::jsonb) AS x(id uuid,title text,kind text,category text,search text,extension text,series_title text,season integer,episode integer,url_cipher text,artwork_cipher text)
-     ON CONFLICT(account_id,generation,id) DO UPDATE SET title=EXCLUDED.title,category=EXCLUDED.category,search=EXCLUDED.search,artwork_cipher=coalesce(EXCLUDED.artwork_cipher,seven_tv_provider_items.artwork_cipher)`,[accountId,generation,JSON.stringify(batch)]);batch=[]};
+     ON CONFLICT(account_id,generation,id) DO NOTHING`,[accountId,generation,JSON.stringify(batch)]);batch=[]};
     for await(const entry of entries){const id=vault.id(accountId+':item:'+entry.url);batch.push({id,title:entry.title,kind:entry.kind,category:entry.category,search:normalize(entry.title+' '+entry.category),extension:entry.extension,series_title:entry.seriesTitle,season:entry.season,episode:entry.episode,url_cipher:vault.seal(entry.url,accountId+':'+id),artwork_cipher:entry.artworkUrl?vault.seal(entry.artworkUrl,accountId+':'+id+':artwork'):null});total++;if(batch.length>=500)await flush()}
     await flush();if(!total)throw Error('Empty provider catalog');
     const count=await conn.query('SELECT count(*)::int AS n FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2',[accountId,generation]);

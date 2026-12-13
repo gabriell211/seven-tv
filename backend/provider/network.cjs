@@ -267,6 +267,9 @@ function createProviderNetwork({
     }
     throw new ProviderError('redirect');
   }
-  return { open, validate, sourceOrigin: source.origin, accountOrigin: identity };
+  function allowsMediaHost(host) {
+    return media.some((rule) => hostMatches(host, rule));
+  }
+  return { open, validate, allowsMediaHost, sourceOrigin: source.origin, accountOrigin: identity };
 }
 module.exports = { createProviderNetwork, ProviderError, publicAddress };
