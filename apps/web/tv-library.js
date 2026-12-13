@@ -3,6 +3,23 @@
   else root.SevenTVLibrary = factory();
 })(typeof window === 'undefined' ? this : window, function () {
   'use strict';
+  // Keep the original title and category keys intact for filtering and playback.
+  function categoryName(raw) {
+    var value = (raw || '').trim();
+    return (
+      value.replace(/^(?:(?:filmes?|s[ée]ries?)\s*[|:»–-]+\s*|[✨⭐★✦✧✩✰🌟●•\uFE0F\s])+/iu, '').trim() ||
+      value
+    );
+  }
+  function captionFor(item) {
+    var title = item.title || '',
+      year = title.match(/\s+\(((?:19|20)\d{2})\)\s*$/);
+    return {
+      title: year ? title.slice(0, year.index) : title,
+      year: year ? year[1] : '',
+      category: categoryName(item.category),
+    };
+  }
   // All library views share a single request owner. Even a late JSON parse must respect cancellation.
   function createRequests(read, timeout) {
     var current = null,
@@ -87,6 +104,7 @@
       history = [],
       nextCursor = null,
       groupsKind = null,
+      previewCollapsed = false,
       focusAfterPage = false;
     var liveMode = readMode('live', 'list'),
       vodMode = readMode('vod', 'grid');
@@ -110,8 +128,7 @@
     }
     function restoreFocus() {
       var target =
-        nodes.results.querySelector('.tv-card[aria-pressed=true]') ||
-        nodes.results.querySelector('.tv-card');
+        nodes.results.querySelector('.tv-card[aria-pressed=true]') || nodes.results.querySelector('.tv-card');
       if (!target || !target.getClientRects().length)
         target = document.querySelector('[data-nav="' + view + '"]') || nodes.q;
       target.focus();
@@ -173,22 +190,16 @@
     function updateVodModes() {
       var enabled = isVodCatalog();
       nodes['vod-modes'].hidden = !enabled;
-      nodes['vod-description'].hidden = !enabled;
-      nodes['vod-description'].textContent =
-        view === 'series'
-          ? 'Explore séries e escolha seus episódios.'
-          : 'Explore os filmes da sua biblioteca.';
+      document.body.classList.toggle('vod-library', enabled);
       document.body.setAttribute('data-vod-mode', vodMode);
       ['all', 'favorites', 'watchlist'].forEach(function (key) {
-        nodes['vod-' + key].setAttribute(
-          'aria-pressed',
-          String(collection === (key === 'all' ? '' : key))
-        );
+        nodes['vod-' + key].setAttribute('aria-pressed', String(collection === (key === 'all' ? '' : key)));
       });
       ['grid', 'list'].forEach(function (key) {
         nodes['vod-' + key].setAttribute('aria-pressed', String(vodMode === key));
       });
       if (enabled) {
+        nodes['vod-all'].textContent = view === 'series' ? 'Todas' : 'Todos';
         nodes.q.placeholder = view === 'series' ? 'Buscar série...' : 'Buscar filme...';
         var modes = nodes['vod-modes'];
         if (nodes.search.parentNode !== modes) modes.insertBefore(nodes.search, modes.lastElementChild);
@@ -218,9 +229,7 @@
         button.type = 'button';
         if (isVodCatalog()) {
           button.textContent = '';
-          var mark = window.SevenTVUI.icon(value ? 'movies' : 'series');
-          mark.classList.add('category-icon');
-          button.appendChild(mark);
+          button.title = label;
           button.appendChild(el('span', label));
           var total = value ? categoryCounts.get(value) : counts && counts.total;
           if (Number.isFinite(total)) {
@@ -241,10 +250,11 @@
       }
       add('', allLabel);
       groups.forEach(function (group) {
-        var option = el('option', group);
+        var label = isVodCatalog() ? categoryName(group) : group;
+        var option = el('option', label);
         option.value = group;
         nodes.category.appendChild(option);
-        add(group, group);
+        add(group, label);
       });
       nodes.category.value = category;
     }
@@ -264,10 +274,16 @@
     }
     function bindCatalogCard(button, item) {
       function preview(focusPrimary) {
+        if (previewCollapsed && !focusPrimary) return;
+        previewCollapsed = false;
         window.SevenTVUI.showDetails(
           item,
           {
             inline: isVodCatalog(),
+            caption: isVodCatalog() ? captionFor(item) : null,
+            collapse: function () {
+              previewCollapsed = true;
+            },
             saved: function (key, value) {
               saved(key, value);
             },
@@ -296,12 +312,12 @@
       };
       if (isVodCatalog() && item.kind !== 'live')
         button.addEventListener('focus', function () {
-          if (nodes['player-panel'].hidden && !window.SevenTVUI.isRestoringDetailsFocus())
-            preview(false);
+          if (nodes['player-panel'].hidden && !window.SevenTVUI.isRestoringDetailsFocus()) preview(false);
         });
       return preview;
     }
     function loadCatalog() {
+      previewCollapsed = false;
       window.SevenTVUI.dismissDetails(false);
       nodes.prev.disabled = true;
       nodes.next.disabled = true;
@@ -357,14 +373,21 @@
                   ]
                 )
               ).className = 'kind';
-            caption.appendChild(el('strong', item.title));
-            caption.appendChild(el('small', item.category || ''));
+            if (isVodCatalog()) {
+              var display = captionFor(item);
+              button.title = item.title;
+              caption.appendChild(el('strong', display.title));
+              caption.appendChild(el('small', [display.year, display.category].filter(Boolean).join(' · ')));
+            } else {
+              caption.appendChild(el('strong', item.title));
+              caption.appendChild(el('small', item.category || ''));
+            }
             if (item.episodeCount && !series) {
               var count = el(
                 'span',
-                (item.seasonCount ? 'T' + item.seasonCount + ' · ' : '') +
-                  item.episodeCount +
-                  ' episódios'
+                item.seasonCount
+                  ? item.seasonCount + (item.seasonCount === 1 ? ' temporada' : ' temporadas')
+                  : item.episodeCount + (item.episodeCount === 1 ? ' episódio' : ' episódios')
               );
               count.className = 'vod-episode-count';
               artwork.appendChild(count);
@@ -531,10 +554,7 @@
       nodes['header-notices'].hidden = true;
       nodes['header-bell'].setAttribute('aria-expanded', 'false');
       document.body.setAttribute('data-view', view);
-      document.body.setAttribute(
-        'data-layout',
-        kind === 'live' ? 'live' : view === 'home' ? 'home' : 'vod'
-      );
+      document.body.setAttribute('data-layout', kind === 'live' ? 'live' : view === 'home' ? 'home' : 'vod');
       nodes['home-view'].hidden = view !== 'home';
       nodes['catalog-view'].hidden = view === 'home' || view === 'settings';
       nodes['content-toolbar'].hidden = view === 'home' || view === 'settings';
@@ -545,8 +565,8 @@
       if (genres) {
         var categoryLabel = {
           live: 'Categorias dos canais',
-          movies: 'Categorias de filmes',
-          series: 'Categorias de séries',
+          movies: 'Categorias',
+          series: 'Categorias',
           kids: 'Categorias infantis',
           sports: 'Categorias de esportes',
         }[view];
@@ -621,6 +641,8 @@
         vodMode = mode;
         writeMode('vod', vodMode);
         updateVodModes();
+        var current = nodes.results.querySelector('[aria-pressed=true]');
+        if (current) current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       };
     });
     ['all', 'favorites', 'watchlist'].forEach(function (key) {
@@ -718,5 +740,5 @@
       restoreFocus: restoreFocus,
     };
   }
-  return { create: create, createRequests: createRequests };
+  return { create: create, createRequests: createRequests, captionFor: captionFor };
 });

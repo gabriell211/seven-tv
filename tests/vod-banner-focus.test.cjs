@@ -5,7 +5,7 @@ const home=fs.readFileSync(require.resolve('../apps/web/home.js'),'utf8').replac
 const binder=tv.slice(tv.indexOf('function bindCatalogCard('),tv.indexOf('function loadCatalog('));
 function fixture(){
  let catalog=true,restoring=false;const calls=[],actions=[],nodes={'player-panel':{hidden:true}};
- const ctx=vm.createContext({nodes,isVodCatalog:()=>catalog,window:{SevenTVUI:{showDetails:(item,opts,button,focusPrimary)=>{calls.push([item.id,opts.inline,button,focusPrimary]);actions.push(opts.open)},isRestoringDetailsFocus:()=>restoring}},play:item=>calls.push(['play',item.id])});
+ const ctx=vm.createContext({nodes,previewCollapsed:false,captionFor:require('../apps/web/tv-library.js').captionFor,isVodCatalog:()=>catalog,window:{SevenTVUI:{showDetails:(item,opts,button,focusPrimary)=>{calls.push([item.id,opts.inline,button,focusPrimary]);actions.push(opts.open)},isRestoringDetailsFocus:()=>restoring}},play:item=>calls.push(['play',item.id])});
  vm.runInContext(binder,ctx);
  function card(id,kind){const events={},button={addEventListener:(name,fn)=>events[name]=fn};ctx.bindCatalogCard(button,{id,kind});return {button,focus:()=>events.focus?.(),click:()=>button.onclick()}}
  return {card,calls,actions,nodes,setCatalog:v=>catalog=v,setRestoring:v=>restoring=v};
@@ -39,4 +39,13 @@ test('movie OK focuses Assistir agora and only the primary action opens the corr
  assert.deepEqual(f.calls.at(-1),['play','movie-b']);
  assert.match(home,/grouped\?'Verepisódios':'Assistiragora'/);
  assert.match(home,/hide\(false\);callbacks.open\(item,previous\)/);
+});
+
+test('catalog captions only remove a trailing year and decorative category markers', () => {
+  const { captionFor } = require('../apps/web/tv-library.js');
+  assert.deepEqual(captionFor({ title: '1917 (2019)', category: 'Filmes | ✨ Guerra' }),
+    { title: '1917', year: '2019', category: 'Guerra' });
+  assert.deepEqual(captionFor({title: 'Aventura (Parte II)', category: 'Filmes | [18+] Adultos' }),
+    { title: 'Aventura (Parte II)', year: '', category: '[18+] Adultos' });
+  assert.deepEqual(captionFor({title:null,category:null}), {title:'',year:'',category:''});
 });

@@ -107,7 +107,6 @@
               <p id="live-description" class="live-description" hidden>
                 Escolha um canal e assista ao vivo.
               </p>
-              <p id="vod-description" class="vod-description" hidden></p>
               <button id="back-series" type="button" class="quiet" hidden>Voltar às séries</button>
             </div>
             <form id="search" class="search">
@@ -121,7 +120,7 @@
               ><select id="category">
                 <option value="">Todas as categorias</option></select
               ><button type="button" id="clear-query" aria-label="Limpar busca" hidden>×</button
-              ><button type="submit">Buscar</button>
+              ><button type="submit" aria-label="Buscar"><span class="search-label">Buscar</span><span class="search-symbol" data-icon="search" aria-hidden="true"></span></button>
             </form>
             <div
               id="live-modes"
@@ -140,9 +139,9 @@
                 ><button id="vod-favorites" type="button" aria-pressed="false">Favoritos</button
                 ><button id="vod-watchlist" type="button" aria-pressed="false">Minha Lista</button>
               </div>
-              <div role="group" aria-label="Visualização">
-                <button id="vod-grid" type="button" aria-pressed="true">▦ Grade</button
-                ><button id="vod-list" type="button" aria-pressed="false">☷ Lista</button>
+              <div class="vod-layout-choice" role="group" aria-label="Visualização">
+                <button id="vod-grid" type="button" aria-label="Grade" title="Grade" aria-pressed="true" data-icon="grid"></button>
+                <button id="vod-list" type="button" aria-label="Lista" title="Lista" aria-pressed="false" data-icon="list"></button>
               </div>
             </div>
           </div>
