@@ -184,6 +184,7 @@
                 data-focus-scope
                 class="player-panel"
                 aria-label="Reprodução"
+                tabindex="-1"
                 hidden
               >
                 <div class="player-heading">
@@ -207,9 +208,7 @@
                       aria-pressed="false"
                       disabled
                     >
-                      ＋ Minha Lista</button
-                    ><button id="vod-retry" type="button" class="quiet" hidden>Tentar novamente</button
-                    ><button id="close-player" type="button" class="quiet">Fechar</button>
+                      ＋ Minha Lista</button>
                   </div>
                 </div>
                 <div id="video-stage" class="video-stage">
@@ -383,6 +382,9 @@
                       /><span id="vod-duration">--:--</span>
                     </div>
                     <div class="vod-control-row">
+                      <button id="vod-stop" type="button" aria-label="Parar reprodução" title="Parar reprodução" hidden>
+                        ■
+                      </button>
                       <button
                         id="vod-rewind"
                         type="button"

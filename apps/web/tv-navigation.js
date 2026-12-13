@@ -2,8 +2,12 @@
   'use strict';
   var ua = navigator.userAgent || '',
     lg = /webOS|web0s|NetCast/i.test(ua);
-  if (!/SevenTV Android TV|Tizen|webOS|web0s|Smart-TV|NetCast|Android TV|Google TV|AFT[A-Z0-9]+/i.test(ua))
+  if (!/SevenTV Android TV|Tizen|webOS|web0s|Smart-TV|NetCast|Android TV|Google TV|AFT[A-Z0-9]+/i.test(ua)) {
+    // Touch and mouse users still need a way out without a remote's Back key.
+    var stop = document.querySelector('#vod-stop');
+    if (stop) stop.hidden = false;
     return;
+  }
   document.addEventListener(
     'keydown',
     function (e) {

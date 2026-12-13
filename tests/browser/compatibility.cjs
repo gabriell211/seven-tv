@@ -198,7 +198,8 @@ test('TV retries incompatible MP4 as HLS once and never transcodes an upstream d
   const before = opens;
   await page.locator('.tv-card').first().click();
   await page.keyboard.press('Enter');
-  await page.locator('#vod-retry').waitFor();
+  await page.locator('#player-status:not(:empty)').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
   assert.match(await page.textContent('#player-status'), /fonte recusou/i);
   assert.equal(calls.attempts, 2);
   assert.equal(calls.starts, 1);
@@ -250,7 +251,7 @@ test('webOS recovers a missing rendition and a native failure in one HLS session
   assert.ok(nativeLoads > 0);
   assert.equal(calls.starts, 1);
   assert.deepEqual(opened, ['https://private.test/live', 'https://private.test/alternative']);
-  assert.equal(await page.isVisible('#vod-retry'), false);
+  assert.equal(await page.locator('#vod-retry, #close-player').count(), 0);
   assert.equal(await page.isVisible('#video-loader'), false);
   // Simulate a lost server job. The current player must stay full-screen while it reconnects.
   await page.click('#live-fullscreen');
@@ -269,8 +270,9 @@ test('webOS recovers a missing rendition and a native failure in one HLS session
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.live-expanded'));
   const stopping = page.waitForResponse((r) => r.url().endsWith('/stop'));
-  await page.click('#close-player');
+  await page.keyboard.press('Escape');
   await stopping;
+  assert.equal(await page.isHidden('#player-panel'), true);
   assert.equal(calls.stopped, 2);
   assert.deepEqual(errors, []);
 });

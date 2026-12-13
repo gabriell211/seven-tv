@@ -41,10 +41,8 @@
     'player-panel',
     'player-title',
     'player-status',
-    'vod-retry',
     'buffer-info',
     'video',
-    'close-player',
     'logout',
     'live-list',
     'live-grid',
@@ -81,6 +79,7 @@
     'vod-seek',
     'vod-duration',
     'vod-rewind',
+    'vod-stop',
     'vod-toggle',
     'vod-forward',
     'vod-next-episode',
@@ -502,7 +501,8 @@
     }
   }
   function toggleLivePlayback() {
-    if (!liveActive() || nodes.video.hidden) return;
+    if (!liveActive()) return;
+    if (retryOnPlay('toggle') || nodes.video.hidden) return;
     var video = nodes.video;
     if (video.paused)
       playVideo(video, function () {
@@ -528,6 +528,7 @@
     showLiveControls();
   }
   var vodHideTimer = null,
+    retryPlayback = null,
     vodSeekEditing = false;
   function vodActive() {
     return !!playingItem && playingItem.kind !== 'live';
@@ -561,11 +562,11 @@
     if (!vodActive()) return;
     var video = nodes.video,
       seek = vodCanSeek(),
-      wanted = vod ? vod.wantsPlayback() : !video.paused,
+      wanted = !retryPlayback && (vod ? vod.wantsPlayback() : !video.paused),
       muted = video.muted || video.volume === 0;
     nodes['vod-seek'].disabled = !seek;
     nodes['vod-rewind'].disabled = nodes['vod-forward'].disabled = !seek;
-    nodes['vod-toggle'].disabled = video.hidden;
+    nodes['vod-toggle'].disabled = video.hidden && !retryPlayback;
     nodes['vod-toggle'].textContent = wanted ? 'Ⅱ' : '▶';
     nodes['vod-toggle'].setAttribute('aria-label', wanted ? 'Pausar' : 'Reproduzir');
     nodes['vod-toggle'].title = wanted ? 'Pausar' : 'Reproduzir';
@@ -590,6 +591,7 @@
     panel.classList.remove('vod-idle');
     if (
       vodActive() &&
+      !retryPlayback &&
       panel.classList.contains('vod-cinema') &&
       nodes['video-loader'].hidden &&
       !vodSeekEditing &&
@@ -617,7 +619,9 @@
     }
   }
   function vodPlayCommand(command) {
-    if (!vodActive() || nodes.video.hidden) return false;
+    if (!vodActive()) return false;
+    if (retryOnPlay(command)) return true;
+    if (nodes.video.hidden) return false;
     var video = nodes.video;
     if (command === 'next') {
       if (nodes['vod-next-episode'].hidden) return false;
@@ -708,8 +712,7 @@
     playingItem = null;
     nodes['vod-next-episode'].hidden = true;
     nodes['vod-next-episode'].onclick = null;
-    nodes['vod-retry'].hidden = true;
-    nodes['vod-retry'].onclick = null;
+    retryPlayback = null;
     setVodControls(false);
     setLiveControls(false);
     syncSelectedChannel();
@@ -802,34 +805,36 @@
   }
   function liveFailure(message) {
     if (!liveActive() || nodes['player-panel'].hidden) return;
-    var item = playingItem,
-      source = lastFocus,
-      sequence = playSequence,
-      retry = nodes['vod-retry'];
+    var focusPlayer = nodes['player-panel'].contains(document.activeElement) ||
+      nodes['video-stage'].contains(document.activeElement);
     resetLiveMonitoring();
     renderLiveState('interrupted');
     exitLiveFullscreen();
     if (!nodes.video.hidden) releaseMedia();
     showVideoLoader(false);
     nodes['player-status'].textContent = message;
-    retry.hidden = false;
-    retry.onclick = function () {
-      if (sequence === playSequence) play(item, source);
-    };
-    if (nodes['player-panel'].contains(document.activeElement) || document.activeElement === source)
-      retry.focus();
+    retryPlayback = retryCurrentItem(false);
+    syncLiveControls();
+    showLiveControls();
+    if (focusPlayer) nodes['live-toggle'].focus();
   }
-  function showVodRetry(item, button, fromStart, sequence) {
-    if (sequence !== playSequence || !vodActive()) return;
-    showVideoLoader(false);
-    var retry = nodes['vod-retry'],
-      alreadyVisible = !retry.hidden;
-    retry.hidden = false;
-    retry.onclick = function () {
-      if (sequence === playSequence) play(item, button, fromStart);
+  function retryCurrentItem(fromStart) {
+    var sequence = playSequence;
+    return function () {
+      if (sequence === playSequence && playingItem) play(playingItem, lastFocus, fromStart);
     };
-    showVodControls();
-    if (!alreadyVisible) retry.focus();
+  }
+  function retryOnPlay(command) {
+    if (!retryPlayback || (command !== 'play' && command !== 'toggle')) return false;
+    retryPlayback();
+    return true;
+  }
+  function vodFailure(fromStart) {
+    if (retryPlayback) return;
+    retryPlayback = retryCurrentItem(fromStart);
+    showVideoLoader(false);
+    syncVodControls();
+    nodes['vod-toggle'].focus();
   }
   function isNextEpisode(item, next) {
     return item.kind === 'series' && !!next && next.kind === 'series' &&
@@ -880,7 +885,8 @@
       syncSelectedChannel();
       if (embedded && button && document.contains(button) && button.getClientRects().length)
         button.focus();
-      else nodes['close-player'].focus();
+      else if (liveActive()) nodes['live-toggle'].focus();
+      else nodes['player-panel'].focus();
     }
     requestPlayback(endpoint)
       .then(function (data) {
@@ -986,7 +992,7 @@
               if (state.phase === 'playing') started = true;
               // Native webOS can signal the end through both the timer and the media event.
               if (state.phase === 'ended' && started && nextEpisode && nodes.video.ended &&
-                  !nodes.video.error && !playbackFailure && nodes['vod-retry'].hidden) {
+                  !nodes.video.error && !playbackFailure && !retryPlayback) {
                 advanceEpisode();
                 return;
               }
@@ -1019,7 +1025,7 @@
                 if (!playbackFailure && code === 3)
                   playbackFailure = 'O aparelho não conseguiu decodificar este vídeo.';
                 if (!playbackFailure && code === 4) playbackFailure = playbackError(Error('format'));
-                showVodRetry(item, button, fromStart, sequence);
+                vodFailure(fromStart);
               }
               var text = playbackFailure || messages[state.phase] || '';
               if (nodes['player-status'].textContent !== text) nodes['player-status'].textContent = text;
@@ -1130,7 +1136,7 @@
           startLiveVideo(sequence, canSwitch ? activateCompatibility : null, onStopped);
         }
         if (vod) {
-          if (document.activeElement === nodes['close-player']) nodes['vod-toggle'].focus();
+          if (document.activeElement === nodes['player-panel']) nodes['vod-toggle'].focus();
           vod.start();
         }
       })
@@ -1138,10 +1144,7 @@
         if (sequence !== playSequence) return;
         nodes['player-status'].textContent = playbackError(error);
         if (liveActive()) liveFailure(nodes['player-status'].textContent);
-        if (vodActive()) {
-          showVodControls();
-          showVodRetry(item, button, fromStart, sequence);
-        }
+        if (vodActive()) vodFailure(fromStart);
       });
   }
   function updateSavedButtons(favorite, listed) {
@@ -1243,6 +1246,7 @@
     saveItem('watchlist', nodes['player-watchlist']);
   };
   nodes['live-stop'].onclick = closePlayer;
+  nodes['vod-stop'].onclick = closePlayer;
   nodes['live-toggle'].onclick = toggleLivePlayback;
   nodes['live-edge'].onclick = jumpToLive;
   nodes['live-mute'].onclick = function () {
@@ -1320,13 +1324,13 @@
   ['waiting', 'playing', 'pause', 'ended', 'error'].forEach(function (event) {
     nodes.video.addEventListener(event, function () {
       if (!liveActive() || nodes.video.hidden) return;
-      showVideoLoader(event === 'waiting' && !nodes.video.paused && nodes['vod-retry'].hidden);
+      showVideoLoader(event === 'waiting' && !nodes.video.paused && !retryPlayback);
     });
   });
   nodes.video.addEventListener('playing', function () {
     if (liveActive() && !nodes.video.hidden) {
       nodes['player-status'].textContent = '';
-      nodes['vod-retry'].hidden = true;
+      retryPlayback = null;
     }
   });
   nodes['vod-toggle'].onclick = function () {
@@ -1430,7 +1434,6 @@
       });
     });
   document.addEventListener('keydown', wakeVodControlsOnKey, true);
-  nodes['close-player'].onclick = closePlayer;
   nodes.logout.onclick = function () {
     nodes.logout.disabled = nodes['settings-logout'].disabled = true;
     Promise.resolve(closePlayer())
@@ -1457,13 +1460,15 @@
       });
   };
   window.SevenTVRemoteMedia = function (key) {
-    if (!playingItem || nodes['player-panel'].hidden || nodes.video.hidden) return false;
+    if (!playingItem || nodes['player-panel'].hidden) return false;
     var video = nodes.video;
     if (key === 'stop') {
       closePlayer();
       return true;
     }
     if (vodActive()) return vodPlayCommand(key);
+    if (retryOnPlay(key)) return true;
+    if (video.hidden) return false;
     if (key === 'play') {
       playVideo(video);
       return true;

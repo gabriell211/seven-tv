@@ -153,6 +153,28 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
       code
     );
   const click = (selector) => page.locator(selector).first().click();
+  const failure = async () => {
+    await visible('#player-status:not(:empty)');
+    assert.equal(await page.isHidden('#video-loader'), true);
+    assert.equal(await page.locator('#player-panel button').filter({ hasText: /Tentar novamente|Fechar/i }).count(), 0);
+  };
+  const borderless = async () => {
+    const frame = await page.evaluate(() => {
+      const panel = document.querySelector('#player-panel');
+      const stage = document.querySelector('#video-stage');
+      return [panel, stage, document.querySelector('#video')].map((el) => {
+        const style = getComputedStyle(el);
+        return {
+          id: el.id, border: style.borderWidth, outline: style.outlineStyle,
+          radius: style.borderRadius, shadow: style.boxShadow, padding: style.padding,
+          fullWidth: el.clientWidth === panel.clientWidth,
+        };
+      });
+    });
+    for (const { id, ...style } of frame) assert.deepEqual(style, {
+      border: '0px', outline: 'none', radius: '0px', shadow: 'none', padding: '0px', fullWidth: true,
+    }, id);
+  };
   const sectionFromHome = async (section) => {
     if (await page.isVisible('#header-home')) {
       assert.equal(await page.isVisible('.primary-menu'), false);
@@ -192,7 +214,8 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await click('.tv-card');
   await visible('.episode-row');
   await key(13);
-  await visible('#vod-retry');
+  await failure();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
   assert.deepEqual(plays, [episode.id]);
   assert.equal(await page.isHidden('#video-loader'), true);
   await key(461);
@@ -204,14 +227,15 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await click('.tv-card');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Assistir agora');
   await key(13);
-  await visible('#vod-retry');
+  await failure();
   assert.equal(plays.at(-1), movie.id);
-  await key(461);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
   canPlay = true;
   releasePlay = Promise.withResolvers();
-  await click('.tv-card');
   await key(13);
   await visible('#video-loader');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'player-panel');
+  assert.equal(await page.isHidden('#vod-stop'), true);
   assert.equal(await page.textContent('#player-status'), '');
   assert.equal(await page.locator('#video-loader').evaluate((node) =>
     getComputedStyle(node, '::after').animationName), 'seven-fill');
@@ -219,6 +243,9 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   releasePlay.resolve();
   releasePlay = null;
   await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
+  assert.deepEqual(plays.slice(-2), [movie.id, movie.id]);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
+  await borderless();
   assert.equal(await page.isHidden('#video-loader'), true);
   assert.equal(await page.isHidden('#vod-next-episode'), true);
   await page.locator('#video').evaluate((v) => v.dispatchEvent(new Event('waiting')));
@@ -329,6 +356,7 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await click('.channel-card');
   await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
   await visible('#live-programming');
+  await borderless();
   assert.equal(await page.isHidden('#vod-next-episode'), true);
   assert.match(await page.textContent('#live-programming'), /Jornal da noite/);
   assert.equal(await page.isVisible('.channel-live-badge'), false);
@@ -351,13 +379,21 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await key(461);
   canPlay = false;
   await click('.channel-card');
-  await visible('#vod-retry');
+  await failure();
+  assert.ok(await page.locator('.channel-card:focus').count());
+  await snap('live-error');
   const count = queries.length;
-  await click('#vod-retry');
-  await visible('#vod-retry');
+  await key(13);
+  await failure();
   assert.equal(count, queries.length);
   assert.deepEqual(plays.slice(-2), [channel.id, channel.id]);
+  canPlay = true;
+  await click('#live-toggle');
+  await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
+  assert.equal(await page.textContent('#player-status'), '');
   await key(461);
+  assert.equal(await page.isHidden('#player-panel'), true);
+  assert.ok(await page.locator('.channel-card:focus').count());
   offline = true;
   await sectionFromHome('series');
   await visible('#library-retry');
