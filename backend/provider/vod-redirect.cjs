@@ -41,13 +41,11 @@ function createVodRedirectPolicy(origins, approvedHosts, allowHttp, portAllowed)
     trusted.add(origin);
   }
 
-  return function accepts(source, previous, next) {
+  return function accepts(source, previous, next, approvedIpHop) {
     if (
       !source ||
       !previous ||
-      !trusted.has(previous.origin) ||
-      !dnsName(next.hostname) ||
-      next.port ||
+      (!approvedIpHop && (!trusted.has(previous.origin) || !dnsName(next.hostname) || next.port)) ||
       (previous.protocol === 'https:' && next.protocol !== 'https:')
     )
       return false;
@@ -60,7 +58,10 @@ function createVodRedirectPolicy(origins, approvedHosts, allowHttp, portAllowed)
       const login = [decodeURIComponent(media[1]), decodeURIComponent(media[2])];
       const parts = [next.hostname, ...next.pathname.split('/').map(decodeURIComponent)];
       for (const [key, value] of next.searchParams) {
-        if (/^(username|password|user|pass)$/i.test(key)) return false;
+        // A CDN can include its own identifier alongside the playback token.
+        // It must not carry either part of the subscriber's actual login.
+        if (/^(password|pass)$/i.test(key)) return false;
+        if (/^(user|username)$/i.test(key) && !next.searchParams.get('token')) return false;
         parts.push(key, value);
       }
       return !login.some((secret) =>

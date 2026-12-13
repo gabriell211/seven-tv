@@ -188,3 +188,32 @@ test('VOD terminal hosts cannot be literal IPs or disclose subscriber data in di
  (await live.network.open('http://media.test/live/1.ts')).destroy();
  assert.equal(live.calls.length,2);
 });
+
+test('a signed CDN username is allowed only if separate from the subscriber login',async()=>{
+ const signed='https://stream.example/series/1.mp4?username=cdn123&token=signed';
+ const f=networkFixture([redirect(relay),redirect(signed),video],undefined,relayConfig);
+ (await f.network.open(film.replace('/movie/','/series/'))).destroy();
+ assert.equal(f.calls[2].url.href,signed);
+ for(const target of [signed.replace('cdn123','account1'),signed.replace('cdn123','password1'),signed.replace('username','password')]){
+   const denied=networkFixture([redirect(relay),redirect(target)],undefined,relayConfig);
+   await assert.rejects(denied.network.open(film),{code:'destination'});
+   assert.equal(denied.calls.length,2);
+ }
+});
+
+test('a preapproved CDN may still deliver VOD on a public IP and explicit port with no further delegation',async()=>{
+ const config={...relayConfig,redirectHosts:['relay.test','*.cdn.test'],allowedPorts:[443,39310]};
+ const edge='https://93.184.216.34:39310/file.mp4';
+ const chain=[redirect(relay),redirect('https://one.cdn.test/a.mp4')];
+ const f=networkFixture([...chain,redirect(edge),video],undefined,config);
+ (await f.network.open(film)).destroy();
+ assert.equal(f.calls[3].url.href,edge);
+ for(const target of [edge.replace('39310','2222'),edge.replace('93.184.216.34','10.1.0.1'),edge.replace('/file','/account1/file')]){
+   const denied=networkFixture([...chain,redirect(target)],undefined,config);
+   await assert.rejects(denied.network.open(film),{code:'destination'});
+   assert.equal(denied.calls.length,3);
+ }
+ const bounce=networkFixture([...chain,redirect(edge),redirect(newEdge)],undefined,config);
+ await assert.rejects(bounce.network.open(film),{code:'destination'});
+ assert.equal(bounce.calls.length,4);
+});

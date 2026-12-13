@@ -161,7 +161,16 @@ function createProviderNetwork({
       (kind === 'media' && redirect && !(vod && vodRelays.length) && isIP(host) && publicAddress(host))
     )
       return { url: u, delegated: false };
-    if (kind === 'media' && redirect && canDelegate(initial, previous, u)) return { url: u, delegated: true };
+    // A configured CDN may already use a public IP and a configured media port.
+    // Apply the same terminal-hop restrictions without granting this to new hosts.
+    const approvedIpHop =
+      vod &&
+      previous &&
+      isIP(host) &&
+      publicAddress(host) &&
+      redirectHosts.some((rule) => hostMatches(previous.hostname, rule));
+    if (kind === 'media' && redirect && canDelegate(initial, previous, u, approvedIpHop))
+      return { url: u, delegated: true };
     return rejectDestination(kind, 'host_not_allowed', u, redirect);
   }
   async function open(value, { kind = 'media', range, method = 'GET', signal } = {}) {
