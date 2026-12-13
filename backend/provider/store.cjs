@@ -28,7 +28,10 @@ function createProviderStore(pool,vault){
   async issue(accountId,credentials){
    const version=vault.version(JSON.stringify(credentials)),token=randomBytes(32).toString('hex');
    await pool.query(`INSERT INTO seven_tv_provider_accounts(id,credentials_cipher,credential_version) VALUES($1,$2,$3)
-    ON CONFLICT(id) DO UPDATE SET credentials_cipher=EXCLUDED.credentials_cipher,credential_version=EXCLUDED.credential_version,updated_at=now()`,[accountId,vault.seal(JSON.stringify(credentials),accountId+':credentials'),version]);
+    ON CONFLICT(id) DO UPDATE SET credentials_cipher=EXCLUDED.credentials_cipher,credential_version=EXCLUDED.credential_version,updated_at=now(),
+      generation=CASE WHEN seven_tv_provider_accounts.credential_version=EXCLUDED.credential_version THEN seven_tv_provider_accounts.generation END,
+      item_count=CASE WHEN seven_tv_provider_accounts.credential_version=EXCLUDED.credential_version THEN seven_tv_provider_accounts.item_count ELSE 0 END,
+      state=CASE WHEN seven_tv_provider_accounts.credential_version=EXCLUDED.credential_version THEN seven_tv_provider_accounts.state ELSE 'loading' END`,[accountId,vault.seal(JSON.stringify(credentials),accountId+':credentials'),version]);
    await pool.query("INSERT INTO seven_tv_provider_sessions(token_hash,account_id,credential_version,expires_at) VALUES($1,$2,$3,now()+$4 * interval '1 second')",[digest(token),accountId,version,SESSION_SECONDS]);
    return cookie(token);
   },
@@ -41,29 +44,67 @@ function createProviderStore(pool,vault){
    return rows[0]||null;
   },
   async revoke(header){const token=tokenFrom(header);if(token)await pool.query('DELETE FROM seven_tv_provider_sessions WHERE token_hash=$1',[digest(token)]);return cookie('',0)},
-  async import(accountId,entries){
-   const conn=await pool.connect(),generation=randomUUID();let locked=false,broken=false,inTransaction=false;
+  async import(accountId,entries,{extraSources=null,credentialVersion=null}={}){
+   const conn=await pool.connect(),generation=randomUUID();let locked=false,broken=false,inTransaction=false,committed=false;
    try{
     const r=await conn.query('SELECT pg_try_advisory_lock(hashtextextended($1,71570194)) AS locked',[accountId]);locked=r.rows[0]?.locked===true;
     if(!locked)return {state:'busy'};
-    await conn.query("UPDATE seven_tv_provider_accounts SET state='loading',updated_at=now() WHERE id=$1",[accountId]);
+    const started=await conn.query("UPDATE seven_tv_provider_accounts SET state='loading',updated_at=now() WHERE id=$1 AND ($2::text IS NULL OR credential_version=$2)",[accountId,credentialVersion]);
+    if(!started.rowCount)throw Error('Stale import');
     await conn.query('BEGIN');inTransaction=true;
-    let batch=[],total=0;
-    const flush=async()=>{if(!batch.length)return;await conn.query(`INSERT INTO seven_tv_provider_items(account_id,generation,id,title,kind,category,search,extension,series_title,season,episode,url_cipher,artwork_cipher)
-     SELECT $1,$2,x.id,x.title,x.kind,x.category,x.search,x.extension,x.series_title,x.season,x.episode,x.url_cipher,x.artwork_cipher
-     FROM jsonb_to_recordset($3::jsonb) AS x(id uuid,title text,kind text,category text,search text,extension text,series_title text,season integer,episode integer,url_cipher text,artwork_cipher text)
-     ON CONFLICT(account_id,generation,id) DO UPDATE SET title=EXCLUDED.title,category=EXCLUDED.category,search=EXCLUDED.search,artwork_cipher=coalesce(EXCLUDED.artwork_cipher,seven_tv_provider_items.artwork_cipher)`,[accountId,generation,JSON.stringify(batch)]);batch=[]};
-    for await(const entry of entries){const id=vault.id(accountId+':item:'+entry.url);batch.push({id,title:entry.title,kind:entry.kind,category:entry.category,search:normalize(entry.title+' '+entry.category),extension:entry.extension,series_title:entry.seriesTitle,season:entry.season,episode:entry.episode,url_cipher:vault.seal(entry.url,accountId+':'+id),artwork_cipher:entry.artworkUrl?vault.seal(entry.artworkUrl,accountId+':'+id+':artwork'):null});total++;if(batch.length>=500)await flush()}
-    await flush();if(!total)throw Error('Empty provider catalog');
-    const count=await conn.query('SELECT count(*)::int AS n FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2',[accountId,generation]);
-    await conn.query("UPDATE seven_tv_provider_accounts SET generation=$2,state='ready',item_count=$3,updated_at=now() WHERE id=$1",[accountId,generation,count.rows[0].n]);
-    await conn.query('COMMIT');inTransaction=false;
+    let batch=new Map(),total=0,extraSource=null;
+    const flush=async()=>{
+      if(!batch.size)return;
+      const inserted=await conn.query(`INSERT INTO seven_tv_provider_items(account_id,generation,id,title,kind,category,search,extension,series_title,season,episode,url_cipher,artwork_cipher)
+       SELECT $1,$2,x.id,x.title,x.kind,x.category,x.search,x.extension,x.series_title,x.season,x.episode,x.url_cipher,x.artwork_cipher
+       FROM jsonb_to_recordset($3::jsonb) AS x(id uuid,title text,kind text,category text,search text,extension text,series_title text,season integer,episode integer,url_cipher text,artwork_cipher text)
+       ON CONFLICT(account_id,generation,id) DO NOTHING`,[accountId,generation,JSON.stringify([...batch.values()])]);
+      total+=inserted.rowCount;
+      batch.clear();
+    };
+    const consume=async(source,extra=false)=>{
+      for await(const entry of source){
+        if(extra&&!['movies','series'].includes(entry.kind))throw Error('Unexpected Sigma entry');
+        const id=vault.id(accountId+':item:'+entry.url);
+        if(batch.has(id))continue;
+        batch.set(id,{id,title:entry.title,kind:entry.kind,category:entry.category,
+          search:normalize(entry.title+' '+entry.category),extension:entry.extension,
+          series_title:entry.seriesTitle,season:entry.season,episode:entry.episode,
+          url_cipher:vault.seal(entry.url,accountId+':'+id),
+          artwork_cipher:entry.artworkUrl?vault.seal(entry.artworkUrl,accountId+':'+id+':artwork'):null});
+        if(batch.size>=500)await flush();
+      }
+      await flush();
+    };
+    await consume(entries);
+    if(!total)throw Error('Empty provider catalog');
+    // A partial secondary feed must never displace the subscriber's verified catalog.
+    if(extraSources)for await(const source of extraSources){
+      const baseline=total;
+      await conn.query('SAVEPOINT sigma_feed');
+      try{
+        await consume(source,true);
+        extraSource=total===baseline?'unchanged':'added';
+      }catch{
+        batch.clear();
+        total=baseline;
+        await conn.query('ROLLBACK TO SAVEPOINT sigma_feed');
+        extraSource='rejected';
+      }
+      await conn.query('RELEASE SAVEPOINT sigma_feed');
+      if(extraSource!=='rejected')break;
+    }
+    const changed=await conn.query(`UPDATE seven_tv_provider_accounts SET generation=$2,state='ready',item_count=$3,updated_at=now()
+      WHERE id=$1 AND ($4::text IS NULL OR credential_version=$4)`,[accountId,generation,total,credentialVersion]);
+    if(changed.rowCount!==1)throw Error('Provider credentials changed during import');
+    await conn.query('COMMIT');inTransaction=false;committed=true;
     await conn.query('DELETE FROM seven_tv_provider_items WHERE account_id=$1 AND generation<>$2',[accountId,generation]);
     await conn.query('DELETE FROM seven_tv_provider_sessions WHERE expires_at<now()');
-    return {state:'ready',total:count.rows[0].n};
+    return {state:'ready',total,extraSource};
    }catch(error){
     if(inTransaction)await conn.query('ROLLBACK').catch(()=>{broken=true});
-    await conn.query("UPDATE seven_tv_provider_accounts SET state='error',updated_at=now() WHERE id=$1",[accountId]).catch(()=>{broken=true});throw error;
+    if(locked&&!committed)await conn.query("UPDATE seven_tv_provider_accounts SET state='error',updated_at=now() WHERE id=$1 AND ($2::text IS NULL OR credential_version=$2)",[accountId,credentialVersion]).catch(()=>{broken=true});
+    throw error;
    }finally{if(locked)await conn.query('SELECT pg_advisory_unlock(hashtextextended($1,71570194))',[accountId]).catch(()=>{broken=true});conn.release(broken)}
   },
   async list(account,{kind='',query='',category='',cursor='',series='',collection='',groupSeries=false}={}){

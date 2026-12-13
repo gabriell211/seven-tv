@@ -49,7 +49,11 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    if(route==='/api/provider/logout'&&req.method==='POST'){
     sameOrigin(req);await hls.logout(account);return send(res,200,{ok:true},{'Set-Cookie':await store.revoke(req.headers.cookie)});
    }
-   if(route==='/api/provider/home'&&req.method==='GET')return send(res,200,await store.home(account));
+   if(route==='/api/provider/home'&&req.method==='GET'){
+    const refreshing=service?.refresh?.(account);
+    const home=await store.home(account);
+    return send(res,200,refreshing?{...home,state:'loading'}:home);
+   }
    if(route==='/api/provider/catalog'&&req.method==='GET'){
     const filters=Object.fromEntries(['kind','query','category','cursor','series','collection'].map(k=>[k,url.searchParams.get(k)||'']));
     if(!['','kids','sports','favorites','watchlist'].includes(filters.collection)||!['','live','movies','series'].includes(filters.kind)||filters.query.length>100||filters.category.length>120||filters.series.length>300||filters.cursor.length>2000)return send(res,422,{error:'Filtro inválido'});

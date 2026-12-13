@@ -173,7 +173,7 @@ function createProviderNetwork({
       return { url: u, delegated: true };
     return rejectDestination(kind, 'host_not_allowed', u, redirect);
   }
-  async function open(value, { kind = 'media', range, method = 'GET', signal } = {}) {
+  async function open(value, { kind = 'media', range, method = 'GET', signal, acceptPlaylistHop } = {}) {
     if (
       !['GET', 'HEAD'].includes(method) ||
       (range !== undefined && !/^bytes=(?:\d{1,16}-\d{0,16}|-\d{1,16})$/.test(range))
@@ -185,6 +185,8 @@ function createProviderNetwork({
     for (let hop = 0; hop <= 6; hop++) {
       const { url: u, delegated } = inspect(target, kind, hop > 0, initial, previous),
         host = u.hostname.replace(/^\[|\]$/g, '');
+      if (kind === 'playlist' && acceptPlaylistHop && !acceptPlaylistHop(u, previous))
+        throw new ProviderError('destination');
       if (!hop) initial = u;
       let addresses;
       try {
