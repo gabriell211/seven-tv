@@ -4,6 +4,7 @@ const {send,readJson,HttpError,createLimiter}=require('../http/handler.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {ProviderError}=require('./network.cjs');
 const {HEADERS}=require('./hls.cjs');
+const {startVideo}=require('./start-video.cjs');
 const {createMediaAttempts}=require('./media-attempts.cjs');
 // Legacy hosted TV browsers may omit Origin or serialize it as null.
  // A non-safelisted header plus JSON requires a CORS preflight from another origin.
@@ -27,7 +28,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     loginRequest=true;
     if(!loginOriginAllowed(req.headers,origin))throw new HttpError(403,'Origem não autorizada');
     if(!limit(req.socket.remoteAddress||'unknown'))return send(res,429,{error:'Muitas tentativas. Aguarde um minuto.'},{'Retry-After':'60'});
-    const body=await readJson(req),result=await service.login(body.username,body.password);
+    const body=await readJson(req),result=await service.login(body.username,body.password,body.source);
     const ticket=devices?.bind(result.cookie,body.publicKey);
     return send(res,200,{ok:true,redirect:'/tv.html',ticket},{'Set-Cookie':result.cookie});
    }
@@ -110,9 +111,8 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
       attempts.check(account,item,url.searchParams.get('attempt'));
       if(mode==='check')return send(res,415,{code:'format'});
      }
-     if(item.extension==='mp4'&&mode!=='tv'){await hls.prepareDirect?.(account);// A native video GET is the actual request; avoid an extra connection to the source.
-      return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media',resumeAt:item.resumeAt||0,favorite:!!item.favorite,listed:!!item.listed})}
-     const id=await hls.start(account,mode==='tv'?{...item,compatibility:true}:item);return send(res,200,{title:item.title,type:'hls',url:'/api/provider/streams/'+id+'/index.m3u8',stop:'/api/provider/streams/'+id+'/stop',favorite:!!item.favorite,listed:!!item.listed});
+     const result=await startVideo({account,item,mode,hls,network,res});
+     return send(res,200,{title:item.title,...result,favorite:!!item.favorite,listed:!!item.listed});
     }
     if(parts[5]==='media'&&['GET','HEAD'].includes(req.method)){
      if(item.extension!=='mp4')return send(res,404,{error:'Formato indisponível'});

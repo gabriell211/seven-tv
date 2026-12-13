@@ -359,3 +359,36 @@ test('a password change during import replaces the old import before publishing 
   assert.equal(done.at(-1), 'second');
   await service.close();
 });
+
+test('a secondary playlist never triggers a reseller lookup on login or session restore', async () => {
+  let issued, requests = 0, total = 0;
+  const selected = {
+    ...createProviderNetwork({ sourceOrigin: 'https://secondary.test' }),
+    open: async () => Readable.from([Buffer.from(playlist([['Movie',movie.replace('source.test','secondary.test')]]))]),
+  };
+  const network = { sourceOrigin:'https://primary.test', select: (id) => {
+    assert.equal(id,'extra');
+    return selected;
+  }};
+  const vault = createVault(randomBytes(32));
+  const store = {
+    async issue(id, data) { issued = {id, data}; return 'cookie'; },
+    async credentials(){ return issued.data; },
+    async import(id, entries, { extraSources }) {
+      assert.equal(extraSources,null);
+      total += (await collect(entries)).length;
+    },
+  };
+  const options = { network, vault, store, sigma:{async resolve(){requests++;return []}} };
+  const service = createProviderService(options);
+  await service.login(credentials.username, credentials.password, 'extra');
+  await tick();
+  await service.close();
+  assert.equal(total,1);
+  assert.equal(issued.id,vault.id('https://secondary.test:'+credentials.username));
+  const restored = createProviderService(options);
+  restored.refresh({id:issued.id});
+  await tick();
+  await restored.close();
+  assert.equal(requests,0);
+});

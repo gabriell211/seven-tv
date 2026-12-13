@@ -2,6 +2,8 @@
 const { parseM3u, sameCredentials } = require('./m3u.cjs');
 const { ProviderError } = require('./network.cjs');
 
+const { selectSource, storedSource } = require('./sources.cjs');
+
 function validCredentials(username, password) {
   return [username, password].every(
     (v) =>
@@ -34,7 +36,10 @@ function createProviderService({
     refreshAfter = new Map();
   let closing = false,
     pending = 0;
-  const accountIdFor = (username) => vault.id(network.sourceOrigin + ':' + username);
+  const accountIdFor = (credentials) => {
+    const source = storedSource(network, credentials);
+    return vault.id((source.accountOrigin || source.sourceOrigin) + ':' + credentials.username);
+  };
   function remember(accountId, ttl = 6 * 3600000) {
     if (!sigma) return;
     refreshAfter.delete(accountId);
@@ -67,12 +72,13 @@ function createProviderService({
     return urls;
   }
   async function openPrimary(credentials, signal) {
-    const url = primaryUrl(network, credentials);
-    const response = await network.open(url, { kind: 'playlist', signal });
+    const selected = storedSource(network, credentials);
+    const url = primaryUrl(selected, credentials);
+    const response = await selected.open(url, { kind: 'playlist', signal });
     try {
       const iterator = parseM3u(response, {
-        validateUrl: (value) => network.validate(value, 'media'),
-        validateArtwork: (value) => network.validate(value, 'artwork'),
+        validateUrl: (value) => selected.validate(value, 'media'),
+        validateArtwork: (value) => selected.validate(value, 'artwork'),
       });
       const first = await iterator.next();
       if (first.done || !sameCredentials(first.value.url, credentials.username, credentials.password))
@@ -85,12 +91,13 @@ function createProviderService({
   }
   async function importCatalog(accountId, credentials, primary, signal, knownUrls) {
     // A reseller lookup is never proof of the subscriber's password.
-    const lookup = knownUrls ?? (sigma && resolve(accountId, credentials, primary.url));
+    const supplement = sigma && credentials.source === undefined;
+    const lookup = knownUrls ?? (supplement && resolve(accountId, credentials, primary.url));
     const seen = new Set();
     async function* entries() {
       let current = primary.first;
       while (current) {
-        if (sigma && current.kind !== 'live') {
+        if (supplement && current.kind !== 'live') {
           const key = videoKey(current);
           if (key) seen.add(key);
         }
@@ -114,7 +121,7 @@ function createProviderService({
     }
     try {
       const result = await store.import(accountId, entries(), {
-        extraSources: sigma ? extras() : null,
+        extraSources: supplement ? extras() : null,
         credentialVersion: vault.version(JSON.stringify(credentials)),
       });
       if (result?.extraSource) logger('seven_tv_sigma_playlist_' + result.extraSource);
@@ -123,13 +130,14 @@ function createProviderService({
     }
   }
   return {
-    async login(username, password) {
+    async login(username, password, source) {
       if (!validCredentials(username, password)) throw new ProviderError('credentials');
       if (closing || pending + imports.size >= maxImports) throw new ProviderError('busy');
-      const credentials = { username, password },
-        accountId = accountIdFor(username);
+      const credentials = source === undefined ? { username, password }
+        : { username, password, source, origin: selectSource(network, source).sourceOrigin };
+      const accountId = accountIdFor(credentials);
       const controller = new AbortController(),
-        signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]);
+        signal = AbortSignal.any([controller.signal, AbortSignal.timeout(source === undefined ? 180000 : 360000)]);
       let primary,
         handedOff = false;
       pending++;
@@ -168,7 +176,8 @@ function createProviderService({
         const credentials = await store.credentials(account);
         if (
           !validCredentials(credentials.username, credentials.password) ||
-          accountIdFor(credentials.username) !== account.id
+          credentials.source !== undefined ||
+          accountIdFor(credentials) !== account.id
         )
           return;
         const urls = await resolve(account.id, credentials, primaryUrl(network, credentials));

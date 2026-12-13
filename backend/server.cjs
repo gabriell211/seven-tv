@@ -41,7 +41,7 @@ const server=http.createServer(async(req,res)=>{
     if(provider)return provider.handle(req,res);
     res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({error:'Acesso por servidor indisponível.'}));
   }
-  if(pathname==='/api/auth/readiness'&&req.method==='GET'&&provider){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({loginEnabled:true,providerLoginEnabled:true}))}
+  if(pathname==='/api/auth/readiness'&&req.method==='GET'&&provider){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({loginEnabled:true,providerLoginEnabled:true,providerSources:provider.choices}))}
   if(pathname.startsWith('/api/'))return handler(req,res);
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);return res.end()}
   const filename=pathname==='/'?'acesso.html':pathname==='/pagamento-retorno'?'pagamento-retorno.html':pathname.slice(1);

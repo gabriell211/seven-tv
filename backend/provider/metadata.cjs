@@ -1,5 +1,6 @@
 'use strict';
 const {ProviderError}=require('./network.cjs');
+const {storedSource}=require('./sources.cjs');
 const {parseGuide}=require('./epg.cjs');
 const {createCoverDirectory}=require('./covers.cjs');
 const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -12,11 +13,12 @@ function cleanInfo(info={}){
 function createMetadata({network,store,clock=Date.now,maxBytes=32*1024*1024}={}){
  const directories=new Map(),inflight=new Map(),controllers=new Set(),guides=new Map();let closed=false;
  async function json(credentials,action,id){
-  const url=new URL('/player_api.php',network.sourceOrigin);url.searchParams.set('username',credentials.username);url.searchParams.set('password',credentials.password);url.searchParams.set('action',action);
+  const selected=storedSource(network,credentials);
+  const url=new URL('/player_api.php',selected.sourceOrigin);url.searchParams.set('username',credentials.username);url.searchParams.set('password',credentials.password);url.searchParams.set('action',action);
   if(id)url.searchParams.set(action==='get_short_epg'?'stream_id':action==='get_vod_info'?'vod_id':'series_id',id);
   if(action==='get_short_epg')url.searchParams.set('limit','8');
   const controller=new AbortController();controllers.add(controller);const timer=setTimeout(()=>controller.abort(),25000);timer.unref();let response;
-  try{response=await network.open(url.href,{kind:'playlist',signal:controller.signal});let size=0;const chunks=[];for await(const chunk of response){size+=chunk.length;if(size>(action==='get_short_epg'?Math.min(maxBytes,262144):maxBytes))throw new ProviderError('metadata');chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
+  try{response=await selected.open(url.href,{kind:'playlist',signal:controller.signal});let size=0;const chunks=[];for await(const chunk of response){size+=chunk.length;if(size>(action==='get_short_epg'?Math.min(maxBytes,262144):maxBytes))throw new ProviderError('metadata');chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
   finally{clearTimeout(timer);controllers.delete(controller);response?.destroy()}
  }
  async function directory(account,credentials){
