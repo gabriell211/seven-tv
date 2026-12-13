@@ -93,6 +93,16 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
     }
     if (pathname.endsWith('/info'))
       return route.fulfill({ json: { available: true, synopsis: 'Uma viagem pelo sul do Brasil.' } });
+    if (pathname.endsWith('/epg')) {
+      const now = Date.now();
+      return route.fulfill({
+        json: {
+          available: true,
+          current: { title: 'Jornal da noite', start: now - 100000, end: now + 1800000 },
+          next: { title: 'Esporte em pauta', start: now + 1800000, end: now + 3600000 },
+        },
+      });
+    }
     if (pathname.endsWith('/episodes'))
       return route.fulfill({ json: { items: [episode], seasons: [{ season: 1, count: 1 }] } });
     if (pathname.endsWith('/play')) {
@@ -117,6 +127,17 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
       code
     );
   const click = (selector) => page.locator(selector).first().click();
+  const sectionFromHome = async (section) => {
+    if (await page.isVisible('#header-home')) {
+      assert.equal(await page.isVisible('.primary-menu'), false);
+      await click('#header-home');
+    }
+    await visible('.primary-menu');
+    if (section === 'home') return;
+    await click(section === 'search' ? '#header-search' : '[data-nav=' + section + ']');
+    assert.equal(await page.isVisible('.primary-menu'), false);
+    assert.equal(await page.isVisible('#header-home'), true);
+  };
   const snap = async (name) => {
     if (process.env.TV_SNAPSHOTS)
       await page.screenshot({ path: path.join(process.env.TV_SNAPSHOTS, name + '.png') });
@@ -150,7 +171,7 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await key(461);
   await key(461);
   assert.equal(await page.inputValue('#q'), '');
-  await click('[data-nav=movies]');
+  await sectionFromHome('movies');
   await visible('.details-inline');
   await snap('movies');
   await click('.tv-card');
@@ -169,7 +190,7 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await page.waitForFunction(() => !document.getElementById('video').paused);
   await key(461);
   assert.equal(await page.isHidden('#player-panel'), true);
-  await click('[data-nav=series]');
+  await sectionFromHome('series');
   await visible('.episode-row');
   await click('.details-actions .primary');
   await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
@@ -182,9 +203,33 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await key(461);
   canPlay = false;
   await click('#vod-list');
-  await click('[data-nav=live]');
+  await sectionFromHome('live');
   await visible('.channel-card');
   await snap('live');
+  canPlay = true;
+  await click('.channel-card');
+  await page.waitForFunction(() => document.getElementById('video').currentTime > 0.2);
+  await visible('#live-programming');
+  assert.match(await page.textContent('#live-programming'), /Jornal da noite/);
+  assert.equal(await page.isVisible('.channel-live-badge'), false);
+  await snap('live-playing');
+  await click('#live-fullscreen');
+  await page.waitForFunction(() => document.fullscreenElement || document.querySelector('.live-expanded'));
+  await key(461);
+  await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.live-expanded'));
+  assert.equal(await page.isVisible('#video'), true);
+  assert.equal(await page.evaluate(() => document.getElementById('video').paused), false);
+  const playCount = plays.length;
+  await click('#live-grid');
+  await click('#category-list button:nth-child(2)');
+  await visible('.channel-card');
+  assert.equal(await page.isVisible('#video'), true);
+  assert.equal(await page.evaluate(() => document.getElementById('video').paused), false);
+  assert.equal(plays.length, playCount);
+  await snap('live-grid');
+  await click('#live-list');
+  await key(461);
+  canPlay = false;
   await click('.channel-card');
   await visible('#vod-retry');
   const count = queries.length;
@@ -194,24 +239,24 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   assert.deepEqual(plays.slice(-2), [channel.id, channel.id]);
   await key(461);
   offline = true;
-  await click('[data-nav=series]');
+  await sectionFromHome('series');
   await visible('#library-retry');
   offline = false;
   await click('#library-retry');
   await visible('.tv-card');
   await page.reload();
   await visible('.hero-actions');
-  await click('[data-nav=series]');
+  await sectionFromHome('series');
   await visible('.episode-row');
   assert.equal(await page.getAttribute('body', 'data-vod-mode'), 'list');
-  await click('[data-nav=settings]');
+  await sectionFromHome('settings');
   await click('#settings-reset');
-  await click('[data-nav=movies]');
+  await sectionFromHome('movies');
   await visible('.tv-card');
   assert.equal(await page.getAttribute('body', 'data-vod-mode'), 'grid');
   await page.setViewportSize({ width: 390, height: 844 });
   for (const section of ['movies', 'home', 'live', 'settings', 'search']) {
-    await click(section === 'search' ? '#header-search' : '[data-nav=' + section + ']');
+    await sectionFromHome(section);
     if (['movies', 'live'].includes(section)) await visible('.tv-card');
     await snap('mobile-' + section);
     assert.ok(

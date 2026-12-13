@@ -12,6 +12,9 @@
     <main class="tv-shell">
       <header class="tv-header">
         <a class="brand" href="tv.html"><img src="seven-logo.svg" alt="" /> Seven TV</a>
+        <button id="header-home" type="button" class="quiet" hidden>
+          <span data-icon="home"></span>Início
+        </button>
         <div class="header-actions">
           <button
             id="header-search"
@@ -104,9 +107,6 @@
             <div class="section-heading">
               <p class="eyebrow">SUA BIBLIOTECA</p>
               <h1 id="section-title">Canais ao vivo</h1>
-              <p id="live-description" class="live-description" hidden>
-                Escolha um canal e assista ao vivo.
-              </p>
               <button id="back-series" type="button" class="quiet" hidden>Voltar às séries</button>
             </div>
             <form id="search" class="search">
@@ -129,9 +129,9 @@
               aria-label="Visualização de canais"
               hidden
             >
-              <button id="live-list" type="button" aria-pressed="true">☷ Lista</button
-              ><button id="live-grid" type="button" aria-pressed="false">▦ Grade</button
-              ><button id="live-favorites" type="button" aria-pressed="false">♡ Favoritos</button>
+              <button id="live-list" type="button" aria-pressed="true"><span data-icon="list"></span>Lista</button
+              ><button id="live-grid" type="button" aria-pressed="false"><span data-icon="grid"></span>Grade</button
+              ><button id="live-favorites" type="button" aria-pressed="false"><span data-icon="favorites"></span>Favoritos</button>
             </div>
             <div id="vod-modes" class="live-modes vod-modes" hidden>
               <div role="group" aria-label="Filtrar catálogo">
@@ -176,8 +176,7 @@
                     <path fill="currentColor" d="M19 14L34 24 19 34Z" /></svg
                 ></span>
                 <h2>Escolha um canal</h2>
-                <p>A transmissão aparece aqui.</p>
-                <small>TV ao vivo · Seven TV</small>
+                <p>Selecione um canal na lista e pressione OK.</p>
               </div>
               <section
                 id="player-panel"
@@ -438,7 +437,7 @@
                   hidden
                 >
                   <h3>Programação do canal</h3>
-                  <p>Guia de programação indisponível para este catálogo.</p>
+                  <p></p>
                 </section>
               </section>
             </div>

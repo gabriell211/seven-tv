@@ -7,8 +7,9 @@
   function categoryName(raw) {
     var value = (raw || '').trim();
     return (
-      value.replace(/^(?:(?:filmes?|s[ée]ries?)\s*[|:»–-]+\s*|[✨⭐★✦✧✩✰🌟●•\uFE0F\s])+/iu, '').trim() ||
       value
+        .replace(/^(?:(?:filmes?|s[ée]ries?|canais)\s*[|:»–-]+\s*|[✨⭐★✦✧✩✰🌟●•\uFE0F\s])+/iu, '')
+        .trim() || value
     );
   }
   function captionFor(item) {
@@ -94,7 +95,9 @@
       closePlayer = options.closePlayer,
       favoritePending = options.favoritePending,
       toggleChannelFavorite = options.toggleChannelFavorite;
-    var view = 'home',
+    var menu = document.querySelector('.primary-menu'),
+      sidebar = menu.parentNode,
+      view = 'home',
       collection = '',
       kind = '',
       query = '',
@@ -129,8 +132,12 @@
     function restoreFocus() {
       var target =
         nodes.results.querySelector('.tv-card[aria-pressed=true]') || nodes.results.querySelector('.tv-card');
-      if (!target || !target.getClientRects().length)
-        target = document.querySelector('[data-nav="' + view + '"]') || nodes.q;
+      if (!target || !target.getClientRects().length) {
+        target =
+          view === 'home'
+            ? menu.querySelector('[data-nav="home"]')
+            : nodes['category-list'].querySelector('[aria-pressed=true]') || nodes['header-home'];
+      }
       target.focus();
     }
     function saved(key, enabled) {
@@ -159,7 +166,6 @@
         return true;
       }
       navigate('home');
-      document.querySelector('[data-nav="home"]').focus();
       return true;
     }
     function isLiveView() {
@@ -168,7 +174,6 @@
     function updateLiveModes() {
       var live = isLiveView();
       nodes['live-modes'].hidden = !live;
-      nodes['live-description'].hidden = !live;
       var feed = nodes.results.parentNode;
       if (live) {
         if (nodes.search.parentNode !== feed) feed.insertBefore(nodes.search, nodes.results);
@@ -227,7 +232,7 @@
       function add(value, label) {
         var button = el('button', label);
         button.type = 'button';
-        if (isVodCatalog()) {
+        if (isVodCatalog() || isLiveView()) {
           button.textContent = '';
           button.title = label;
           button.appendChild(el('span', label));
@@ -250,7 +255,7 @@
       }
       add('', allLabel);
       groups.forEach(function (group) {
-        var label = isVodCatalog() ? categoryName(group) : group;
+        var label = categoryName(group);
         var option = el('option', label);
         option.value = group;
         nodes.category.appendChild(option);
@@ -380,7 +385,7 @@
               caption.appendChild(el('small', [display.year, display.category].filter(Boolean).join(' · ')));
             } else {
               caption.appendChild(el('strong', item.title));
-              caption.appendChild(el('small', item.category || ''));
+              caption.appendChild(el('small', categoryName(item.category)));
             }
             if (item.episodeCount && !series) {
               var count = el(
@@ -437,7 +442,13 @@
                 : 'Nenhum título nesta categoria.';
           finish(data.items.length ? '' : empty);
           if (isVodCatalog() && firstPreview && nodes['player-panel'].hidden) firstPreview(false);
-          if (focusAfterPage && nodes['player-panel'].hidden) restoreFocus();
+          if (
+            (focusAfterPage && (nodes['player-panel'].hidden || isLiveView())) ||
+            (window.innerWidth > 800 &&
+              document.activeElement === nodes['header-home'] &&
+              nodes['player-panel'].hidden)
+          )
+            restoreFocus();
           focusAfterPage = false;
         },
         fail
@@ -512,6 +523,7 @@
               : 'Biblioteca conectada.';
           window.SevenTVUI.renderHome(data, {
             open: openHomeItem,
+            captionFor: captionFor,
             navigate: navigate,
             playEpisode: playHomeEpisode,
           });
@@ -522,6 +534,7 @@
       );
     }
     function navigate(next, options) {
+      var previousView = view;
       requests.cancel();
       options = options || {};
       window.SevenTVUI.dismissDetails(false);
@@ -560,25 +573,24 @@
       nodes['content-toolbar'].hidden = view === 'home' || view === 'settings';
       nodes['settings-view'].hidden = view !== 'settings';
       var genres = ['live', 'movies', 'series', 'kids', 'sports'].indexOf(view) >= 0;
+      menu.hidden = view !== 'home';
+      sidebar.hidden = !genres && view !== 'home';
+      nodes['header-home'].hidden = view === 'home';
+      document.body.classList.toggle('with-categories', genres);
       nodes['category-heading'].hidden = !genres;
       nodes['category-list'].hidden = !genres;
       if (genres) {
         var categoryLabel = {
-          live: 'Categorias dos canais',
+          live: 'Categorias',
           movies: 'Categorias',
           series: 'Categorias',
           kids: 'Categorias infantis',
-          sports: 'Categorias de esportes',
+          sports: 'Categorias',
         }[view];
         nodes['category-heading'].textContent = categoryLabel;
         nodes['category-list'].setAttribute('aria-label', categoryLabel);
         nodes['category-list'].scrollTop = 0;
       }
-      Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function (button) {
-        var name = button.getAttribute('data-nav');
-        button.setAttribute('aria-pressed', String(name === view));
-        button.hidden = false;
-      });
       nodes['section-title'].textContent =
         series ||
         {
@@ -604,13 +616,20 @@
       }
       window.scrollTo(0, 0);
       nodes.results.parentNode.scrollTop = 0;
+      nodes['home-view'].parentNode.scrollTop = 0;
+      if (view === 'home') {
+        var previousButton = menu.querySelector('[data-nav="' + previousView + '"]');
+        (previousButton || menu.querySelector('[data-nav="home"]')).focus();
+      } else if (view === 'search') nodes.q.focus();
+      else if (view === 'settings') nodes['settings-reset'].focus();
+      else nodes['header-home'].focus();
       load();
-      if (view === 'search') {
-        nodes.q.focus();
-        document.querySelector('.primary-menu').scrollLeft = 0;
-      } else if (document.activeElement === document.body) restoreFocus();
     }
-    Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function (button) {
+    document.querySelector('.brand').onclick = nodes['header-home'].onclick = function (event) {
+      event.preventDefault();
+      navigate('home');
+    };
+    Array.prototype.forEach.call(menu.querySelectorAll('[data-nav]'), function (button) {
       button.onclick = function () {
         navigate(button.getAttribute('data-nav'));
       };

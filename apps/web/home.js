@@ -101,10 +101,14 @@
       copy.appendChild(
         el('span', item.kind === 'series' ? 'Série em destaque' : 'Filme em destaque', 'hero-tag')
       );
-      copy.appendChild(el('h1', item.title));
-      copy.appendChild(el('p', item.category || 'Disponível na sua biblioteca'));
+      var caption = callbacks.captionFor(item);
+      copy.appendChild(el('h1', caption.title));
+      var meta = [caption.year, caption.category];
+      if (item.seasonCount)
+        meta.push(item.seasonCount + (item.seasonCount === 1 ? ' temporada' : ' temporadas'));
+      copy.appendChild(el('p', meta.filter(Boolean).join(' · ')));
       var actions = el('div', '', 'hero-actions'),
-        watch = el('button', item.episodeCount ? 'Escolher episódios' : 'Assistir agora', 'primary'),
+        watch = el('button', item.episodeCount ? 'Ver episódios' : 'Assistir agora', 'primary'),
         info = el('button', 'Mais informações', 'quiet');
       watch.type = info.type = 'button';
       watch.onclick = function () {
@@ -142,28 +146,12 @@
     }
     show(0);
     root.appendChild(hero);
-    var shortcuts = el('nav', '', 'home-shortcuts');
-    shortcuts.setAttribute('aria-label', 'Explorar');
-    [
-      ['live', 'Canais ao vivo', data.counts.live + (data.counts.live === 1 ? ' canal' : ' canais')],
-      ['movies', 'Filmes', data.counts.movies + (data.counts.movies === 1 ? ' título' : ' títulos')],
-      ['series', 'Séries', data.counts.series + (data.counts.series === 1 ? ' série' : ' séries')],
-      ['sports', 'Esportes', 'Canais e competições'],
-      ['kids', 'Infantil', 'Filmes e desenhos'],
-    ].forEach(function (entry) {
-      var b = el('button', '', 'shortcut ' + entry[0]);
-      b.type = 'button';
-      b.appendChild(icon(entry[0]));
-      var text = el('span');
-      text.appendChild(el('strong', entry[1]));
-      text.appendChild(el('small', entry[2]));
-      b.appendChild(text);
-      b.onclick = function () {
-        callbacks.navigate(entry[0]);
-      };
-      shortcuts.appendChild(b);
+    ['live', 'movies', 'series'].forEach(function (kind) {
+      var button = document.querySelector('[data-nav="' + kind + '"]');
+      var count = button.querySelector('small') || button.appendChild(el('small'));
+      var total = data.counts && data.counts[kind];
+      count.textContent = Number.isFinite(total) ? total.toLocaleString('pt-BR') : '';
     });
-    root.appendChild(shortcuts);
     function row(title, items, view, mode) {
       if (!items.length) return;
       var section = el('section', '', 'home-section'),
@@ -185,7 +173,14 @@
         button.appendChild(image(item));
         var caption = el('span', '', 'home-card-caption');
         caption.appendChild(
-          el('strong', mode === 'continue' && item.seriesTitle ? item.seriesTitle : item.title)
+          el(
+            'strong',
+            mode === 'continue' && item.seriesTitle
+              ? item.seriesTitle
+              : item.kind === 'live'
+                ? item.title
+                : callbacks.captionFor(item).title
+          )
         );
         if (mode === 'continue') {
           var progress = el('progress');

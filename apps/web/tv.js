@@ -48,7 +48,7 @@
     'live-grid',
     'live-favorites',
     'live-modes',
-    'live-description',
+    'header-home',
     'player-label',
     'live-programming',
     'vod-modes',
@@ -168,8 +168,8 @@
     );
     nodes['player-label'].hidden = liveActive();
     nodes['live-edge'].hidden = true;
-    nodes['live-programming'].querySelector('p').textContent =
-      'Guia de programação indisponível para este catálogo.';
+    nodes['live-programming'].hidden = true;
+    nodes['live-programming'].querySelector('p').textContent = '';
   }
   function renderGuide(data) {
     var p = nodes['live-programming'].querySelector('p');
@@ -195,7 +195,7 @@
       line('Agora', data.current);
       line('A seguir', data.next);
     }
-    if (!p.childNodes.length) p.textContent = 'Guia de programação indisponível para este canal.';
+    nodes['live-programming'].hidden = !p.childNodes.length;
   }
   function startLiveMonitoring(data, item) {
     if (!liveActive()) return;
@@ -741,7 +741,7 @@
     nodes['player-title'].textContent = item.title;
     nodes['player-status'].textContent = '';
     nodes['player-label'].textContent = item.kind === 'live' ? '' : 'SEVEN TV';
-    nodes['live-programming'].hidden = item.kind !== 'live';
+    nodes['live-programming'].hidden = true;
     setLiveControls(item.kind === 'live');
     setVodControls(item.kind !== 'live');
     syncSelectedChannel();
