@@ -1631,3 +1631,15 @@ body[data-layout='live'] .live-programming p > span + span {
     gap: 10px;
   }
 }
+
+.first-library-progress {
+  width: min(19em, 100%);
+  height: .35em;
+  border: 0;
+  accent-color: #b68aff;
+}
+.first-library-note {
+  color: #d1c4e5;
+  margin: 1em 0 0;
+  line-height: 1.4;
+}
