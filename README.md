@@ -18,7 +18,7 @@ O endereço de exemplo é apenas para compilação e testes. Não representa ser
 O modo opcional de playlist permite entrar com usuário e senha do fornecedor e abrir canais, filmes e séries. Consulte [docs/provider-login.md](docs/provider-login.md) para DNS próprio, configuração, limites e testes. A API de revenda e as vendas continuam independentes desse modo.
 
 ## Status
-Backend de contas, perfis, favoritos, catálogo, reprodução autorizada local, pagamento, worker opcional de provisionamento e acompanhamento de pedidos. Checkout real permanece desabilitado. A integração Sigma é server-only; consulte docs/sigma.md, docs/provisioning.md e docs/worker.md. Aplicativos Android e lançadores LG/Samsung são configuráveis; Roku possui integração inicial de ativação e biblioteca, pendente de teste físico. Consulte docs/platforms.md. A publicação, domínio definitivo, mídias licenciadas e homologação física estão pendentes.
+Backend de contas, perfis, favoritos, catálogo, reprodução autorizada local, pagamento, worker opcional de provisionamento e acompanhamento de pedidos. Checkout real permanece desabilitado. A integração Sigma é server-only; consulte docs/sigma.md, docs/provisioning.md e docs/worker.md. Aplicativos Android e lançadores LG/Samsung são configuráveis; Roku 0.4.0 inclui escolha de fonte, sessão persistente, catálogo por temporada e reprodução MP4/HLS, com validação física pendente. Consulte docs/platforms.md. A publicação, domínio definitivo, mídias licenciadas e homologação física estão pendentes.
 
 ## Hospedagem
 Site público de planos: https://seven-tv-two.vercel.app/assinar.html. Backend e PostgreSQL isolados na web-01, porta local 3187; publicação externa da API depende de HTTPS válido para o IP público. Nenhum pagamento está habilitado.

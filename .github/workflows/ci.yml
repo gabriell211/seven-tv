@@ -91,6 +91,10 @@ jobs:
       - run: npx --yes brighterscript@0.73.8 --root-dir platforms/roku --create-package false --copy-to-staging false
       - run: python3 scripts/prepare_roku.py
       - run: unzip -t dist/seven-tv-roku.zip
+      - name: Verify Roku authentication and SceneGraph navigation
+        run: |
+          npm install --prefix "$RUNNER_TEMP/roku" --ignore-scripts --no-audit --no-fund brs-node@2.7.3
+          BRS_CLI="$RUNNER_TEMP/roku/node_modules/.bin/brs-cli" python3 tests/roku/run.py
       - uses: actions/upload-artifact@v4
         with:
           name: seven-tv-roku-development

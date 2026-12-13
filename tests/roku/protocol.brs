@@ -1,0 +1,43 @@
+sub expect(condition as Boolean, label as String)
+    if not condition then print "FAIL "; label
+end sub
+
+sub Main()
+    expect(readyMode({status:200,data:{loginEnabled:true}}) = "pairing", "pairing without provider")
+    expect(readyMode({status:200,data:{loginEnabled:true,providerLoginEnabled:true}}) = "provider", "provider preference")
+    expect(readyMode({status:503}) = "retry", "retry during network startup")
+    options = loginOptions([{id:"infinity222",label:"Infinity 222"},{id:"https://elsewhere.test",label:"Other"},invalid])
+    expect(options.Count() = 2 and options[1].id = "infinity222", "authorized source choices")
+    expect(loginOptions(invalid).Count() = 1, "legacy server")
+    expect(ParseJson(loginBody("test","pw","")).source = invalid, "primary omits source")
+    expect(ParseJson(loginBody("test","pw","infinity222")).source = "infinity222", "configured source")
+    expect(loginBody("test","pw","https://anything.test") = "", "no arbitrary origins")
+    origin = "https://roku.example.test"
+    token = String(64, "b")
+    expect(not validProviderSessionOrigin("http://roku.example.test"), "require HTTPS")
+    expect(not validProviderSessionOrigin(origin + "/path"), "require canonical origin")
+    expect(not persistProviderSession(origin, "not-a-token"), "invalid token")
+    expect(persistProviderSession(origin,token), "persist")
+    expect(readProviderSession(origin) = token,"restart")
+    expect(readProviderSession("https://other.example.test") = "", "isolation")
+    expect(forgetProviderSession() and readProviderSession(origin) = "", "clear on logout")
+    id = "12345678-1234-1234-1234-123456789012"
+    mp4 = {type:"mp4",url:"/api/provider/items/" + id + "/media"}
+    stream = "/api/provider/streams/" + id
+    hls = {type:"hls",url:stream + "/index.m3u8",stop:stream + "/stop"}
+    expect(validPlayback(mp4,id,false), "direct movie")
+    expect(validPlayback(hls,id,true), "HLS compatibility")
+    expect(not validPlayback(mp4,id,true), "no fallback loop")
+    expect(not validPlayback(mp4,"22345678-1234-1234-1234-123456789012",false), "wrong item")
+    mp4.url = origin + mp4.url
+    expect(not validPlayback(mp4,id,false),"never send cookie to absolute URL")
+    hls.stop = stream + "/stop?extra=1"
+    expect(not validPlayback(hls,id,false),"mismatched cleanup")
+    expect(validAttempt(newAttempt()) and not validAttempt("invalid"), "media attempt")
+    expect(shouldConvert("mp4",false,false,false), "conversion")
+    expect(not shouldConvert("mp4",false,true,false), "one conversion")
+    expect(not shouldConvert("mp4",true,false,false), "do not restart a playing film")
+    expect(not shouldConvert("hls",false,false,true), "no live conversion")
+    expect(canSavePosition(8,10) and not canSavePosition(20,10) and not canSavePosition(0,0), "bookmark bounds")
+    print "ROKU_PROTOCOL_OK"
+end sub
