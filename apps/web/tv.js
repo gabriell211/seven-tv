@@ -51,7 +51,6 @@
     'live-description',
     'player-label',
     'live-programming',
-    'vod-description',
     'vod-modes',
     'vod-all',
     'vod-favorites',
@@ -1343,6 +1342,10 @@
     if (exitLiveFullscreen()) return true;
     if (!nodes['player-panel'].hidden) {
       closePlayer();
+      return true;
+    }
+    if (document.activeElement && document.activeElement.closest('.details-inline')) {
+      library.restoreFocus();
       return true;
     }
     if (window.SevenTVUI.dismissDetails()) return true;
