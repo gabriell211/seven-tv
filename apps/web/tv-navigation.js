@@ -14,11 +14,10 @@
         e.preventDefault();
         return;
       }
-      var home = document.querySelector('[data-nav="home"]');
-      if (home && document.body.getAttribute('data-view') !== 'home') {
+      var home = document.querySelector('#header-home');
+      if (home && !home.hidden) {
         e.preventDefault();
         home.click();
-        home.focus();
         return;
       }
       if (!lg) return;
@@ -47,46 +46,77 @@
   // Cards and category buttons have different heights. Stay in the same column
   // even when an off-screen button in an adjacent pane is geometrically closer.
   function catalogTarget(active, key) {
-    if (
-      !/^(movies|series)$/.test(document.body.getAttribute('data-view')) ||
-      window.innerWidth <= 800 ||
-      window.innerHeight <= 520 ||
-      active.closest('[data-focus-scope]')
-    )
+    var view = document.body.getAttribute('data-view');
+    if (window.innerWidth <= 800 || window.innerHeight <= 520 || active.closest('[data-focus-scope]'))
       return null;
+    if (view === 'home') {
+      if (active.closest('.primary-menu')) {
+        if (key === 'ArrowRight')
+          return document.querySelector('.hero-actions .primary') || document.querySelector('.home-card');
+        if (key === 'ArrowDown') return active.nextElementSibling || active;
+        if (key === 'ArrowUp') return active.previousElementSibling || document.querySelector('.brand');
+      }
+      if (active.closest('.home-card')) {
+        if (key === 'ArrowRight') return active.nextElementSibling || active;
+        if (key === 'ArrowLeft' && active.previousElementSibling) return active.previousElementSibling;
+      }
+      if (
+        key === 'ArrowLeft' &&
+        (active.closest('.hero-arrow.left') || active.closest('.home-card:first-child'))
+      )
+        return document.querySelector('.primary-menu [data-nav=home]');
+      return null;
+    }
+    if (!/^(movies|series|live|sports|kids)$/.test(view)) return null;
+    var live = view === 'live' || view === 'sports';
     function selectedCard() {
       return (
-        document.querySelector('#results .poster-card[aria-pressed=true]') ||
-        document.querySelector('#results .poster-card')
+        document.querySelector('#results .tv-card[aria-pressed=true]') ||
+        document.querySelector('#results .tv-card')
       );
     }
     function category() {
       return document.querySelector('#category-list button[aria-pressed=true]');
     }
-    if (active.closest('.primary-menu') && key === 'ArrowRight') return category();
+    if (active.id === 'header-home' && key === 'ArrowDown') return category() || selectedCard();
     if (active.closest('#category-list')) {
-      if (key === 'ArrowLeft') return document.querySelector('.primary-menu [aria-pressed=true]');
-      if (key === 'ArrowRight') return selectedCard() || document.getElementById('vod-all');
+      if (key === 'ArrowLeft') return document.getElementById('header-home');
+      if (key === 'ArrowRight') return selectedCard() || document.getElementById('q');
       if (key === 'ArrowDown') return active.nextElementSibling || active;
-      if (key === 'ArrowUp' && active.previousElementSibling) return active.previousElementSibling;
+      if (key === 'ArrowUp') return active.previousElementSibling || document.getElementById('header-home');
     }
+    if (live && active.id === 'q' && key === 'ArrowDown') return selectedCard();
     if (active.closest('.details-inline .primary') && key === 'ArrowLeft') return selectedCard();
-    if (!active.closest('#results .poster-card')) return null;
-    var cards = active.parentNode.children,
-      index = Array.prototype.indexOf.call(cards, active),
+    var entry = live ? active.closest('.channel-entry') : active.closest('#results .poster-card');
+    if (!entry) return null;
+    var cards = entry.parentNode.children,
+      index = Array.prototype.indexOf.call(cards, entry),
       columns = 1;
+    function cardAt(i) {
+      if (!cards[i]) return null;
+      return live ? cards[i].querySelector('.channel-card') : cards[i];
+    }
     while (columns < cards.length && cards[columns].offsetTop === cards[0].offsetTop) columns++;
-    if (key === 'ArrowLeft') return index % columns ? cards[index - 1] : category();
+    if (key === 'ArrowLeft') {
+      if (active.classList.contains('channel-favorite')) return cardAt(index);
+      return index % columns ? cardAt(index - 1) : category();
+    }
     if (key === 'ArrowRight') {
-      if ((index + 1) % columns && cards[index + 1]) return cards[index + 1];
+      var heart = entry.querySelector('.channel-favorite:not(:disabled)');
+      if (heart && active !== heart) return heart;
+      if ((index + 1) % columns && cards[index + 1]) return cardAt(index + 1);
+      if (live) return document.querySelector('#player-panel:not([hidden]) #live-toggle') || active;
       return document.querySelector('.details-inline .primary') || active;
     }
     if (key === 'ArrowUp')
       return (
-        cards[index - columns] || document.querySelector('#vod-modes > div:first-child [aria-pressed=true]')
+        cardAt(index - columns) ||
+        document.querySelector(
+          live || view === 'kids' ? '#q' : '#vod-modes > div:first-child [aria-pressed=true]'
+        )
       );
     if (index - (index % columns) + columns < cards.length)
-      return cards[Math.min(index + columns, cards.length - 1)];
+      return cardAt(Math.min(index + columns, cards.length - 1));
     return (
       document.querySelector('#pagination:not([hidden]) #next:not(:disabled)') ||
       document.querySelector('#pagination:not([hidden]) button:not(:disabled)') ||
@@ -172,7 +202,7 @@
     }
   });
   if (document.activeElement === document.body) {
-    var first = nodes()[0];
+    var first = document.querySelector('.primary-menu [data-nav=home]') || nodes()[0];
     if (first) first.focus();
   }
 })();

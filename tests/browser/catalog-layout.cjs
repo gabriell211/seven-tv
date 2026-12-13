@@ -64,6 +64,11 @@ test('TV catalog keeps counts, posters, filters and details readable with a full
   t.after(() => browser.close());
   const page = await browser.newPage({ userAgent: 'webOS Smart-TV', viewport: { width: 1280, height: 720 } });
   page.setDefaultTimeout(4500);
+  const channels = titles('live').map((item, i) => ({
+    ...item,
+    category: 'Canais | ✨ Esportes',
+    title: 'Canal de Esportes ' + (i + 1) + ' HD',
+  }));
   const queries = [],
     errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -76,14 +81,23 @@ test('TV catalog keeps counts, posters, filters and details readable with a full
       return route.fulfill({
         json: {
           state: 'ready',
-          movies: movies.slice(0, 3),
-          series: series.slice(0, 3),
-          channels: [],
-          counts: { live: 0, series: 37, movies: 37 },
+          movies: movies.slice(0, 10),
+          series: series.slice(0, 10),
+          channels: channels.slice(0, 10),
+          counts: { live: 1278, series: 13487, movies: 21549 },
         },
       });
     if (pathname.endsWith('/catalog')) {
       queries.push(Object.fromEntries(searchParams));
+      if (searchParams.get('kind') === 'live')
+        return route.fulfill({
+          json: {
+            state: 'ready',
+            items: channels,
+            groups: ['Canais | ✨ Esportes', ...groups.slice(1)],
+            next: null,
+          },
+        });
       return route.fulfill({
         json: {
           state: 'ready',
@@ -137,7 +151,11 @@ test('TV catalog keeps counts, posters, filters and details readable with a full
   };
   await page.goto('https://tv.test/tv.html');
   await page.waitForSelector('.hero-actions');
+  await snap('home');
+  assert.equal(await page.isVisible('#header-home'), false);
+  assert.equal(await page.isVisible('.primary-menu'), true);
   await page.click('[data-nav=movies]');
+  assert.equal(await page.isVisible('.primary-menu'), false);
   await page.waitForSelector('.details-inline .credits-toggle');
   await page.mouse.move(0, 0);
   for (const [width, height, columns] of [
@@ -228,5 +246,68 @@ test('TV catalog keeps counts, posters, filters and details readable with a full
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-season')), '1');
   await key('ArrowDown');
   assert.equal(await page.evaluate(() => document.activeElement.classList.contains('episode-row')), true);
+  await page.click('#header-home');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-nav')), 'series');
+  await page.click('[data-nav=live]');
+  await page.waitForSelector('.channel-entry');
+  assert.equal(await page.isVisible('.primary-menu'), false);
+  assert.equal(await page.textContent('#category-list button:nth-child(2)'), 'Esportes');
+  await snap('channels');
+  const channelIndex = () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll('.channel-card')).indexOf(document.activeElement)
+    );
+  assert.equal(await channelIndex(), 0);
+  for (let i = 0; i < 10; i++) await key('ArrowDown');
+  assert.equal(await channelIndex(), 10);
+  assert.equal(await page.isVisible('#player-panel'), false);
+  await key('ArrowLeft');
+  await key('ArrowLeft');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'header-home');
+  await key('ArrowDown');
+  await key('ArrowRight');
+  assert.equal(await channelIndex(), 0);
+  await page.click('#live-grid');
+  await page.locator('.channel-card').first().focus();
+  await key('ArrowDown');
+  assert.equal(await channelIndex(), 2);
+  await key('ArrowRight');
+  assert.equal(
+    await page.evaluate(() => document.activeElement.classList.contains('channel-favorite')),
+    true
+  );
+  await key('ArrowRight');
+  assert.equal(await channelIndex(), 3);
+  for (const [width, height] of [
+    [1920, 1080],
+    [1366, 768],
+    [1280, 720],
+    [960, 540],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await snap('channels-' + width);
+    assert.equal(
+      await page.evaluate(() => {
+        const panel = document.querySelector('.preview-placeholder');
+        return (
+          document.documentElement.scrollWidth <= innerWidth &&
+          panel.scrollHeight <= panel.clientHeight + 1 &&
+          document.querySelector('.catalog-feed').scrollWidth <=
+            document.querySelector('.catalog-feed').clientWidth + 1
+        );
+      }),
+      true,
+      String(width)
+    );
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const section of ['sports', 'kids', 'favorites', 'watchlist', 'settings']) {
+    await page.click('#header-home');
+    await page.click('[data-nav=' + section + ']');
+    assert.equal(await page.isVisible('.primary-menu'), false);
+    assert.equal(await page.isVisible('.sidebar'), section === 'sports' || section === 'kids');
+    assert.equal(await page.isVisible('#header-home'), true);
+  }
   assert.deepEqual(errors, []);
 });
