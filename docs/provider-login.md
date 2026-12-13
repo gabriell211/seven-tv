@@ -20,7 +20,7 @@ Para uma lista de outro servidor, defina `SEVEN_TV_PROVIDER_SOURCES` em JSON no 
 
 Use até cinco origens com identificadores estáveis. Reserve domínios de mídia exclusivos para cada uma. Login, ficha de título, capas de catálogo e guia usam a origem selecionada. Cada conta adicional guarda a origem junto das credenciais cifradas. Uma remoção ou troca de origem interrompe a consulta das credenciais anteriores. Não há tentativa de senha em outro servidor. Credenciais trafegam em claro entre a VPS e fornecedores que só fornecem a lista por HTTP. Prefira HTTPS de ponta a ponta.
 
-Ative `detectTransport` quando houver vídeos declarados como MP4 que respondem com `video/MP2T`. O serviço reutiliza a resposta MPEG-TS na geração de HLS. Um MP4 de fato mantém o acesso direto por intervalos, com uma consulta adicional à origem nessa configuração.
+Ative `detectTransport` quando houver vídeos declarados como MP4 que respondem com `video/MP2T` ou `application/mp2t`. O serviço reutiliza a resposta MPEG-TS na geração de HLS. Um MP4 de fato mantém o acesso direto por intervalos, com uma consulta adicional à origem nessa configuração.
 
 ## Catálogo e isolamento
 
@@ -36,9 +36,17 @@ O catálogo é atualizado em cada login. Uma interrupção da importação mant�
 
 ## Rede e reprodução
 
-A origem da playlist, os hosts aceitos na lista e os destinos de redirecionamento são configurados explicitamente pelo operador. O backend mantém o DNS da origem escolhida; não usa DNS geral como fallback. Redirecionamentos legítimos de mídia podem terminar em IP público. Cada conexão verifica endereços públicos, rejeita respostas DNS mistas e fixa a resolução usada na conexão, impedindo acesso a redes privadas e rebinding. As portas padrão são 80/443; portas adicionais usadas pelo servidor, como 8080, exigem configuração explícita em SEVEN_TV_PROVIDER_PORTS. A porta original dos links é preservada. Cookies e cabeçalhos de autorização do navegador e o token Sigma não são enviados à mídia.
+O operador configura a origem da playlist, os hosts iniciais e a política de redirecionamento por fonte. O backend mantém o DNS da origem escolhida; não usa DNS geral como fallback. Redirecionamentos legítimos de mídia podem terminar em IP público. Cada conexão verifica endereços públicos, rejeita respostas DNS mistas e fixa a resolução usada na conexão, impedindo acesso a redes privadas e rebinding. As portas padrão são 80/443; portas adicionais usadas pelo servidor, como 8080, exigem configuração explícita em SEVEN_TV_PROVIDER_PORTS. A porta original dos links é preservada. Cookies e cabeçalhos de autorização do navegador e o token Sigma não são enviados à mídia.
 
-Para fornecedores que alternam domínios de vídeo, `SEVEN_TV_PROVIDER_VOD_RELAYS` aceita uma lista JSON de origens exatas já autorizadas, incluindo esquema e porta quando não for a padrão. O valor padrão é `[]`. Apenas uma resposta de redirecionamento dessas origens em uma requisição de filme ou episódio pode indicar um novo domínio de destino final. A permissão expira com a requisição. O destino deve usar a porta padrão, conservar a extensão de mídia, resolver apenas para IPs públicos e entregar o vídeo sem um novo redirecionamento. Não há repasse de cookies nem de cabeçalhos de autenticação. Use HTTPS sempre que o fornecedor oferecer.
+Para canais, filmes e séries com servidores de entrega rotativos, defina `SEVEN_TV_PROVIDER_DYNAMIC_MEDIA_ORIGINS` na fonte principal ou `dynamicMediaOrigins` em uma fonte adicional. O padrão é `[]`. Use apenas origens de mídia de confiança, com protocolo e porta exatos e domínio já incluído em `mediaHosts`. Exemplo de origem adicional
+
+```json
+[{"id":"extra","label":"Alternativo","origin":"https://second.example.com","mediaHosts":["videos.example.com"],"dynamicMediaOrigins":["https://videos.example.com"],"detectTransport":true}]
+```
+
+Essa opção permite até seis redirecionamentos na reprodução de um item do catálogo com usuário, senha e identificador numérico no caminho. A extensão pode mudar, inclusive de MP4 para TS. Cada novo destino precisa usar uma porta configurada e um endereço público. O cliente rejeita a troca de HTTPS para HTTP, credenciais de assinante em destinos dinâmicos e conteúdo final incompatível com mídia. Se um servidor de entrega responder com 502, 503 ou 504 antes de enviar a mídia e não indicar `Retry-After`, o backend pode pedir uma nova rota à origem uma única vez após 500 ms, dentro do mesmo limite de saltos. A permissão termina com a requisição. A TV continua enviando somente o identificador do item. Essa opção não se aplica à playlist, à autenticação, às capas ou aos metadados.
+
+Para permitir apenas um salto final de filme ou episódio em origens sem a opção anterior, `SEVEN_TV_PROVIDER_VOD_RELAYS` aceita uma lista JSON de origens exatas já autorizadas, incluindo esquema e porta quando não for a padrão. O valor padrão é `[]`. Apenas uma resposta de redirecionamento dessas origens em uma requisição de filme ou episódio pode indicar um novo domínio de destino final. A permissão expira com a requisição. O destino deve usar a porta padrão, conservar a extensão de mídia, resolver apenas para IPs públicos e entregar o vídeo sem um novo redirecionamento. Não há repasse de cookies nem de cabeçalhos de autenticação. Use HTTPS sempre que o fornecedor oferecer.
 
 Nos registros do servidor, `seven_tv_provider_media_destination_rejected` identifica uma recusa local. `seven_tv_provider_media_upstream_denied` registra HTTP 403 na origem e, se disponível, a referência de atendimento da CDN. Registros repetidos são limitados por destino. Para suporte, informe o horário, o título e a referência. Nunca envie o link completo da transmissão.
 
@@ -56,6 +64,7 @@ SEVEN_TV_PROVIDER_PLAYLIST_HOSTS=["playlist.example.com"]
 SEVEN_TV_PROVIDER_MEDIA_HOSTS=["stream.example.com"]
 SEVEN_TV_PROVIDER_REDIRECT_HOSTS=["cdn.example.com","*.cdn.example.com"]
 SEVEN_TV_PROVIDER_VOD_RELAYS=["https://cdn.example.com"]
+SEVEN_TV_PROVIDER_DYNAMIC_MEDIA_ORIGINS=["https://stream.example.com"]
 SEVEN_TV_PROVIDER_PORTS=[80,443,8080]
 SEVEN_TV_PROVIDER_HLS_MAX_BYTES=6442450944
 ```

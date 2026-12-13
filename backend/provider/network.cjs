@@ -3,7 +3,8 @@ const http = require('node:http'),
   https = require('node:https'),
   dns = require('node:dns/promises');
 const { isIP, BlockList } = require('node:net');
-const { createVodRedirectPolicy, containsSubscriberHost } = require('./vod-redirect.cjs');
+const { setTimeout: wait } = require('node:timers/promises');
+const { createVodRedirectPolicy, createMediaRedirectPolicy, containsSubscriberHost } = require('./vod-redirect.cjs');
 const blocked = new BlockList();
 for (const [ip, bits] of [
   ['0.0.0.0', 8],
@@ -55,6 +56,7 @@ function createProviderNetwork({
   mediaHosts = [],
   redirectHosts = [],
   vodRelays = [],
+  dynamicMediaOrigins = [],
   artworkHosts = [],
   allowedPorts = [80, 443],
   allowHttp = false,
@@ -90,6 +92,7 @@ function createProviderNetwork({
     throw Error('Invalid provider account origin');
   const roots = [source.hostname, ...playlistHosts],
     media = [...roots, ...mediaHosts];
+  const beginRedirects = createMediaRedirectPolicy(dynamicMediaOrigins, mediaHosts, allowHttp, portAllowed);
   const canDelegate = createVodRedirectPolicy(
     vodRelays,
     [...media, ...redirectHosts],
@@ -131,7 +134,8 @@ function createProviderNetwork({
   function validate(value, kind, redirect = false) {
     return inspect(value, kind, redirect).url;
   }
-  function inspect(value, kind, redirect, initial, previous) {
+  function inspect(value, kind, redirect, chain = {}) {
+    const { initial, previous, acceptsRedirect, rotated } = chain;
     let u;
     try {
       u = new URL(value);
@@ -140,7 +144,7 @@ function createProviderNetwork({
     }
     const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
     const vod = kind === 'media' && initial && /^\/(?:movie|series)\//i.test(initial.pathname);
-    if (vod && containsSubscriberHost(initial, host))
+    if (kind === 'media' && containsSubscriberHost(initial, host))
       return rejectDestination(kind, 'subscriber_in_host', null, redirect);
     if (
       !['http:', 'https:'].includes(u.protocol) ||
@@ -162,8 +166,19 @@ function createProviderNetwork({
           : redirect
             ? [...media, ...redirectHosts]
             : media;
+    const approved = rules.some((rule) => hostMatches(host, rule));
+    if (acceptsRedirect) {
+      if (previous.protocol === 'https:' && u.protocol !== 'https:')
+        return rejectDestination(kind, 'downgrade', u, true);
+      // Once a chain leaves the fixed list, keep checking every hop even on
+      // return to a known host. Never fall through to the legacy IP exception.
+      if (rotated || !approved) {
+        if (!acceptsRedirect(u)) return rejectDestination(kind, 'unsafe_redirect', u, true);
+        return { url: u, delegated: true };
+      }
+    }
     if (
-      rules.some((rule) => hostMatches(host, rule)) ||
+      approved ||
       (kind === 'media' && redirect && !(vod && vodRelays.length) && isIP(host) && publicAddress(host))
     )
       return { url: u, delegated: false };
@@ -185,15 +200,19 @@ function createProviderNetwork({
       (range !== undefined && !/^bytes=(?:\d{1,16}-\d{0,16}|-\d{1,16})$/.test(range))
     )
       throw new ProviderError('range');
-    let target = value,
-      initial,
-      previous;
+    let target = value;
+    let chain = {}, retried = false;
     for (let hop = 0; hop <= 6; hop++) {
-      const { url: u, delegated } = inspect(target, kind, hop > 0, initial, previous),
+      const redirect = !!chain.previous;
+      const { url: u, delegated } = inspect(target, kind, redirect, chain),
         host = u.hostname.replace(/^\[|\]$/g, '');
-      if (kind === 'playlist' && previous?.protocol === 'https:' && u.protocol !== 'https:')
+      if (kind === 'playlist' && chain.previous?.protocol === 'https:' && u.protocol !== 'https:')
         throw new ProviderError('destination');
-      if (!hop) initial = u;
+      if (!redirect) {
+        chain.initial = u;
+        if (kind === 'media') chain.acceptsRedirect = beginRedirects(u);
+      }
+      chain.rotated = delegated;
       let addresses;
       try {
         addresses = isIP(host)
@@ -203,7 +222,7 @@ function createProviderNetwork({
         throw new ProviderError();
       }
       if (!addresses.length || addresses.some((a) => !publicAddress(a.address)))
-        return rejectDestination(kind, 'nonpublic_dns', u, hop > 0);
+        return rejectDestination(kind, 'nonpublic_dns', u, redirect);
       const pinned = addresses.find((a) => a.family === 4) || addresses[0];
       const headers = { 'User-Agent': 'SevenTV/0.1', Accept: '*/*', ...(range ? { Range: range } : {}) };
       const response = await new Promise((resolve, reject) => {
@@ -226,8 +245,8 @@ function createProviderNetwork({
       if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
         const location = response.headers.location;
         response.destroy();
-        if (delegated) return rejectDestination(kind, 'terminal_redirect', u, true);
-        previous = u;
+        if (delegated && !chain.acceptsRedirect) return rejectDestination(kind, 'terminal_redirect', u, true);
+        chain.previous = u;
         if (!location || hop === 6) throw new ProviderError('redirect');
         try {
           target = new URL(location, u).href;
@@ -239,6 +258,20 @@ function createProviderNetwork({
       if (![200, 206, 416].includes(response.statusCode)) {
         const status = response.statusCode;
         response.destroy();
+        // A failed delivery edge may be replaced by the source. Restart once
+        // before exposing any bytes, sharing the same hop and cancellation budget.
+        if (chain.acceptsRedirect && redirect && !retried && hop <= 4 &&
+            [502, 503, 504].includes(status) && response.headers['retry-after'] === undefined) {
+          retried = true;
+          target = value;
+          chain = {};
+          try {
+            await wait(500, undefined, { signal });
+          } catch {
+            throw new ProviderError();
+          }
+          continue;
+        }
         if (kind === 'media' && status === 403) {
           const ray = response.headers['cf-ray'];
           const suffix =
@@ -247,7 +280,7 @@ function createProviderNetwork({
             'seven_tv_provider_media_upstream_denied status=403 host=' +
               host +
               ' stage=' +
-              (hop ? 'redirect' : 'initial'),
+              (redirect ? 'redirect' : 'initial'),
             suffix
           );
         }
@@ -256,7 +289,7 @@ function createProviderNetwork({
       if (
         delegated &&
         response.statusCode !== 416 &&
-        !/^(video\/[a-z0-9.+-]+|application\/octet-stream|binary\/octet-stream)(?:;|$)/i.test(
+        !/^(video\/[a-z0-9.+-]+|application\/(?:octet-stream|mp2t)|binary\/octet-stream)(?:;|$)/i.test(
           response.headers['content-type'] || ''
         )
       ) {

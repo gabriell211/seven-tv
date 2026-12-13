@@ -11,7 +11,7 @@ function dnsName(name) {
 }
 
 function containsSubscriberHost(source, host) {
-  const match = source && /^\/(?:movie|series)\/([^/]+)\/([^/]+)\//i.exec(source.pathname);
+  const match = source && /^\/(?:(?:movie|series|live)\/)?([^/]+)\/([^/]+)\//i.exec(source.pathname);
   if (!match || host === source.hostname) return false;
   try {
     return match.slice(1).some((part) => {
@@ -23,10 +23,8 @@ function containsSubscriberHost(source, host) {
   }
 }
 
-// Only exact, independently approved origins may choose the last VOD hop.
-// A newly selected CDN is never added to the server's trusted origins.
-function createVodRedirectPolicy(origins, approvedHosts, allowHttp, portAllowed) {
-  if (!Array.isArray(origins) || origins.length > 20) throw Error('Invalid VOD relays');
+function trustedOrigins(origins, approvedHosts, allowHttp, portAllowed) {
+  if (!Array.isArray(origins) || origins.length > 20) throw Error('Invalid media relays');
   const trusted = new Set();
   for (const origin of origins) {
     const u = new URL(origin);
@@ -37,10 +35,57 @@ function createVodRedirectPolicy(origins, approvedHosts, allowHttp, portAllowed)
       !portAllowed(u) ||
       !(u.protocol === 'https:' || (allowHttp && u.protocol === 'http:'))
     )
-      throw Error('Invalid VOD relay origin');
+      throw Error('Invalid media relay origin');
     trusted.add(origin);
   }
+  return trusted;
+}
 
+// Signed playback URLs may contain a CDN identifier, never the subscriber's login.
+function protectsLogin(media, next) {
+  try {
+    const login = [decodeURIComponent(media[1]), decodeURIComponent(media[2])];
+    const parts = [next.hostname, ...next.pathname.split('/').map(decodeURIComponent)];
+    for (const [key, value] of next.searchParams) {
+      if (/^(password|pass)$/i.test(key)) return false;
+      if (/^(user|username)$/i.test(key) && !next.searchParams.get('token')) return false;
+      parts.push(key, value);
+    }
+    return parts.every((part) => {
+      let value = part;
+      // A redirect may itself carry an encoded URL. Reject excessive nesting.
+      for (let depth = 0; depth < 3; depth++) {
+        if (login.some((secret) => value === secret ||
+            (secret.length >= 5 && value.includes(secret)) ||
+            value.split(/[/?&=]/).includes(secret))) return false;
+        if (!/%[0-9a-f]{2}/i.test(value)) return true;
+        value = decodeURIComponent(value);
+      }
+      return false;
+    });
+  } catch {
+    return false;
+  }
+}
+
+// The capability belongs to this single open() call. A CDN cannot become a
+// catalog origin or authorize a later request, even when several hops rotate.
+function createMediaRedirectPolicy(origins, mediaHosts, allowHttp, portAllowed) {
+  const trusted = trustedOrigins(origins, mediaHosts, allowHttp, portAllowed);
+  return function begin(source) {
+    if (!trusted.has(source.origin)) return null;
+    const media = /^\/(?:(?:movie|series|live)\/)?([^/]+)\/([^/]+)\/\d+(?:\.[a-z0-9]{1,6})?$/i.exec(source.pathname);
+    if (!media) return null;
+    return (next) => {
+      const host = next.hostname.replace(/^\[|\]$/g, '');
+      return (dnsName(host) || isIP(host)) && protectsLogin(media, next);
+    };
+  };
+}
+
+// Legacy mode permits exactly one terminal VOD hop.
+function createVodRedirectPolicy(origins, approvedHosts, allowHttp, portAllowed) {
+  const trusted = trustedOrigins(origins, approvedHosts, allowHttp, portAllowed);
   return function accepts(source, previous, next, approvedIpHop) {
     if (
       !source ||
@@ -52,29 +97,8 @@ function createVodRedirectPolicy(origins, approvedHosts, allowHttp, portAllowed)
     const media = /^\/(?:movie|series)\/([^/]+)\/([^/]+)\/\d+\.(mp4|mkv|avi|mov|m4v|webm)$/i.exec(
       source.pathname
     );
-    if (!media || !next.pathname.toLowerCase().endsWith('.' + media[3].toLowerCase())) return false;
-    // Do not propagate a subscriber's playlist login to another hostname.
-    try {
-      const login = [decodeURIComponent(media[1]), decodeURIComponent(media[2])];
-      const parts = [next.hostname, ...next.pathname.split('/').map(decodeURIComponent)];
-      for (const [key, value] of next.searchParams) {
-        // A CDN can include its own identifier alongside the playback token.
-        // It must not carry either part of the subscriber's actual login.
-        if (/^(password|pass)$/i.test(key)) return false;
-        if (/^(user|username)$/i.test(key) && !next.searchParams.get('token')) return false;
-        parts.push(key, value);
-      }
-      return !login.some((secret) =>
-        parts.some(
-          (value) =>
-            value === secret ||
-            (secret.length >= 5 && value.includes(secret)) ||
-            value.split(/[/?&=]/).includes(secret)
-        )
-      );
-    } catch {
-      return false;
-    }
+    return !!media && next.pathname.toLowerCase().endsWith('.' + media[3].toLowerCase()) &&
+      protectsLogin(media, next);
   };
 }
-module.exports = { createVodRedirectPolicy, containsSubscriberHost };
+module.exports = { createVodRedirectPolicy, createMediaRedirectPolicy, containsSubscriberHost };
