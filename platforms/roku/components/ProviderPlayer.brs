@@ -11,6 +11,7 @@ sub playItem(item as Object, fromStart = false as Boolean)
     m.started = false
     m.format = ""
     m.previousPosition = -1
+    m.retryAt = invalid
     setNotice("")
     showVideoLoader(true)
     startRequest("provider-play")
@@ -56,7 +57,10 @@ sub providerVideoState()
         m.started = true
         m.videoDeadline.control = "stop"
         if m.format = "mp4" then m.progressTimer.control = "start"
+    else if state = "buffering"
+        if m.started then m.videoDeadline.control = "start"
     else if state = "paused"
+        m.videoDeadline.control = "stop"
         m.progressTimer.control = "stop"
         writeProgress()
     else if state = "error"
@@ -84,7 +88,20 @@ sub playSuccessor()
 end sub
 
 sub onVideoDeadline()
-    if m.video.visible and not m.started then playbackFailure()
+    if not m.video.visible or m.video.state = "paused" or m.video.state = "playing" then return
+    if m.format = "mp4" and m.retryAt = invalid and m.playingItem.kind <> "live" and not m.busy
+        ' A single retry keeps the bookmark before the HLS compatibility path.
+        point = m.video.content.PlayStart
+        if m.started and m.video.position >= 5 then point = m.video.position
+        if point <> invalid and point >= 5
+            m.retryAt = Int(point)
+            detachVideo()
+            showVideoLoader(true)
+            startRequest("provider-play")
+            return
+        end if
+    end if
+    playbackFailure()
 end sub
 
 sub playbackFailure()
@@ -155,7 +172,11 @@ function playbackContent(data as Object) as Object
     content.HttpCookies = ["dom=" + Mid(m.origin, 9) + ";path=/;name=__Host-seven_tv_provider;val=" + m.token + ";"]
     if data.type = "mp4"
         content.url = content.url + "?attempt=" + m.attempt
-        if not m.fromStart and data.resumeAt <> invalid and data.resumeAt >= 5 then content.PlayStart = Int(data.resumeAt)
+        if m.retryAt <> invalid
+            content.PlayStart = m.retryAt
+        else if not m.fromStart and data.resumeAt <> invalid and data.resumeAt >= 5
+            content.PlayStart = Int(data.resumeAt)
+        end if
     end if
     return content
 end function

@@ -12,6 +12,7 @@
       inflight = null,
       handlers = {};
     function payload(ended) {
+      if (options.canSave && !options.canSave()) return null;
       var p = video.currentTime,
         d = video.duration;
       if (
