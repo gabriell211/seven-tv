@@ -4,6 +4,12 @@ O acesso em navegador, Android/TV, webOS/Tizen e o fluxo de desenvolvimento Roku
 
 O contrato de entrada utilizado é o `get.php` com `username`, `password`, `type=m3u_plus` e `output=mpegts`, fornecido pelo proprietário. O cliente HTTP identifica-se como `SevenTV/0.1`. A autenticação só emite sessão depois de receber um cabeçalho M3U válido e uma entrada que corresponda às credenciais informadas. Erros, páginas HTML, catálogo vazio e falhas de acesso não autenticam a pessoa.
 
+## Troca de domínio do mesmo provedor
+
+Use `SEVEN_TV_PROVIDER_ORIGIN` para a nova origem HTTPS da playlist e dos metadados. Confirme antes que as duas origens atendem a mesma conta e mantêm os mesmos endereços de mídia. Para conservar os IDs das contas existentes, fixe `SEVEN_TV_PROVIDER_ACCOUNT_ORIGIN` na primeira origem usada para gerar os IDs, em formato canônico (esquema, domínio e porta opcional, sem barra final). Mantenha esse valor estável nas próximas trocas, inclusive ao mudar de HTTP para HTTPS. Ele participa apenas do cálculo do identificador e não concede acesso de rede ao endereço anterior. Uma nova instalação pode omiti-lo.
+
+Use essa associação somente após confirmar que o serviço é o mesmo. Não reutilize o identificador entre fornecedores independentes. A chave do cofre e a origem do aplicativo permanecem inalteradas. URLs de mídia diferentes geram IDs de itens diferentes. Uma requisição de playlist ou de ficha iniciada por HTTPS rejeita redirecionamentos para HTTP, inclusive se a reprodução de mídia por HTTP estiver habilitada.
+
 ## Catálogo e isolamento
 
 A playlist é lida como stream, com limite de 100 MiB, 500 mil entradas e 16 KiB por linha. A importação usa lotes de 500 e uma geração transacional. A tela mostra o progresso e consulta até 40 títulos por vez, com cursor e busca indexada. Séries no padrão Sxx Exx são agrupadas; a seleção da série mostra seus episódios. Categorias vêm do campo `group-title` ou, quando ausente, da tag `#EXTGRP`; sem ambos, o canal fica em Outros. O catálogo de um cliente nunca concede acesso ao catálogo de outro.

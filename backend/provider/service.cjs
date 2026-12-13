@@ -16,7 +16,7 @@ function createProviderService({network,store,vault,maxImports=2,logger=()=>{}})
     iterator=parseM3u(response,{validateUrl:url=>network.validate(url,'media'),validateArtwork:url=>network.validate(url,'artwork')})[Symbol.asyncIterator]();
     const first=await iterator.next();
     if(first.done||!sameCredentials(first.value.url,username,password))throw new ProviderError('credentials');
-    const accountId=vault.id(network.sourceOrigin+':'+username),cookie=await store.issue(accountId,{username,password});
+    const accountId=vault.id((network.accountOrigin||network.sourceOrigin)+':'+username),cookie=await store.issue(accountId,{username,password});
     if(!imports.has(accountId)){
      const entries=(async function*(){yield first.value;for(;;){const next=await iterator.next();if(next.done)break;yield next.value}})();
      const job=store.import(accountId,entries).catch(()=>logger('seven_tv_provider_import_failed')).finally(()=>{clearTimeout(deadline);response.destroy();imports.delete(accountId)});
