@@ -5,8 +5,32 @@
     form = document.getElementById('login'),
     submit = document.getElementById('login-submit'),
     loginStatus = document.getElementById('login-status'),
+    sources = document.getElementById('provider-sources'),
+    selectedSource,
     enabled = false,
     provider = false;
+  function configureSources(choices) {
+    selectedSource = undefined;
+    sources.textContent = '';
+    sources.hidden = !provider || !Array.isArray(choices) || !choices.length;
+    if (sources.hidden) return;
+    [{ label: 'Principal' }].concat(choices).forEach(function (choice) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = choice.label;
+      button.setAttribute('aria-pressed', String(choice.id === selectedSource));
+      button.onclick = function () {
+        if (!enabled || submit.disabled || choice.id === selectedSource) return;
+        selectedSource = choice.id;
+        document.getElementById('password').value = '';
+        for (var i = 0; i < sources.children.length; i++)
+          sources.children[i].setAttribute('aria-pressed', String(sources.children[i] === button));
+        loginStatus.textContent = 'Informe seu usuário e senha.';
+        document.getElementById('username').focus();
+      };
+      sources.appendChild(button);
+    });
+  }
   function ready() {
     if (qr.naturalWidth > 0) {
       qr.hidden = false;
@@ -119,6 +143,7 @@
       .then(function (config) {
         if (!config || config.loginEnabled !== true) throw Error('offline');
         provider = config.providerLoginEnabled === true;
+        configureSources(config.providerSources);
         return request(provider ? '/api/provider/me' : '/api/auth/me');
       })
       .then(function (r) {
@@ -162,6 +187,7 @@
           body: JSON.stringify({
             username: username,
             password: password,
+            source: provider ? selectedSource : undefined,
             publicKey: device ? device.publicKey : undefined,
           }),
         });

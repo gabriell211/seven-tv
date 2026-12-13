@@ -10,9 +10,21 @@ Use `SEVEN_TV_PROVIDER_ORIGIN` para a nova origem HTTPS da playlist e dos metada
 
 Use essa associação somente após confirmar que o serviço é o mesmo. Não reutilize o identificador entre fornecedores independentes. A chave do cofre e a origem do aplicativo permanecem inalteradas. URLs de mídia diferentes geram IDs de itens diferentes. Uma requisição de playlist ou de ficha iniciada por HTTPS rejeita redirecionamentos para HTTP, inclusive se a reprodução de mídia por HTTP estiver habilitada.
 
+## Mais de uma origem de playlist
+
+Para uma lista de outro servidor, defina `SEVEN_TV_PROVIDER_SOURCES` em JSON no servidor. O login web e o aplicativo hospedado da LG oferecem a opção **Principal** e os nomes configurados. O cliente envia apenas o identificador escolhido. Clientes antigos continuam na origem principal. Exemplo com domínios fictícios
+
+```json
+[{"id":"extra","label":"Alternativo","origin":"https://second.example.com","playlistHosts":["catalog.example.com"],"mediaHosts":["videos.example.com"],"redirectHosts":["edge.example.com"],"vodRelays":["https://videos.example.com"],"detectTransport":true}]
+```
+
+Use até cinco origens com identificadores estáveis. Reserve domínios de mídia exclusivos para cada uma. Login, ficha de título, capas de catálogo e guia usam a origem selecionada. Cada conta adicional guarda a origem junto das credenciais cifradas. Uma remoção ou troca de origem interrompe a consulta das credenciais anteriores. Não há tentativa de senha em outro servidor. Credenciais trafegam em claro entre a VPS e fornecedores que só fornecem a lista por HTTP. Prefira HTTPS de ponta a ponta.
+
+Ative `detectTransport` quando houver vídeos declarados como MP4 que respondem com `video/MP2T`. O serviço reutiliza a resposta MPEG-TS na geração de HLS. Um MP4 de fato mantém o acesso direto por intervalos, com uma consulta adicional à origem nessa configuração.
+
 ## Catálogo e isolamento
 
-A playlist é lida como stream, com limite de 100 MiB, 500 mil entradas e 16 KiB por linha. A importação usa lotes de 500 e uma geração transacional. A tela mostra o progresso e consulta até 40 títulos por vez, com cursor e busca indexada. Séries no padrão Sxx Exx são agrupadas; a seleção da série mostra seus episódios. Categorias vêm do campo `group-title` ou, quando ausente, da tag `#EXTGRP`; sem ambos, o canal fica em Outros. O catálogo de um cliente nunca concede acesso ao catálogo de outro.
+A playlist é lida como stream, com limite de 128 MiB, 500 mil entradas e 16 KiB por linha. O leitor recupera nomes a partir de `tvg-name` quando o título está em branco. Itens sem nenhum nome são descartados após validar o destino e contar a entrada para o limite. A importação usa lotes de 500 e uma geração transacional. A tela mostra o progresso e consulta até 40 títulos por vez, com cursor e busca indexada. Séries no padrão Sxx Exx são agrupadas; a seleção da série mostra seus episódios. Categorias vêm do campo `group-title` ou, quando ausente, da tag `#EXTGRP`; sem ambos, o canal fica em Outros. O catálogo de um cliente nunca concede acesso ao catálogo de outro.
 
 Credenciais e URLs de mídia são cifradas com AES-256-GCM e contexto vinculado à conta. A chave fica em um segredo do servidor, fora do Git, com cópia de segurança restrita: perdê-la torna os dados cifrados ilegíveis. Os cookies têm HttpOnly, Secure e SameSite=Strict; o banco armazena apenas o digest do token. Mudar a senha do cliente ao entrar invalida sessões da versão anterior. As credenciais não vão para localStorage, HTML, respostas de catálogo ou URLs do navegador.
 
