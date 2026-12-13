@@ -19,6 +19,7 @@ async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}
  const common={artworkHosts:hostList(env.SEVEN_TV_PROVIDER_ARTWORK_HOSTS),allowedPorts:JSON.parse(env.SEVEN_TV_PROVIDER_PORTS||'[80,443]'),allowHttp:env.SEVEN_TV_PROVIDER_ALLOW_HTTP==='true',logger};
  const primary=createProviderNetwork({...common,sourceOrigin:env.SEVEN_TV_PROVIDER_ORIGIN,accountOrigin:env.SEVEN_TV_PROVIDER_ACCOUNT_ORIGIN,playlistHosts:hostList(env.SEVEN_TV_PROVIDER_PLAYLIST_HOSTS),mediaHosts:hostList(env.SEVEN_TV_PROVIDER_MEDIA_HOSTS),redirectHosts:hostList(env.SEVEN_TV_PROVIDER_REDIRECT_HOSTS),vodRelays:JSON.parse(env.SEVEN_TV_PROVIDER_VOD_RELAYS||'[]'),
   dynamicMediaOrigins:JSON.parse(env.SEVEN_TV_PROVIDER_DYNAMIC_MEDIA_ORIGINS||'[]'),
+  liveDiscoveryOrigins:JSON.parse(env.SEVEN_TV_PROVIDER_LIVE_DISCOVERY_ORIGINS||'[]'),
   liveRelayOrigins:JSON.parse(env.SEVEN_TV_PROVIDER_LIVE_RELAY_ORIGINS||'[]')});
  const network=createSources(primary,JSON.parse(env.SEVEN_TV_PROVIDER_SOURCES||'[]'),common);
  const maxImports=Number(env.SEVEN_TV_PROVIDER_MAX_IMPORTS||2),maxJobs=Number(env.SEVEN_TV_PROVIDER_MAX_STREAMS||4);

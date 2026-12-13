@@ -40,7 +40,7 @@ function createProviderHls({network,liveAlternate,maxJobs=4,directory=os.tmpdir(
   return !!job && job.accountId===account.id && job.sessionId===account.sessionId;
  }
  async function openMedia(account,item,signal){
-  const options={kind:'media',signal};
+  const options={kind:'media',signal,live:item.kind==='live'&&item.extension==='ts'};
   try{return await network.open(item.url,options)}
   catch(error){
    // A missing rendition can be replaced once. Never retry an authorization failure.
