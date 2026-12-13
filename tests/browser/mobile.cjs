@@ -295,3 +295,59 @@ test('Mobile filters, saves and plays the first episode of season one, including
   assert.equal(filters.at(-1).groupSeries, '1');
   assert.deepEqual(errors, []);
 });
+
+test('Mobile keeps a private catalog across restarts and refreshes it when the provider generation changes', async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.TV_CHROMIUM || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 780 } });
+  page.setDefaultTimeout(6000);
+  await page.addInitScript(() => {
+    window.SevenNative = { postMessage() {} };
+  });
+  await page.context().addCookies([{ name: '__Host-seven_tv_provider', value: 'a'.repeat(64),
+    url: origin, secure: true, httpOnly: true, sameSite: 'Strict' }]);
+  let generation = 'generation-one', homeReads = 0, catalogReads = 0;
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith('/mobile/')) {
+      const name = path.basename(url.pathname);
+      return route.fulfill({ path: path.join(shared.has(name) ? web : assets, name) });
+    }
+    const json = (value) => route.fulfill({ json: value });
+    if (url.pathname === '/api/auth/readiness') return json({ loginEnabled: true, providerLoginEnabled: true });
+    if (url.pathname === '/api/provider/me')
+      return json({ state: 'ready', total: 2, libraryId: 'viewer-one', generation });
+    if (url.pathname === '/api/provider/home') {
+      homeReads++;
+      return json({ state: 'ready', total: 2, movies: [generation === 'generation-one' ? movie :
+        title(20, 'movies', 'Filme novo')], series: [], channels: [], continueWatching: [] });
+    }
+    if (url.pathname === '/api/provider/catalog') {
+      catalogReads++;
+      return json({ state: 'ready', items: [movie], groups: ['Destaques'], next: null });
+    }
+    return json({}, 404);
+  });
+
+  await page.goto(origin + '/mobile/index.html');
+  await page.locator('#home').getByText(movie.title.replace(/ \(2025\)$/, '')).waitFor();
+  await page.locator('nav [data-view="movies"]').click();
+  await page.locator('#grid [data-id="' + movie.id + '"]').waitFor();
+  assert.equal(homeReads, 1);
+  assert.equal(catalogReads, 1);
+
+  await page.reload();
+  await page.locator('#home [data-id="' + movie.id + '"]').waitFor();
+  await page.locator('nav [data-view="movies"]').click();
+  await page.locator('#grid [data-id="' + movie.id + '"]').waitFor();
+  assert.equal(homeReads, 1, 'Restart should render the saved home without another catalog request');
+  assert.equal(catalogReads, 1, 'Saved catalog pages should be reused');
+
+  generation = 'generation-two';
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.locator('#home [data-id="' + title(20, 'movies', 'Filme novo').id + '"]').waitFor();
+  assert.equal(homeReads, 2, 'A new provider generation should refresh the catalog');
+  await page.locator('#profile').click();
+  await page.getByRole('button', { name: 'Sair da conta' }).click();
+  await page.waitForFunction(() => localStorage.getItem('seven.tv.mobile.library.v1') === null);
+});

@@ -12,6 +12,7 @@ async function fixture(t,overrides={}){
 }
 test('provider routes require authenticated session and same-origin login',async t=>{
  const request=await fixture(t);assert.equal((await request('/api/provider/catalog')).status,401);
+ assert.deepEqual(await (await request('/api/provider/me',{headers:{Cookie:'owner'}})).json(),{state:'ready',total:1,libraryId:'owner',generation:'generation'});
  assert.equal((await request('/api/provider/login',{method:'POST',headers:{Origin:'https://forged.test','Content-Type':'application/json'},body:'{}'})).status,403);
  const r=await request('/api/provider/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'demo',password:'pass'})});
  assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/HttpOnly/);assert.doesNotMatch(await r.text(),/pass|private/);
@@ -57,7 +58,7 @@ test('artwork is authenticated and an artwork 403 never excludes playable conten
  assert.equal((await request('/api/provider/items/'+id+'/art')).status,401);
  const missing=await request('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(missing.status,404);assert.equal(excluded,0);
  const ok=await fixture(t,{store,artwork:{get:async()=>({body:Buffer.from([1,2,3]),type:'image/png'})}});
- const r=await ok('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'private, no-store');assert.equal((await r.arrayBuffer()).byteLength,3);
+ const r=await ok('/api/provider/items/'+id+'/art',{headers:{Cookie:'owner'}});assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'image/png');assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'private, max-age=86400');assert.equal(r.headers.get('vary'),'Cookie');assert.equal((await r.arrayBuffer()).byteLength,3);
  assert.equal((await ok('/api/provider/items/'+id+'/art',{method:'HEAD',headers:{Cookie:'owner'}})).status,200);
 });
 

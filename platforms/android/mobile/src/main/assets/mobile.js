@@ -77,6 +77,86 @@
   let previous = 'home';
   let continueItems = [];
   let historyRevision = 0;
+  const libraryStorageKey = 'seven.tv.mobile.library.v1';
+  let library = null;
+  let libraryCheck;
+  let lastHomeSignature = '';
+
+  function forgetLibrary() {
+    library = null;
+    lastHomeSignature = '';
+    try { localStorage.removeItem(libraryStorageKey); } catch {}
+  }
+  function identifyLibrary(me) {
+    if (typeof me?.libraryId !== 'string' || typeof me?.generation !== 'string') {
+      library = null;
+      return false;
+    }
+    const changed = library?.owner !== me.libraryId || library?.generation !== me.generation;
+    if (changed) {
+      let stored;
+      try { stored = JSON.parse(localStorage.getItem(libraryStorageKey)); } catch {}
+      library = stored?.owner === me.libraryId && stored?.generation === me.generation &&
+        stored.entries && typeof stored.entries === 'object' && Array.isArray(stored.order)
+        ? stored : { owner: me.libraryId, generation: me.generation, entries: {}, order: [] };
+      if (stored && (stored.owner !== me.libraryId || stored.generation !== me.generation))
+        try { localStorage.removeItem(libraryStorageKey); } catch {}
+    }
+    return changed;
+  }
+  function cached(url) {
+    return library?.entries[url] || null;
+  }
+  function remember(url, data) {
+    if (!library || data.state !== 'ready') return;
+    library.entries[url] = data;
+    library.order = library.order.filter((key) => key !== url);
+    library.order.push(url);
+    while (library.order.length > 16) delete library.entries[library.order.shift()];
+    try {
+      let value = JSON.stringify(library);
+      while (value.length > 1200000 && library.order.length > 1) {
+        delete library.entries[library.order.shift()];
+        value = JSON.stringify(library);
+      }
+      localStorage.setItem(libraryStorageKey, value);
+    } catch { /* Storage is optional; keep the current page in memory. */ }
+  }
+  function invalidateLibrary() {
+    if (!library) return;
+    library.entries = {};
+    library.order = [];
+    try { localStorage.removeItem(libraryStorageKey); } catch {}
+  }
+  function forgetCachedPage(url) {
+    if (!library) return;
+    delete library.entries[url];
+    library.order = library.order.filter((key) => key !== url);
+    try { localStorage.setItem(libraryStorageKey, JSON.stringify(library)); } catch {}
+  }
+  async function checkLibrary() {
+    clearTimeout(libraryCheck);
+    if (!active) return;
+    let delay = 60000;
+    try {
+      const me = await api('/api/provider/me');
+      delay = me.state === 'loading' ? 10000 : delay;
+      const ownerChanged = library && library.owner !== me.libraryId;
+      if (identifyLibrary(me)) {
+        ++loadId;
+        if (ownerChanged) {
+          $('#home').replaceChildren();
+          $('#grid').replaceChildren();
+        }
+        if (view === 'home') home(true);
+        else catalog();
+      }
+    } catch { delay = 15000; }
+    if (active) libraryCheck = setTimeout(checkLibrary, delay);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (active && !document.hidden) checkLibrary();
+  });
 
   function notify(message) {
     $('#toast').textContent = message;
@@ -104,6 +184,8 @@
       if (response.status === 401 && active) {
         active = false;
         clearTimeout(poll);
+        clearTimeout(libraryCheck);
+        forgetLibrary();
         await session.clear();
         location.reload();
       }
@@ -124,6 +206,8 @@
     notify,
     refresh() {
       if (!active) return;
+      // Watch progress changes even when the provider catalog has not changed.
+      forgetCachedPage('/api/provider/home');
       if (view === 'home') return home(true);
       const revision = ++historyRevision;
       api('/api/provider/home')
@@ -164,12 +248,14 @@
     $('#boot').hidden = true;
     $('#access').hidden = false;
   }
-  function enter() {
+  function enter(me) {
     send({ op: 'flush' });
+    identifyLibrary(me);
     active = true;
     $('#boot').hidden = $('#access').hidden = true;
     $('#app').hidden = false;
     navigate('home');
+    libraryCheck = setTimeout(checkLibrary, 60000);
   }
   async function boot() {
     $('#offline').hidden = true;
@@ -178,10 +264,11 @@
       const config = await api('/api/auth/readiness');
       if (!config.loginEnabled || !config.providerLoginEnabled) throw Error('readiness');
       const me = await request('/api/provider/me');
-      if (me.ok) return enter();
+      if (me.ok) return enter(me.json());
       if (me.status !== 401) throw Error('network');
       if (await session.resume(request)) {
-        if ((await request('/api/provider/me')).ok) return enter();
+        const resumed = await request('/api/provider/me');
+        if (resumed.ok) return enter(resumed.json());
       }
       loginForm(config);
     } catch {
@@ -223,8 +310,8 @@
       );
       $('#password').value = '';
       await session.save(key, data.ticket);
-      await api('/api/provider/me');
-      enter();
+      const me = await api('/api/provider/me');
+      enter(me);
     } catch (error) {
       $('#login-error').textContent =
         error.status === 401
@@ -251,9 +338,12 @@
       img.alt = '';
       img.loading = eager ? 'eager' : 'lazy';
       img.decoding = 'async';
-      img.onload = () => box.classList.add('visible');
+      img.onload = () => {
+        if (img.naturalWidth > 0) box.classList.add('visible');
+        else img.remove();
+      };
       img.onerror = () => img.remove();
-      img.src = item.artwork;
+      img.src = item.artwork + (library?.generation ? '?v=' + encodeURIComponent(library.generation) : '');
       box.append(img);
     }
     return box;
@@ -308,7 +398,7 @@
       );
     return node;
   }
-  function row(title, items, target) {
+  function row(title, items, target, container = $('#home')) {
     if (!items?.length) return;
     const section = el('section', 'row');
     if (!target) section.id = 'continue';
@@ -323,9 +413,9 @@
     const track = el('div', 'rail');
     for (const item of items) track.append(card(item, !target));
     section.append(heading, track);
-    $('#home').append(section);
+    container.append(section);
   }
-  function spotlight(data, oldSlide) {
+  function spotlight(data, oldSlide, container = $('#home')) {
     const slides = [];
     for (let n = 0; n < 5; n++) {
       for (const item of [data.movies[n], data.series[n]]) if (item) slides.push(item);
@@ -368,10 +458,12 @@
       [...dots.children].forEach((dot, i) => dot.setAttribute('aria-pressed', String(i === index)));
     };
     track.onscroll = select;
-    $('#home').append(track);
-    if (dots.children.length > 1) $('#home').append(dots);
-    track.scrollLeft = oldSlide;
-    select();
+    container.append(track);
+    if (dots.children.length > 1) container.append(dots);
+    return () => {
+      track.scrollLeft = oldSlide;
+      select();
+    };
   }
   function loading() {
     const loader = el('div', 'video-loader');
@@ -388,21 +480,31 @@
     const epoch = ++loadId;
     ++historyRevision;
     clearTimeout(poll);
-    if (!background) loading();
+    const key = '/api/provider/home';
+    const saved = cached(key);
+    if (!saved && !background && !$('#home').childElementCount) loading();
     try {
-      const data = await api('/api/provider/home');
+      const data = saved || await api(key);
       if (epoch !== loadId) return;
       if (data.state === 'error' && !data.total) throw Error('catalog');
+      if (!saved) remember(key, data);
+      const signature = JSON.stringify(data);
+      if (background && $('#home').childElementCount && signature === lastHomeSignature) return;
       const oldSlide = $('.highlights')?.scrollLeft || 0;
       const offsets = [...document.querySelectorAll('.rail')].map((node) => node.scrollLeft);
       continueItems = data.continueWatching || [];
-      $('#home').replaceChildren();
+      const previous = $('#home');
+      const ready = document.createElement('div');
+      ready.id = 'home';
+      const restoreSlide = spotlight(data, oldSlide, ready);
+      row('Continuar assistindo', continueItems, null, ready);
+      row('Canais ao vivo', data.channels, 'live', ready);
+      row('Filmes em destaque', data.movies, 'movies', ready);
+      row('Séries em destaque', data.series, 'series', ready);
+      previous.replaceWith(ready);
       $('#status').replaceChildren();
-      spotlight(data, oldSlide);
-      row('Continuar assistindo', continueItems);
-      row('Canais ao vivo', data.channels, 'live');
-      row('Filmes em destaque', data.movies, 'movies');
-      row('Séries em destaque', data.series, 'series');
+      restoreSlide?.();
+      lastHomeSignature = signature;
       document.querySelectorAll('.rail').forEach((node, i) => {
         node.scrollLeft = offsets[i] || 0;
       });
@@ -411,14 +513,13 @@
         poll = setTimeout(() => home(true), data.total ? 10000 : 2000);
       } else if (!$('#home').childElementCount) $('#status').textContent = 'Nenhum título disponível.';
     } catch {
-      if (epoch === loadId) problem($('#status'), () => home(true));
+      if (epoch === loadId && !$('#home').childElementCount) problem($('#status'), () => home(true));
     }
   }
 
   async function catalog(cursor = '') {
     const epoch = ++loadId;
     clearTimeout(poll);
-    if (!cursor) $('#grid').replaceChildren();
     const query = view === 'search' ? $('#query').value.trim() : '';
     if (view === 'search' && !query) {
       $('#status').textContent = 'Digite o nome do que quer assistir.';
@@ -436,11 +537,14 @@
       groupSeries: '1',
       groups: groups ? '1' : '0',
     });
-    loading();
+    const key = '/api/provider/catalog?' + params;
+    const saved = cached(key);
+    if (!saved && !cursor && !$('#grid').childElementCount) loading();
     try {
-      const data = await api('/api/provider/catalog?' + params);
+      const data = saved || await api(key);
       if (epoch !== loadId) return;
       if (data.state === 'error' && !data.items.length) throw Error('catalog');
+      if (!saved) remember(key, data);
       if (groups) {
         $('#category').replaceChildren(new Option('Todas as categorias', ''));
         for (const group of data.groups || []) {
@@ -450,15 +554,18 @@
       }
       const grid = $('#grid');
       grid.classList.toggle('channels', kind === 'live');
+      const cards = document.createDocumentFragment();
       for (const item of data.items) {
         if (kind === 'live') {
           const entry = el('div', 'station');
           const info = button('icon', '', 'info', () => details(item));
           info.setAttribute('aria-label', 'Informações de ' + item.title);
           entry.append(card(item), info);
-          grid.append(entry);
-        } else grid.append(card(item));
+          cards.append(entry);
+        } else cards.append(card(item));
       }
+      if (cursor) grid.append(cards);
+      else grid.replaceChildren(cards);
       $('#status').replaceChildren();
       if (data.next)
         $('#status').append(button('secondary', 'Mostrar mais', 'down', () => catalog(data.next)));
@@ -484,8 +591,10 @@
     clearTimeout(typing);
     clearTimeout(poll);
     $('#query').value = '';
-    $('#home').replaceChildren();
-    $('#grid').replaceChildren();
+    if (next !== 'home') {
+      $('#home').replaceChildren();
+      lastHomeSignature = '';
+    } else $('#grid').replaceChildren();
     $('#filters').hidden = next === 'home';
     $('#categories').hidden = true;
     $('#heading').textContent = next === 'favorites' ? 'Minha lista' : labels[next];
@@ -571,6 +680,8 @@
       active = false;
       ++loadId;
       clearTimeout(poll);
+      clearTimeout(libraryCheck);
+      forgetLibrary();
       await Promise.all([session.clear(), api('/api/provider/logout', {}, 6000).catch(() => {})]);
       send({ op: 'clear' });
     });
@@ -587,6 +698,7 @@
         toggle.disabled = true;
         try {
           await api(itemPath(item) + '/save', { collection: key, enabled });
+          invalidateLibrary();
           toggle.setAttribute('aria-pressed', String(enabled));
           item[prop] = enabled;
           if (view === key) catalog();
@@ -679,12 +791,14 @@
     let revision = 0;
     async function load(season = '', cursor = '') {
       const task = ++revision;
-      if (!cursor) episodes.replaceChildren();
-      more.replaceChildren(el('div', 'video-loader'));
+      const params = new URLSearchParams({ season, cursor });
+      const key = itemPath(item) + '/episodes?' + params;
+      const saved = cached(key);
+      if (!saved) more.replaceChildren(el('div', 'video-loader'));
       try {
-        const params = new URLSearchParams({ season, cursor });
-        const data = await api(itemPath(item) + '/episodes?' + params);
+        const data = saved || await api(key);
         if (epoch !== sheetId || task !== revision) return;
+        if (!saved) remember(key, { ...data, state: 'ready' });
         if (!season && !cursor && data.seasons?.length) {
           const options = data.seasons;
           for (const row of options)
@@ -709,14 +823,17 @@
             player.play(first);
           }
         }
+        const ready = document.createDocumentFragment();
         for (const ep of data.items) {
           const epButton = button('episode', '', 'play', () => player.play(ep));
           const copy = el('span');
           copy.append(el('strong', '', ep.episode == null ? ep.title : 'Episódio ' + ep.episode));
           if (ep.id === resume?.id) copy.append(el('small', '', 'Continuar em ' + time(resume.resumeAt)));
           epButton.append(copy, icon('more'));
-          episodes.append(epButton);
+          ready.append(epButton);
         }
+        if (cursor) episodes.append(ready);
+        else episodes.replaceChildren(ready);
         more.replaceChildren();
         if (data.next)
           more.append(button('secondary', 'Mais episódios', 'down', () => load(season, data.next)));
