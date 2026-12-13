@@ -28,6 +28,8 @@ const episode = title(4, 'series', 'Estação Sul S01 E01', {
   season: 1,
   episode: 1,
 });
+const second = title(5, 'series', 'Estação Sul S01 E02', { seriesTitle: series.title, season: 1, episode: 2 });
+const finale = title(6, 'series', 'Estação Sul S02 E01', { seriesTitle: series.title, season: 2, episode: 1 });
 const home = {
   state: 'ready',
   movies: [movie],
@@ -47,6 +49,7 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   });
   const errors = [],
     plays = [],
+    completed = [],
     queries = [];
   page.on('pageerror', (error) => {
     errors.push(error);
@@ -107,14 +110,20 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
       return route.fulfill({ json: { items: [episode], seasons: [{ season: 1, count: 1 }] } });
     if (pathname.endsWith('/play')) {
       plays.push(pathname.split('/')[4]);
-      if (canPlay)
+      if (canPlay) {
+        const id = plays.at(-1);
+        const nextEpisode = id === episode.id ? second : id === second.id ? finale : null;
         return route.fulfill({
-          json: { type: 'mp4', url: '/api/provider/items/' + plays.at(-1) + '/media', resumeAt: 0 },
+          json: { type: 'mp4', url: '/api/provider/items/' + id + '/media', resumeAt: id === second.id ? 8 : 0, nextEpisode },
         });
+      }
       return route.fulfill({ status: 502, json: { code: 'play_destination' } });
     }
     if (pathname.endsWith('/media')) return route.fulfill({ body: clip, contentType: 'video/mp4' });
-    if (pathname.endsWith('/progress')) return route.fulfill({ json: { ok: true } });
+    if (pathname.endsWith('/progress')) {
+      if (route.request().postDataJSON().completed) completed.push(pathname.split('/')[4]);
+      return route.fulfill({ json: { ok: true } });
+    }
     return route.fulfill({ status: 404, body: '' });
   });
   const visible = (selector) => page.locator(selector).first().waitFor({ state: 'visible' });
@@ -200,6 +209,22 @@ test('TV library, focus, recovery and remote selection on a simulated device', a
   await page.waitForFunction(() => document.getElementById('video').paused);
   await key(13);
   await page.waitForFunction(() => !document.getElementById('video').paused);
+  // Real video end events, including a new season and a previously watched successor.
+  const beforeAuto = plays.length;
+  const finishVideo = () => page.locator('#video').evaluate((v) => { v.playbackRate = 12; });
+  for (const successor of [second, finale]) {
+    await finishVideo();
+    await page.waitForFunction((name) => {
+      const v = document.querySelector('#video');
+      return document.querySelector('#player-title').textContent === name &&
+        !v.paused && v.currentTime > 0 && v.currentTime < 5;
+    }, successor.title);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
+  }
+  await finishVideo();
+  await page.waitForFunction(() => document.querySelector('#video').ended);
+  assert.deepEqual(plays.slice(beforeAuto), [second.id, finale.id]);
+  assert.deepEqual([...new Set(completed)].slice(0, 2), [episode.id, second.id]);
   await key(461);
   canPlay = false;
   await click('#vod-list');
