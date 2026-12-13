@@ -58,6 +58,7 @@
     'vod-grid',
     'vod-list',
     'video-stage',
+    'video-loader',
     'live-controls',
     'live-stop',
     'live-mute',
@@ -589,7 +590,11 @@
       event.stopPropagation();
     }
   }
+  function showVideoLoader(visible) {
+    nodes['video-loader'].hidden = !visible;
+  }
   function closePlayer() {
+    showVideoLoader(false);
     var saved = playProgress ? playProgress.close() : Promise.resolve();
     playProgress = null;
     playingItem = null;
@@ -692,6 +697,7 @@
     resetLiveMonitoring();
     renderLiveState('interrupted');
     exitLiveFullscreen();
+    showVideoLoader(false);
     nodes['player-status'].textContent = message;
     retry.hidden = false;
     retry.onclick = function () {
@@ -702,6 +708,7 @@
   }
   function showVodRetry(item, button, fromStart, sequence) {
     if (sequence !== playSequence || !vodActive()) return;
+    showVideoLoader(false);
     var retry = nodes['vod-retry'],
       alreadyVisible = !retry.hidden;
     retry.hidden = false;
@@ -747,6 +754,7 @@
     lastFocus = button;
     playingItem = item;
     nodes['player-panel'].hidden = false;
+    showVideoLoader(true);
     nodes['preview-placeholder'].hidden = true;
     nodes['player-panel'].scrollTop = 0;
     nodes['player-title'].textContent = item.title;
@@ -866,11 +874,14 @@
                 play(successor, button, true);
                 return;
               }
+              if (state.phase !== lastPhase) {
+                showVideoLoader(['loading', 'buffering', 'recovering'].indexOf(state.phase) !== -1);
+              }
               lastPhase = state.phase;
               var messages = {
                 loading: '',
-                buffering: 'Carregando vídeo…',
-                recovering: 'Reconectando…',
+                buffering: '',
+                recovering: '',
                 playing: '',
                 paused: '',
                 gesture: 'Pressione OK em Reproduzir para começar.',
@@ -996,8 +1007,11 @@
           if (document.activeElement === nodes['close-player']) nodes['vod-toggle'].focus();
           vod.start();
         } else {
-          nodes['player-status'].textContent = 'Pressione reproduzir para começar.';
-          playVideo(nodes.video);
+          playVideo(nodes.video, function () {
+            if (sequence !== playSequence) return;
+            showVideoLoader(false);
+            nodes['player-status'].textContent = 'Pressione reproduzir para começar.';
+          });
         }
       })
       .catch(function (error) {
@@ -1183,6 +1197,12 @@
   });
   document.addEventListener('fullscreenchange', syncFullscreen);
   document.addEventListener('webkitfullscreenchange', syncFullscreen);
+  ['waiting', 'playing', 'pause', 'ended', 'error'].forEach(function (event) {
+    nodes.video.addEventListener(event, function () {
+      if (!liveActive() || nodes.video.hidden) return;
+      showVideoLoader(event === 'waiting' && !nodes.video.paused && nodes['vod-retry'].hidden);
+    });
+  });
   nodes.video.addEventListener('playing', function () {
     if (liveActive() && !nodes.video.hidden) {
       nodes['player-status'].textContent = '';

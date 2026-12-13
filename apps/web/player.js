@@ -1,5 +1,6 @@
 (function(){'use strict';
 var params=new URLSearchParams(location.search),id=params.get('id'),video=document.getElementById('video'),status=document.getElementById('status'),restart=document.getElementById('restart'),resume=document.getElementById('resume'),nextButton=document.getElementById('next-episode'),auto=document.getElementById('auto-next'),audio=document.getElementById('audio'),subtitles=document.getElementById('subtitles'),base,last=-1,ready=false,duration=0,position=0,next=null,profileId='';
+var loader=document.getElementById('video-loader');
 var uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 if(!id||!uuid.test(id)){status.textContent='Título inválido.';return}
 base='/api/playback/'+id;
@@ -42,8 +43,12 @@ fetch(base+'/info',{credentials:'same-origin',cache:'no-store'}).then(function(r
  document.getElementById('title').textContent=item.title;
  if(item.next&&item.next.id!==id&&uuid.test(item.next.id)){next=item.next;nextButton.hidden=false;nextButton.textContent='Próximo episódio: '+next.title;document.getElementById('auto-label').hidden=false}
  loadSubtitles(Array.isArray(item.subtitles)?item.subtitles:[]);
- status.textContent='Carregando vídeo...';video.hidden=false;video.src=base+'/media';
+ status.textContent='';loader.hidden=false;video.hidden=false;video.src=base+'/media';
 }).catch(function(e){status.textContent=e.message==='401'?'Entre novamente na sua conta.':'Conteúdo não autorizado ou indisponível.'});
+video.addEventListener('waiting',function(){if(!video.paused)loader.hidden=false});
+['loadedmetadata','playing','pause','error','ended'].forEach(function(name){
+ video.addEventListener(name,function(){loader.hidden=true});
+});
 video.addEventListener('loadedmetadata',function(){
  if(!Number.isFinite(video.duration)||video.duration<=0||!duration)return;
  ready=true;loadAudio();status.textContent='Selecione uma opção ou use os controles do player.';restart.hidden=false;
