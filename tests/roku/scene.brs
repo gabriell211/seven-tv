@@ -26,7 +26,24 @@ function stepTest(phase as Integer) as Boolean
         m.format = "mp4"
         playbackFailure()
     else if phase = 5
-        if not m.converted then return false
+        if m.testAdvance = invalid
+            if not m.converted then return false
+            m.testAdvance = true
+            m.started = true
+            m.format = "hls"
+            m.stopPath = "/api/provider/streams/" + m.playingItem.id + "/stop"
+            m.nextEpisode = {id:"32345678-1234-1234-1234-123456789012",kind:"series",title:"Capítulo 3",seriesTitle:"Minha Série",season:2,episode:1}
+            finishEpisode()
+            if m.operation <> "provider-stop" then print "FAIL release before autoplay"
+            return false
+        end if
+        if m.playingItem.title <> "Capítulo 3" or not m.fromStart or m.nextEpisode <> invalid then return false
+        if m.operation <> "provider-play" then return false
+        content = playbackContent({type:"mp4",url:"/media",resumeAt:20})
+        if content.PlayStart = 20 then return false
+        m.nextEpisode = {id:"42345678-1234-1234-1234-123456789012"}
+        endPlayback(false)
+        if m.nextEpisode <> invalid then return false
         chooseNavigation(11)
     else if phase = 6
         if m.token <> "" or not m.menu.visible then return false

@@ -711,6 +711,17 @@
     showVodControls();
     if (!alreadyVisible) retry.focus();
   }
+  function isNextEpisode(item, next) {
+    return item.kind === 'series' && !!next && next.kind === 'series' &&
+      typeof next.id === 'string' && next.id !== item.id &&
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(next.id) &&
+      typeof next.title === 'string' && !!next.title &&
+      typeof next.seriesTitle === 'string' && !!next.seriesTitle &&
+      (!item.seriesTitle || next.seriesTitle === item.seriesTitle) &&
+      Number.isInteger(next.season) && Number.isInteger(next.episode) &&
+      (!Number.isInteger(item.season) || !Number.isInteger(item.episode) ||
+        next.season > item.season || (next.season === item.season && next.episode > item.episode));
+  }
   function nextAttempt() {
     var bytes = new Uint8Array(12);
     if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
@@ -825,7 +836,9 @@
           // Dispose the native player before requesting a new connection.
           play(item, button, fromStart, attempt);
         }
-        var lastPhase = '';
+        var lastPhase = '',
+          started = false,
+          nextEpisode = isNextEpisode(item, data.nextEpisode) ? data.nextEpisode : null;
         nodes.video.preload = isLive ? 'metadata' : 'auto';
         nodes['buffer-info'].hidden = isLive;
         if (!isLive)
@@ -843,6 +856,15 @@
               if (state.phase === 'gesture' && lastPhase !== 'gesture') {
                 showVodControls();
                 nodes['vod-toggle'].focus();
+              }
+              if (state.phase === 'playing') started = true;
+              // Native webOS can signal the end through both the timer and the media event.
+              if (state.phase === 'ended' && started && nextEpisode && nodes.video.ended &&
+                  !nodes.video.error && !playbackFailure && nodes['vod-retry'].hidden) {
+                var successor = nextEpisode;
+                nextEpisode = null;
+                play(successor, button, true);
+                return;
               }
               lastPhase = state.phase;
               var messages = {

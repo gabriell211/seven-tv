@@ -136,3 +136,34 @@ test('first batches are playable only by the importing account and roll back on 
  })()),/Stale import|credentials changed/);
  assert.equal(await store.find(other),null);assert.equal((await store.find(changed)).total,0);
 });
+
+test('autoplay skips duplicates, exclusions and other accounts across pages and seasons', {skip:!connectionString}, async t=>{
+ const {Pool}=require('../../backend/node_modules/pg');
+ const {createVault}=require('../../backend/provider/vault.cjs');
+ const {createProviderStore}=require('../../backend/provider/store.cjs');
+ assert.match(new URL(connectionString).pathname,/^\/seven_tv_test(?:_[a-z0-9]+)?$/);
+ const pool=new Pool({connectionString,max:3});t.after(()=>pool.end());
+ const store=createProviderStore(pool,createVault(randomBytes(32)));
+ const a=randomUUID(),b=randomUUID(),credentials={username:'demo',password:'private'};
+ const cookie=await store.issue(a,credentials);await store.issue(b,credentials);
+ const make=(season,episode,seriesTitle='Sul')=>({
+   title:seriesTitle+' S'+season+' E'+episode,kind:'series',category:'Séries',extension:'mp4',
+   url:'https://media.test/series/private/'+randomUUID()+'.mp4',seriesTitle,season,episode
+ });
+ const catalog=Array.from({length:41},(_,i)=>make(1,i+1));
+ await store.import(a,[...catalog,make(1,41),make(1,42),make(1,43,'Norte'),make(2,1),make(2,null)]);
+ await store.import(b,[make(1,43)]);
+ const owner=await store.find(cookie);
+ const page=await store.episodes(owner,'Sul');
+ const successor=async id=>(await store.item(owner,id,{includeNextEpisode:true})).nextEpisode;
+ const current=page.items[39];
+ assert.equal((await store.item(owner,current.id)).nextEpisode,undefined);
+ const next=await successor(current.id);
+ assert.deepEqual(next,{id:next.id,title:'Sul S1 E41',kind:'series',seriesTitle:'Sul',season:1,episode:41});
+ const hidden=await successor(next.id);
+ assert.equal(hidden.episode,42);
+ await pool.query('INSERT INTO seven_tv_provider_exclusions(account_id,item_id,status) VALUES ($1,$2,403)',[a,hidden.id]);
+ const season=await successor(next.id);
+ assert.equal(season.title,'Sul S2 E1');
+ assert.equal(await successor(season.id),null);
+});

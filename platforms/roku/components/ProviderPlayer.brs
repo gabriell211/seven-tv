@@ -1,6 +1,8 @@
-sub playItem(item as Object)
+sub playItem(item as Object, fromStart = false as Boolean)
     if not validItemId(item.id) then return
     m.playingItem = item
+    m.fromStart = fromStart
+    m.nextEpisode = invalid
     m.selectedId = item.id
     m.cancelPlay = false
     m.attempt = newAttempt()
@@ -34,6 +36,7 @@ sub playbackResult(result as Object, compatibility as Boolean)
         releaseStream()
         return
     end if
+    m.nextEpisode = episodeAfter(m.playingItem, data.nextEpisode)
     content = playbackContent(data)
     m.video.SetHttpAgent(mediaHttp())
     m.video.content = content
@@ -56,8 +59,22 @@ sub providerVideoState()
     else if state = "error"
         playbackFailure()
     else if state = "finished"
-        endPlayback(true)
+        finishEpisode()
     end if
+end sub
+
+sub finishEpisode()
+    if not m.started then m.nextEpisode = invalid
+    endPlayback(true)
+    ' MP4 has no stop request. HLS continues after the server releases the slot.
+    if not m.busy then playSuccessor()
+end sub
+
+sub playSuccessor()
+    episode = m.nextEpisode
+    m.nextEpisode = invalid
+    if episode = invalid or m.cancelPlay or m.pendingLink <> invalid then return
+    playItem(episode, true)
 end sub
 
 sub onVideoDeadline()
@@ -93,6 +110,7 @@ sub releaseStream()
 end sub
 
 sub endPlayback(completed as Boolean)
+    if not completed then m.nextEpisode = invalid
     savePosition(completed)
     detachVideo()
     releaseStream()
@@ -130,7 +148,7 @@ function playbackContent(data as Object) as Object
     content.HttpCookies = ["dom=" + Mid(m.origin, 9) + ";path=/;name=__Host-seven_tv_provider;val=" + m.token + ";"]
     if data.type = "mp4"
         content.url = content.url + "?attempt=" + m.attempt
-        if data.resumeAt <> invalid and data.resumeAt >= 5 then content.PlayStart = Int(data.resumeAt)
+        if not m.fromStart and data.resumeAt <> invalid and data.resumeAt >= 5 then content.PlayStart = Int(data.resumeAt)
     end if
     return content
 end function

@@ -38,6 +38,8 @@ sub providerInit()
     m.stopPath = ""
     m.selectedId = ""
     m.playingItem = invalid
+    m.nextEpisode = invalid
+    m.fromStart = false
     m.channelList.content = invalid
     m.video.SetHttpAgent(CreateObject("roHttpAgent"))
     m.grid.SetHttpAgent(CreateObject("roHttpAgent"))
@@ -203,6 +205,8 @@ sub providerResult(result as Object, operation as String)
         else
             setNotice("Não foi possível salvar.")
         end if
+    else if operation = "provider-stop"
+        playSuccessor()
     else if operation = "provider-play" or operation = "provider-compat"
         playbackResult(result, operation = "provider-compat")
     end if

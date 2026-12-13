@@ -39,5 +39,16 @@ sub Main()
     expect(not shouldConvert("mp4",true,false,false), "do not restart a playing film")
     expect(not shouldConvert("hls",false,false,true), "no live conversion")
     expect(canSavePosition(8,10) and not canSavePosition(20,10) and not canSavePosition(0,0), "bookmark bounds")
+    current = {id:id,kind:"series",seriesTitle:"Sul",season:1,episode:40}
+    candidate = {id:"32345678-1234-1234-1234-123456789012",kind:"series",title:"Sul 2",seriesTitle:"Sul",season:2,episode:1}
+    expect(episodeAfter(current,candidate) <> invalid, "next season")
+    expect(episodeAfter(current,invalid) = invalid, "last episode")
+    expect(episodeAfter({kind:"movies",id:id},candidate) = invalid, "movie")
+    expect(episodeAfter({kind:"series",id:id},candidate) <> invalid, "launch by ID")
+    candidate.seriesTitle = "Norte"
+    expect(episodeAfter(current,candidate) = invalid, "unrelated series")
+    candidate.seriesTitle = "Sul"
+    candidate.season = 1
+    expect(episodeAfter(current,candidate) = invalid, "no loop")
     print "ROKU_PROTOCOL_OK"
 end sub

@@ -69,7 +69,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     return send(res,404,{error:'Transmissão indisponível'});
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
-    const item=await store.item(account,parts[4]);if(!item)return send(res,404,{error:'Título indisponível'});
+    const item=await store.item(account,parts[4],{includeNextEpisode:parts[5]==='play'&&req.method==='POST'});if(!item)return send(res,404,{error:'Título indisponível'});
     if(parts[5]==='epg'&&req.method==='GET'){if(item.kind!=='live')return send(res,404,{error:'Canal indisponível'});return send(res,200,metadata?.guide?await metadata.guide(account,item):{available:false,current:null,next:null})}
     if(parts[5]==='info'&&req.method==='GET')return send(res,200,{...(metadata?await metadata.get(account,item):{available:false}),favorite:!!item.favorite,listed:!!item.listed});
     if(parts[5]==='episodes'&&req.method==='GET'){
@@ -108,7 +108,8 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
       if(mode==='check')return send(res,415,{code:'format'});
      }
      const result=await startVideo({account,item,mode,hls,network,res});
-     return send(res,200,{title:item.title,...result,favorite:!!item.favorite,listed:!!item.listed});
+     return send(res,200,{title:item.title,...result,favorite:!!item.favorite,listed:!!item.listed,
+      nextEpisode:item.kind==='series'?(item.nextEpisode??null):undefined});
     }
     if(parts[5]==='media'&&['GET','HEAD'].includes(req.method)){
      if(item.extension!=='mp4')return send(res,404,{error:'Formato indisponível'});
