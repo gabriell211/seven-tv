@@ -242,6 +242,27 @@ function createProviderStore(pool,vault){
    const urls=new Set();for(const row of rows){try{const url=vault.open(row.artwork_cipher,account.id+':'+row.id+':artwork');if(url!==item.artworkUrl)urls.add(url)}catch{}}
    return [...urls].slice(0,2);
   },
+  async liveAlternate(account,item){
+   if(item.kind!=='live'||item.extension!=='ts')return null;
+   const match=/^(.+) (HD\+|HD|UHD|FHD|SD)$/i.exec(item.title);
+   if(!match)return null;
+   const titles=['HD','HD+','SD','FHD','UHD'].filter(q=>q!==match[2].toUpperCase()).map(q=>match[1]+' '+q);
+   const {rows}=await pool.query(`SELECT alt.id,alt.url_cipher
+    FROM seven_tv_provider_items src
+    JOIN seven_tv_provider_items alt ON alt.account_id=src.account_id AND alt.generation=src.generation
+      AND alt.category=src.category AND alt.kind=src.kind AND alt.extension='ts' AND alt.id<>src.id
+    WHERE src.account_id=$1 AND src.generation=$2 AND src.id=$3 AND src.kind='live'
+      AND alt.title=ANY($4::text[])
+      AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e
+        WHERE e.account_id=src.account_id AND e.item_id IN (src.id,alt.id))
+    ORDER BY array_position($4::text[],alt.title),alt.id LIMIT 12`,[account.id,account.generation,item.id,titles]);
+   const origin=new URL(item.url).origin;
+   for(const row of rows){
+    const value=vault.open(row.url_cipher,account.id+':'+row.id);
+    if(value!==item.url&&new URL(value).origin===origin)return value;
+   }
+   return null;
+  },
   async item(account,id,{includeNextEpisode=false}={}){
    if(!UUID.test(id))return null;
    // Resolve the successor only for /play. A strict numeric pair skips alternate

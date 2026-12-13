@@ -522,6 +522,7 @@
     clearTimeout(poll);
     const query = view === 'search' ? $('#query').value.trim() : '';
     if (view === 'search' && !query) {
+      $('#grid').replaceChildren();
       $('#status').textContent = 'Digite o nome do que quer assistir.';
       return;
     }
@@ -645,6 +646,8 @@
     clearTimeout(typing);
     clearTimeout(poll);
     ++loadId;
+    if (!$('#query').value.trim()) return catalog();
+    $('#status').replaceChildren();
     typing = setTimeout(() => catalog(), 300);
   };
 

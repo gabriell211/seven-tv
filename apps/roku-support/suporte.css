@@ -1,0 +1,35 @@
+:root { color-scheme: dark; font: 100%/1.6 system-ui, sans-serif; color: #faf9ff; background: #0c0b17; }
+* { box-sizing: border-box; }
+body { margin: 0; background: radial-gradient(ellipse at 76% 5%,#291544,transparent 55%); min-height: 100vh; }
+header, main, footer { width: min(1080px, 90%); margin: auto; }
+header { display:flex; align-items:center; gap:.65rem; padding-block:1.45rem; font-size:1.5rem; font-weight:800; letter-spacing:-.04em; }
+main { padding-block: clamp(2rem,5vw,5rem); }
+h1, h2, p { margin: 0; }
+h1 { margin:.55rem 0 .9rem; font-size:clamp(2.25rem,5vw,4.25rem); line-height:1.07; letter-spacing:-.055em; }
+h2 { margin-bottom:1rem; font-size:1.3rem; letter-spacing:-.03em; }
+p { color:#c5c0da; }
+.tag { color:#c998ff; font-size:.79rem; letter-spacing:.14em; font-weight:750; }
+.panels { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(19rem,1fr); gap:clamp(2rem,6vw,6rem); margin-top:3rem; align-items:start; }
+details { border-top:1px solid #37324a; }
+details:last-child { border-bottom:1px solid #37324a; }
+summary { cursor:pointer; padding:1rem 0; font-weight:600; }
+summary::marker { color:#ba83ff; }
+details p { padding:.5rem 1.1rem 1.4rem; }
+aside { padding:clamp(1.25rem,2.5vw,2rem); border:1px solid #423462; border-radius:1.25rem; background:#1b162b; }
+a { display:block; padding:.65rem 0; font-weight:600; color:#d8bbff; text-underline-offset:.22em; overflow-wrap:anywhere; }
+aside p { margin-bottom:.75rem; }
+.note { margin:1rem 0 0; padding-top:1.1rem; border-top:1px solid #423462; font-size:.92rem; }
+footer { padding:1.25rem 0 2rem; font-size:.9rem; color:#aea5c5; }
+:focus-visible { outline:3px solid #d9bfff; outline-offset:4px; border-radius:.15rem; }
+@media(max-width: 780px) { .panels { grid-template-columns: minmax(0,1fr); } }
+
+footer nav { display:flex; flex-wrap:wrap; gap:0 1.4rem; margin-bottom:.65rem; }
+.document { max-width:48rem; padding-block:1.25rem 3rem; overflow-wrap:anywhere; }
+.document h1 { font-size:clamp(2.1rem,5vw,3.6rem); }
+.document h2 { margin:2rem 0 .55rem; line-height:1.3; }
+.document p + p { margin-top:.8rem; }
+.document a { display:inline; padding:0; }
+.document .back { display:inline-block; margin-bottom:2rem; }
+.document time { font-size:.94rem; color:#c6b8df; }
+.document .lead { margin:1.6rem 0; padding-left:1rem; border-left:3px solid #b579ff; color:#eee9ff; }
+.document strong { color:#fff; }

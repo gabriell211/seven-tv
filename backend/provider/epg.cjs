@@ -13,10 +13,19 @@ function parseGuide(payload,now=Date.now()){
  const programs=rows.slice(0,100).map(row=>{
   if(!row||typeof row!=='object')return null;
   const start=Number(row.start_timestamp)*1000,end=Number(row.stop_timestamp)*1000,name=title(row.title);
-  return name&&Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>0&&end>start&&end-start<=86400000?{title:name,start,end}:null;
+  return name&&Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>0&&end>start&&end<=8640000000000000&&end-start<=86400000?{title:name,start,end}:null;
  }).filter(Boolean).sort((a,b)=>a.start-b.start);
  const current=programs.find(p=>p.start<=now&&p.end>now)||null;
- const next=programs.find(p=>p.start>=(current?.end??now)&&p.start>now)||null;
- return {available:!!(current||next),current,next};
+ const upcoming=[];
+ let after=current?.end??now;
+ for(const program of programs){
+  if(program.start<after)continue;
+  upcoming.push(program);
+  after=program.end;
+  if(upcoming.length===8)break;
+ }
+ // Keep the single next entry for Roku and clients with an older guide.
+ const next=upcoming[0]??null;
+ return {available:!!(current||next),current,next,upcoming};
 }
 module.exports={parseGuide};

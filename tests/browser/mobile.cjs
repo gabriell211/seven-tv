@@ -289,10 +289,14 @@ test('Mobile filters, saves and plays the first episode of season one, including
   ]);
   await page.locator('#opening .close').tap();
   await page.locator('#search').tap();
+  assert.equal(await page.locator('#grid [data-id]').count(), 0);
   await page.fill('#query', 'Estação Sul');
   await page.locator('#grid ' + card(series)).waitFor();
   assert.equal(filters.at(-1).query, 'Estação Sul');
   assert.equal(filters.at(-1).groupSeries, '1');
+  await page.fill('#query', '');
+  assert.equal(await page.locator('#grid [data-id]').count(), 0);
+  assert.match(await page.locator('#status').innerText(), /Digite o nome/);
   assert.deepEqual(errors, []);
 });
 

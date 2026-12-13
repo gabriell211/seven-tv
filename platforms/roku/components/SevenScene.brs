@@ -31,6 +31,7 @@ sub init()
         m.status.text = "Configuração indisponível."
         return
     end if
+    initLaunch(config)
     m.origin = config.origin
     if m.origin = invalid or m.origin = ""
         m.status.text = "Endereço oficial ainda não configurado nesta versão."
@@ -81,7 +82,11 @@ sub startRequest(operation as String)
         m.task.series = m.series
         m.task.cursor = m.cursor
         if operation = "provider-episodes" and m.playFirst
-            m.task.selectedId = m.selected.id
+            if m.activeLink <> invalid
+                m.task.selectedId = m.activeLink.id
+            else
+                m.task.selectedId = m.selected.id
+            end if
             m.task.cursor = ""
             m.task.season = "1"
             if m.firstAvailable then m.task.season = ""
@@ -131,7 +136,7 @@ sub requestFinished()
     m.task = invalid
     if operation = "readiness"
         mode = readyMode(result)
-        if mode = "retry"
+        if mode = "retry" or (m.storeBuild and mode <> "provider")
             m.status.text = "Sem conexão. Vamos tentar novamente."
             retryLater("readiness")
             return
@@ -141,7 +146,7 @@ sub requestFinished()
         if mode = "provider"
             m.provider = true
             m.sources = loginOptions(result.data.providerSources)
-            providerInit()
+            providerInit(false)
             m.menu.visible = false
             m.top.findNode("subscriptionContact").visible = false
             startRequest("provider-session")
@@ -156,6 +161,7 @@ sub requestFinished()
     end if
     if m.provider
         providerResult(result, operation)
+        dispatchLaunch()
         return
     end if
     if operation = "start"

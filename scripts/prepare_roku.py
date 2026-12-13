@@ -34,3 +34,11 @@ def chunk(name, data):
 with zipfile.ZipFile(root/'dist'/'seven-tv-roku.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
     for path in files:
         archive.write(dest/path, path)
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--store', action='store_true', help='also build the unsigned store test ZIP with Inkscape')
+    if parser.parse_args().store:
+        from roku_store import build_store
+        build_store(files, origin)

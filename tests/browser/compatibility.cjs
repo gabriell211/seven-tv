@@ -21,79 +21,32 @@ const movie = {
   category: 'Filmes',
 };
 
-test('TV retries incompatible MP4 as HLS once and never transcodes an upstream denial', async (t) => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'seven-player-'));
-  const file = path.join(dir, 'sample.mp4');
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  execFileSync('ffmpeg', [
-    '-v',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    'testsrc2=size=320x180:rate=24',
-    '-f',
-    'lavfi',
-    '-i',
-    'sine=frequency=440',
-    '-t',
-    '6',
-    '-c:v',
-    'mpeg4',
-    '-q:v',
-    '4',
-    '-c:a',
-    'aac',
-    '-ac',
-    '6',
-    file,
-  ]);
-  const clip = await fs.readFile(file);
-  let denied = false,
-    opens = 0,
-    starts = 0,
-    attempts = 0,
-    stopped = 0;
-  const network = {
-    open: async (_, options) => {
-      opens++;
-      if (denied) throw new ProviderError('denied', 403);
-      const range = parseRange(options.range, clip.length);
-      const stream = Readable.from([range ? clip.subarray(range.start, range.end + 1) : clip]);
-      stream.statusCode = range ? 206 : 200;
-      stream.headers = {
-        'content-type': 'video/mp4',
-        'accept-ranges': 'bytes',
-        'content-length': String(range ? range.end - range.start + 1 : clip.length),
-      };
-      if (range)
-        stream.headers['content-range'] = 'bytes ' + range.start + '-' + range.end + '/' + clip.length;
-      return stream;
-    },
-  };
-  const hls = createProviderHls({ network, directory: dir, freeSpace: async () => 12 * 1024 ** 3 });
+async function playerFixture(t, dir, item, network, liveAlternate) {
+  const live = item.kind === 'live';
+  const calls = { attempts: 0, starts: 0, stopped: 0 };
+  const hls = createProviderHls({ network, liveAlternate, directory: dir, freeSpace: async () => 12 * 1024 ** 3 });
   const account = { id: 'test', sessionId: 'first', generation: 'data', state: 'ready', total: 1 };
   const store = {
     find: async () => account,
-    item: async () => ({ ...movie, url: 'https://private.test/movie' }),
+    item: async () => ({ ...item, url: 'https://private.test/' + item.kind }),
     home: async () => ({
-      movies: [movie],
+      movies: live ? [] : [item],
       series: [],
-      channels: [],
+      channels: live ? [item] : [],
       state: 'ready',
-      counts: { movies: 1, series: 0, live: 0 },
+      counts: { movies: live ? 0 : 1, series: 0, live: live ? 1 : 0 },
     }),
-    list: async () => ({ items: [movie], next: null }),
-    categoryCounts: async () => ({ groups: [{ category: 'Filmes', count: 1 }] }),
-    groups: async () => ['Filmes'],
+    list: async () => ({ items: [item], next: null }),
+    categoryCounts: async () => ({ groups: [{ category: item.category, count: 1 }] }),
+    groups: async () => [item.category],
     progress: async () => {},
   };
   let handle;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname.startsWith('/api/')) {
-      if (url.pathname.endsWith('/play') && url.searchParams.get('mode') === 'tv') attempts++;
-      if (url.pathname.endsWith('/stop')) stopped++;
+      if (url.pathname.endsWith('/play') && url.searchParams.get('mode') === 'tv') calls.attempts++;
+      if (url.pathname.endsWith('/stop')) calls.stopped++;
       return handle(req, res);
     }
     const name = path.basename(url.pathname);
@@ -124,7 +77,7 @@ test('TV retries incompatible MP4 as HLS once and never transcodes an upstream d
     hls: {
       ...hls,
       start: async (...args) => {
-        starts++;
+        calls.starts++;
         return hls.start(...args);
       },
     },
@@ -143,6 +96,57 @@ test('TV retries incompatible MP4 as HLS once and never transcodes an upstream d
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(15000);
+  return { page, origin, errors, calls };
+}
+
+test('TV retries incompatible MP4 as HLS once and never transcodes an upstream denial', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'seven-player-'));
+  const file = path.join(dir, 'sample.mp4');
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=320x180:rate=24',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440',
+    '-t',
+    '6',
+    '-c:v',
+    'mpeg4',
+    '-q:v',
+    '4',
+    '-c:a',
+    'aac',
+    '-ac',
+    '6',
+    file,
+  ]);
+  const clip = await fs.readFile(file);
+  let denied = false,
+    opens = 0;
+  const network = {
+    open: async (_, options) => {
+      opens++;
+      if (denied) throw new ProviderError('denied', 403);
+      const range = parseRange(options.range, clip.length);
+      const stream = Readable.from([range ? clip.subarray(range.start, range.end + 1) : clip]);
+      stream.statusCode = range ? 206 : 200;
+      stream.headers = {
+        'content-type': 'video/mp4',
+        'accept-ranges': 'bytes',
+        'content-length': String(range ? range.end - range.start + 1 : clip.length),
+      };
+      if (range)
+        stream.headers['content-range'] = 'bytes ' + range.start + '-' + range.end + '/' + clip.length;
+      return stream;
+    },
+  };
+  const { page, origin, errors, calls } = await playerFixture(t, dir, movie, network);
   // Exercise a TV with MediaSource but no built-in HLS demuxer.
   await page.addInitScript(() => {
     const native = HTMLMediaElement.prototype.canPlayType;
@@ -165,8 +169,7 @@ test('TV retries incompatible MP4 as HLS once and never transcodes an upstream d
     );
   } catch (e) {
     console.log({
-      attempts,
-      starts,
+      calls,
       opens,
       errors,
       media: await page.evaluate(() => {
@@ -185,20 +188,94 @@ test('TV retries incompatible MP4 as HLS once and never transcodes an upstream d
     });
     throw e;
   }
-  assert.equal(attempts, 1);
-  assert.equal(starts, 1);
+  assert.equal(calls.attempts, 1);
+  assert.equal(calls.starts, 1);
   const stopping = page.waitForResponse((r) => r.url().endsWith('/stop'));
   await page.keyboard.press('Escape');
   await stopping;
-  assert.equal(stopped, 1);
+  assert.equal(calls.stopped, 1);
   denied = true;
   const before = opens;
   await page.locator('.tv-card').first().click();
   await page.keyboard.press('Enter');
-  await page.locator('#vod-retry').waitFor();
+  await page.locator('#player-status:not(:empty)').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'vod-toggle');
   assert.match(await page.textContent('#player-status'), /fonte recusou/i);
-  assert.equal(attempts, 2);
-  assert.equal(starts, 1);
+  assert.equal(calls.attempts, 2);
+  assert.equal(calls.starts, 1);
   assert.equal(opens, before + 1);
+  assert.deepEqual(errors, []);
+});
+
+test('webOS recovers a missing rendition and a native failure in one HLS session', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'seven-live-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const clip = execFileSync('ffmpeg', [
+    '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24',
+    '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '32', '-c:v', 'libx264',
+    '-preset', 'ultrafast', '-threads', '1', '-g', '48', '-c:a', 'aac',
+    '-f', 'mpegts', 'pipe:1',
+  ], { maxBuffer: 16 * 1024 * 1024 });
+  const opened = [];
+  const channel = { ...movie, kind: 'live', title: 'Canal 7 HD', category: 'Canais', extension: 'ts' };
+  const { page, origin, errors, calls } = await playerFixture(t, dir, channel, {
+    open: async (url) => {
+      opened.push(url);
+      if (url.endsWith('/live')) throw new ProviderError('denied', 404);
+      return Object.assign(Readable.from([clip]), { statusCode: 200 });
+    },
+  }, async () => 'https://private.test/alternative');
+  await page.addInitScript(() => {
+    const native = HTMLMediaElement.prototype.canPlayType;
+    HTMLMediaElement.prototype.canPlayType = function (type) {
+      return /mpegurl/i.test(type) ? 'maybe' : native.call(this, type);
+    };
+  });
+  let nativeLoads = 0;
+  await page.route('**/index.m3u8', (route) => {
+    if (route.request().resourceType() === 'media') {
+      nativeLoads++;
+      return route.fulfill({ status: 415 });
+    }
+    return route.continue();
+  });
+  await page.goto(origin + '/tv.html');
+  await page.click('[data-nav=live]');
+  await page.locator('.channel-card').first().click();
+  await page.waitForFunction(() => {
+    const v = document.querySelector('video');
+    return v.currentSrc.startsWith('blob:') && v.videoWidth === 320 &&
+      v.currentTime > 0.5 && v.getVideoPlaybackQuality().totalVideoFrames > 0 &&
+      (v.webkitAudioDecodedByteCount === undefined || v.webkitAudioDecodedByteCount > 0);
+  }, null, { timeout: 30000 });
+  assert.ok(nativeLoads > 0);
+  assert.equal(calls.starts, 1);
+  assert.deepEqual(opened, ['https://private.test/live', 'https://private.test/alternative']);
+  assert.equal(await page.locator('#vod-retry, #close-player').count(), 0);
+  assert.equal(await page.isVisible('#video-loader'), false);
+  // Simulate a lost server job. The current player must stay full-screen while it reconnects.
+  await page.click('#live-fullscreen');
+  const expanded = () => document.fullscreenElement || document.querySelector('.live-expanded');
+  await page.waitForFunction(expanded);
+  await page.route('**/status', (route) => route.fulfill({ status: 404, json: { state: 'unavailable' } }), { times: 1 });
+  await page.waitForResponse((r) => r.url().endsWith('/stop'));
+  await page.waitForResponse((r) => r.url().endsWith('/play'));
+  await page.waitForFunction(() => {
+    const v = document.querySelector('video');
+    return v.currentTime > 0.5 && v.videoWidth === 320 && !v.paused;
+  }, null, { timeout: 20000 });
+  assert.ok(await page.evaluate(() => !!(document.fullscreenElement || document.querySelector('.live-expanded'))));
+  assert.equal(calls.starts, 2);
+  assert.equal(calls.stopped, 1);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.live-expanded'));
+  await page.locator('.channel-card:focus').waitFor();
+  assert.equal(calls.stopped, 1);
+  assert.equal(await page.evaluate(() => document.querySelector('video').paused), false);
+  const stopping = page.waitForResponse((r) => r.url().endsWith('/stop'));
+  await page.keyboard.press('Escape');
+  await stopping;
+  assert.equal(await page.isHidden('#player-panel'), true);
+  assert.equal(calls.stopped, 2);
   assert.deepEqual(errors, []);
 });

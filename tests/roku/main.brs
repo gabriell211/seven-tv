@@ -9,7 +9,7 @@ sub Main()
         msg = wait(200,port)
         if scene.callFunc("stepTest",phase)
             phase = phase + 1
-            if phase = 7
+            if phase = 8
                 print "ROKU_SCENE_OK"
                 return
             end if

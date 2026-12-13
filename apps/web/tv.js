@@ -41,10 +41,8 @@
     'player-panel',
     'player-title',
     'player-status',
-    'vod-retry',
     'buffer-info',
     'video',
-    'close-player',
     'logout',
     'live-list',
     'live-grid',
@@ -81,6 +79,7 @@
     'vod-seek',
     'vod-duration',
     'vod-rewind',
+    'vod-stop',
     'vod-toggle',
     'vod-forward',
     'vod-next-episode',
@@ -92,11 +91,6 @@
     nodes[id] = document.getElementById(id);
   });
   var lgWebOS = /webOS|web0s|NetCast/i.test(navigator.userAgent || '');
-  function nativeHls(video) {
-    return !!(
-      video.canPlayType('application/vnd.apple.mpegurl') || video.canPlayType('application/x-mpegURL')
-    );
-  }
   function hasHlsEngine() {
     try {
       return !!(window.Hls && window.Hls.isSupported());
@@ -104,7 +98,7 @@
       return false;
     }
   }
-  function vodMode(type) {
+  function playbackMode(type) {
     return window.SevenTVVodBuffer.playbackMode(nodes.video, navigator.userAgent, type, hasHlsEngine());
   }
   var engines = {
@@ -112,7 +106,7 @@
     mse: 'Modo de compatibilidade',
     unsupported: 'Indisponível neste navegador',
   };
-  document.getElementById('vod-engine').textContent = 'HLS · ' + engines[vodMode('hls').engine];
+  document.getElementById('vod-engine').textContent = 'HLS · ' + engines[playbackMode('hls').engine];
   function playVideo(video, onError) {
     try {
       var result = video.play();
@@ -136,12 +130,37 @@
     });
   }
   var liveHideTimer = null,
+    focusOnLiveStart = false,
     stageAnchor = null;
+  function focusLivePlayer() {
+    nodes['player-panel'].scrollTop = 0;
+    nodes['live-programming'].scrollTop = 0;
+    nodes['live-toggle'].focus();
+    showLiveControls();
+  }
+  function focusPlayingChannel() {
+    focusOnLiveStart = false;
+    nodes['player-panel'].scrollTop = 0;
+    nodes['live-programming'].scrollTop = 0;
+    var card = nodes.results.querySelector('[data-channel-id][aria-pressed=true]');
+    if (!card || !card.getClientRects().length) {
+      library.restoreFocus();
+      return;
+    }
+    lastFocus = card;
+    var rect = card.getBoundingClientRect(),
+      feed = nodes.results.parentNode.getBoundingClientRect(),
+      search = nodes.search.getBoundingClientRect();
+    card.focus({ preventScroll: true });
+    if (rect.top < Math.max(0, feed.top, search.bottom) || rect.bottom > Math.min(feed.bottom, window.innerHeight))
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   function liveActive() {
     return !!playingItem && playingItem.kind === 'live';
   }
   var liveStatusTimer = null,
     liveGuideTimer = null,
+    disposeLivePlayback = null,
     liveStatusEpoch = 0;
   function renderLiveState(state) {
     if (!liveActive()) return;
@@ -160,6 +179,8 @@
   }
   function resetLiveMonitoring() {
     liveStatusEpoch++;
+    if (disposeLivePlayback) disposeLivePlayback();
+    disposeLivePlayback = null;
     clearTimeout(liveStatusTimer);
     clearTimeout(liveGuideTimer);
     Array.prototype.forEach.call(
@@ -173,35 +194,79 @@
     nodes['player-label'].hidden = liveActive();
     nodes['live-edge'].hidden = true;
     nodes['live-programming'].hidden = true;
-    nodes['live-programming'].querySelector('p').textContent = '';
+    nodes['live-programming'].textContent = '';
   }
   function renderGuide(data) {
-    var p = nodes['live-programming'].querySelector('p');
-    p.textContent = '';
-    function line(label, program) {
-      if (
-        !program ||
-        typeof program.title !== 'string' ||
-        !Number.isFinite(program.start) ||
-        !Number.isFinite(program.end)
-      )
+    var list = nodes['live-programming'],
+      now = Date.now(),
+      today = new Date(now),
+      rows = [],
+      active = list.contains(document.activeElement) ? document.activeElement : null;
+    function add(program, current) {
+      if (!program || typeof program.title !== 'string' || !program.title.trim() ||
+          !Number.isFinite(program.start) || !Number.isFinite(program.end) ||
+          program.start <= 0 || program.end <= program.start || program.end > 8640000000000000)
         return;
-      var time = function (t) {
-        return new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      };
-      var row = document.createElement('span');
-      row.style.display = 'block';
-      row.textContent =
-        label + ' · ' + time(program.start) + '–' + time(program.end) + ' · ' + program.title;
-      p.appendChild(row);
+      rows.push({ program: program, current: current });
     }
     if (data && data.available) {
-      line('Agora', data.current);
-      line('A seguir', data.next);
+      add(data.current, true);
+      var upcoming = Array.isArray(data.upcoming) ? data.upcoming : [data.next];
+      upcoming.slice(0, 8).forEach(function (program) { add(program, false); });
     }
-    nodes['live-programming'].hidden = !p.childNodes.length;
+    function time(value) {
+      return new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+    function duration(minutes) {
+      var hours = Math.floor(minutes / 60), rest = minutes % 60;
+      return hours ? hours + 'h' + (rest ? ' ' + rest + ' min' : '') : rest + ' min';
+    }
+    // Reuse the rows on minute updates so a focused programme stays in view.
+    var next = true, restore = null;
+    var selected = active && active.getAttribute('data-start');
+    rows.forEach(function (entry, i) {
+      var program = entry.program, current = entry.current,
+        row = list.children[i] || document.createElement('li'),
+        start = new Date(program.start),
+        minutes = Math.ceil((program.end - (current ? Math.max(now, program.start) : program.start)) / 60000);
+      row.textContent = '';
+      row.tabIndex = 0;
+      row.setAttribute('data-start', String(program.start));
+      row.className = 'guide-row';
+      if (current) row.setAttribute('aria-current', 'time');
+      else row.removeAttribute('aria-current');
+      var slot = el('span', time(program.start) + ' – ' + time(program.end));
+      slot.className = 'guide-time';
+      if (start.toDateString() !== today.toDateString()) {
+        var day = new Date(now);
+        day.setDate(today.getDate() + 1);
+        slot.appendChild(el('small', start.toDateString() === day.toDateString() ? 'Amanhã' :
+          start.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })));
+      }
+      row.appendChild(slot);
+      var title = el('span', '');
+      title.className = 'guide-title';
+      if (current || next) title.appendChild(el('span', current ? 'Agora' : 'A seguir')).className = 'guide-label';
+      if (!current) next = false;
+      title.appendChild(el('strong', program.title.trim()));
+      row.appendChild(title);
+      var detail = current ? (minutes <= 1 ? 'Menos de 1 min' : 'Restam ' + duration(minutes)) : duration(minutes);
+      row.appendChild(el('span', detail)).className = 'guide-duration';
+      if (current) {
+        var progress = document.createElement('progress');
+        progress.max = program.end - program.start;
+        progress.value = Math.max(0, Math.min(progress.max, now - program.start));
+        progress.setAttribute('aria-label', 'Tempo decorrido do programa');
+        row.appendChild(progress);
+      }
+      if (!row.parentNode) list.appendChild(row);
+      if (selected === String(program.start)) restore = row;
+    });
+    while (list.children.length > rows.length) list.removeChild(list.lastChild);
+    list.hidden = !rows.length;
+    if (active && restore !== active) (restore || list.firstChild || nodes['live-toggle']).focus();
   }
-  function startLiveMonitoring(data, item) {
+  function startLiveMonitoring(data, item, onStopped) {
     if (!liveActive()) return;
     resetLiveMonitoring();
     var epoch = liveStatusEpoch;
@@ -217,11 +282,14 @@
         cache: 'no-store',
       })
         .then(function (r) {
-          if (!r.ok) return { state: r.status === 404 ? 'unavailable' : 'interrupted' };
+          if (!r.ok) return { state: r.status === 404 ? 'expired' : 'unavailable' };
           return r.json();
         })
         .then(function (s) {
-          if (active()) renderLiveState(s.state);
+          if (!active()) return;
+          renderLiveState(s.state);
+          if (['ended', 'interrupted', 'expired'].indexOf(s.state) !== -1 && !nodes.video.paused)
+            onStopped();
         })
         .catch(function () {
           if (active()) renderLiveState('interrupted');
@@ -253,6 +321,72 @@
     if (stream) poll();
     guide();
   }
+  // A webOS TV can advertise native HLS but fail to decode its first segment.
+  // Switch engines on the existing session so there is only one provider connection.
+  function startLiveVideo(sequence, fallback, onStopped) {
+    var video = nodes.video,
+      timer = null,
+      disposed = false,
+      attempt = 0;
+    function active() {
+      return !disposed && sequence === playSequence && liveActive();
+    }
+    function disarm() {
+      clearTimeout(timer);
+      timer = null;
+    }
+    function arm() {
+      if (!active() || timer !== null) return;
+      var position = video.currentTime;
+      timer = setTimeout(function () {
+        timer = null;
+        if (!active()) return;
+        if (video.videoWidth && video.currentTime > position) arm();
+        else recover();
+      }, fallback ? 12000 : 22000);
+    }
+    function recover() {
+      if (!active()) return;
+      disarm();
+      if (!fallback) return liveFailure('Não foi possível reproduzir este canal.');
+      var activate = fallback;
+      fallback = null;
+      try {
+        activate();
+        showVideoLoader(true);
+        begin();
+      } catch (error) {
+        liveFailure('Não foi possível reproduzir este canal.');
+      }
+    }
+    function begin() {
+      var token = ++attempt;
+      arm();
+      playVideo(video, function (error) {
+        if (!active() || token !== attempt || (error && error.name === 'AbortError')) return;
+        if (error && error.name === 'NotAllowedError') {
+          disarm();
+          showVideoLoader(false);
+          nodes['player-status'].textContent = 'Pressione reproduzir para começar.';
+        } else recover();
+      });
+    }
+    function update(event) {
+      if (!active()) return;
+      if (event.type === 'error' && video.error) return recover();
+      if (event.type === 'ended' && video.ended) return onStopped();
+      if (event.type === 'pause' && video.paused) disarm();
+      if (event.type === 'play' && !video.paused) arm();
+    }
+    var events = ['error', 'ended', 'play', 'pause'];
+    events.forEach(function (name) { video.addEventListener(name, update); });
+    disposeLivePlayback = function () {
+      disposed = true;
+      disarm();
+      events.forEach(function (name) { video.removeEventListener(name, update); });
+    };
+    begin();
+  }
   function fullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement || null;
   }
@@ -263,11 +397,15 @@
     );
   }
   function syncFullscreen() {
-    var full = liveFullscreen();
+    var full = liveFullscreen(),
+      leaving = !full && nodes['video-stage'].hasAttribute('data-focus-scope');
     nodes['live-fullscreen'].setAttribute('aria-label', full ? 'Sair da tela cheia' : 'Tela cheia');
     nodes['live-fullscreen'].title = full ? 'Sair da tela cheia' : 'Tela cheia';
     if (liveActive() && full) nodes['video-stage'].setAttribute('data-focus-scope', '');
     else nodes['video-stage'].removeAttribute('data-focus-scope');
+    // Some browsers consume Back themselves. Only the exit event can safely focus the list.
+    if (leaving && liveActive() && document.body.getAttribute('data-layout') === 'live')
+      focusPlayingChannel();
     showLiveControls();
   }
   function exitLiveFullscreen() {
@@ -435,7 +573,8 @@
     }
   }
   function toggleLivePlayback() {
-    if (!liveActive() || nodes.video.hidden) return;
+    if (!liveActive()) return;
+    if (retryOnPlay('toggle') || nodes.video.hidden) return;
     var video = nodes.video;
     if (video.paused)
       playVideo(video, function () {
@@ -461,6 +600,7 @@
     showLiveControls();
   }
   var vodHideTimer = null,
+    retryPlayback = null,
     vodSeekEditing = false;
   function vodActive() {
     return !!playingItem && playingItem.kind !== 'live';
@@ -494,11 +634,11 @@
     if (!vodActive()) return;
     var video = nodes.video,
       seek = vodCanSeek(),
-      wanted = vod ? vod.wantsPlayback() : !video.paused,
+      wanted = !retryPlayback && (vod ? vod.wantsPlayback() : !video.paused),
       muted = video.muted || video.volume === 0;
     nodes['vod-seek'].disabled = !seek;
     nodes['vod-rewind'].disabled = nodes['vod-forward'].disabled = !seek;
-    nodes['vod-toggle'].disabled = video.hidden;
+    nodes['vod-toggle'].disabled = video.hidden && !retryPlayback;
     nodes['vod-toggle'].textContent = wanted ? 'Ⅱ' : '▶';
     nodes['vod-toggle'].setAttribute('aria-label', wanted ? 'Pausar' : 'Reproduzir');
     nodes['vod-toggle'].title = wanted ? 'Pausar' : 'Reproduzir';
@@ -523,6 +663,7 @@
     panel.classList.remove('vod-idle');
     if (
       vodActive() &&
+      !retryPlayback &&
       panel.classList.contains('vod-cinema') &&
       nodes['video-loader'].hidden &&
       !vodSeekEditing &&
@@ -550,7 +691,9 @@
     }
   }
   function vodPlayCommand(command) {
-    if (!vodActive() || nodes.video.hidden) return false;
+    if (!vodActive()) return false;
+    if (retryOnPlay(command)) return true;
+    if (nodes.video.hidden) return false;
     var video = nodes.video;
     if (command === 'next') {
       if (nodes['vod-next-episode'].hidden) return false;
@@ -603,7 +746,35 @@
     nodes['video-loader'].hidden = !visible;
     if (vodActive()) showVodControls();
   }
+  function releaseMedia() {
+    if (hls) {
+      var previous = hls;
+      hls = null;
+      previous.destroy();
+    }
+    nodes.video.pause();
+    nodes.video.removeAttribute('src');
+    nodes.video.load();
+    nodes.video.hidden = true;
+    if (stopUrl) {
+      var url = stopUrl;
+      stopUrl = null;
+      var stop = new AbortController();
+      var timer = setTimeout(function () { stop.abort(); }, 5000);
+      return fetch(url, {
+        signal: stop.signal,
+        method: 'POST',
+        mode: 'same-origin',
+        credentials: 'same-origin',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
+        body: '{}',
+      }).catch(function () {}).finally(function () { clearTimeout(timer); });
+    }
+    return Promise.resolve();
+  }
   function closePlayer() {
+    focusOnLiveStart = false;
     if (playbackRequest) {
       playbackRequest.abort();
       playbackRequest = null;
@@ -614,8 +785,7 @@
     playingItem = null;
     nodes['vod-next-episode'].hidden = true;
     nodes['vod-next-episode'].onclick = null;
-    nodes['vod-retry'].hidden = true;
-    nodes['vod-retry'].onclick = null;
+    retryPlayback = null;
     setVodControls(false);
     setLiveControls(false);
     syncSelectedChannel();
@@ -629,25 +799,7 @@
       vod = null;
     }
     nodes['buffer-info'].hidden = true;
-    if (hls) {
-      hls.destroy();
-      hls = null;
-    }
-    nodes.video.pause();
-    nodes.video.removeAttribute('src');
-    nodes.video.load();
-    nodes.video.hidden = true;
-    if (stopUrl) {
-      fetch(stopUrl, {
-        method: 'POST',
-        mode: 'same-origin',
-        credentials: 'same-origin',
-        keepalive: true,
-        headers: { 'Content-Type': 'application/json', 'X-Seven-TV-Login': '1' },
-        body: '{}',
-      }).catch(function () {});
-      stopUrl = null;
-    }
+    releaseMedia();
     nodes['player-panel'].hidden = true;
     nodes['preview-placeholder'].hidden = document.body.getAttribute('data-layout') !== 'live';
     var source = lastFocus;
@@ -726,33 +878,37 @@
   }
   function liveFailure(message) {
     if (!liveActive() || nodes['player-panel'].hidden) return;
-    var item = playingItem,
-      source = lastFocus,
-      sequence = playSequence,
-      retry = nodes['vod-retry'];
+    focusOnLiveStart = false;
+    var focusPlayer = nodes['player-panel'].contains(document.activeElement) ||
+      nodes['video-stage'].contains(document.activeElement);
     resetLiveMonitoring();
     renderLiveState('interrupted');
     exitLiveFullscreen();
+    if (!nodes.video.hidden) releaseMedia();
     showVideoLoader(false);
     nodes['player-status'].textContent = message;
-    retry.hidden = false;
-    retry.onclick = function () {
-      if (sequence === playSequence) play(item, source);
-    };
-    if (nodes['player-panel'].contains(document.activeElement) || document.activeElement === source)
-      retry.focus();
+    retryPlayback = retryCurrentItem(false);
+    syncLiveControls();
+    showLiveControls();
+    if (focusPlayer) nodes['live-toggle'].focus();
   }
-  function showVodRetry(item, button, fromStart, sequence) {
-    if (sequence !== playSequence || !vodActive()) return;
-    showVideoLoader(false);
-    var retry = nodes['vod-retry'],
-      alreadyVisible = !retry.hidden;
-    retry.hidden = false;
-    retry.onclick = function () {
-      if (sequence === playSequence) play(item, button, fromStart);
+  function retryCurrentItem(fromStart) {
+    var sequence = playSequence;
+    return function () {
+      if (sequence === playSequence && playingItem) play(playingItem, lastFocus, fromStart);
     };
-    showVodControls();
-    if (!alreadyVisible) retry.focus();
+  }
+  function retryOnPlay(command) {
+    if (!retryPlayback || (command !== 'play' && command !== 'toggle')) return false;
+    retryPlayback();
+    return true;
+  }
+  function vodFailure(fromStart) {
+    if (retryPlayback) return;
+    retryPlayback = retryCurrentItem(fromStart);
+    showVideoLoader(false);
+    syncVodControls();
+    nodes['vod-toggle'].focus();
   }
   function isNextEpisode(item, next) {
     return item.kind === 'series' && !!next && next.kind === 'series' &&
@@ -773,10 +929,19 @@
       return ('0' + value.toString(16)).slice(-2);
     }).join('');
   }
-  function play(item, button, fromStart, previousAttempt) {
-    closePlayer();
-    window.SevenTVUI.dismissDetails(false);
+  function play(item, button, fromStart, previousAttempt, reconnected) {
     var embedded = item.kind === 'live' && document.body.getAttribute('data-layout') === 'live';
+    if (embedded && !reconnected && liveActive()) {
+      // Returning from the list to the current channel must not reopen the stream.
+      if (item.id === playingItem.id && !retryPlayback && !nodes.video.hidden) {
+        lastFocus = button;
+        focusLivePlayer();
+        return;
+      }
+      lastFocus = null;
+    }
+    if (!reconnected) closePlayer();
+    window.SevenTVUI.dismissDetails(false);
     if (embedded) nodes['player-panel'].removeAttribute('data-focus-scope');
     else nodes['player-panel'].setAttribute('data-focus-scope', '');
     var sequence = ++playSequence,
@@ -784,7 +949,7 @@
       attempt = previousAttempt || nextAttempt(),
       endpoint = '/api/provider/items/' + encodeURIComponent(item.id) + '/play';
     if (previousAttempt) {
-      var output = vodMode('hls').engine === 'unsupported' ? 'check' : 'tv';
+      var output = playbackMode('hls').engine === 'unsupported' ? 'check' : 'tv';
       endpoint += '?mode=' + output + '&attempt=' + attempt;
     }
     lastFocus = button;
@@ -797,12 +962,16 @@
     nodes['player-status'].textContent = '';
     nodes['player-label'].textContent = item.kind === 'live' ? '' : 'SEVEN TV';
     nodes['live-programming'].hidden = true;
-    setLiveControls(item.kind === 'live');
-    setVodControls(item.kind !== 'live');
-    syncSelectedChannel();
-    if (embedded && button && document.contains(button) && button.getClientRects().length)
-      button.focus();
-    else nodes['close-player'].focus();
+    if (!reconnected) {
+      setLiveControls(item.kind === 'live');
+      setVodControls(item.kind !== 'live');
+      syncSelectedChannel();
+      if (embedded && button && document.contains(button) && button.getClientRects().length) {
+        button.focus();
+        focusOnLiveStart = true;
+      } else if (liveActive()) nodes['live-toggle'].focus();
+      else nodes['player-panel'].focus();
+    }
     requestPlayback(endpoint)
       .then(function (data) {
         if (sequence !== playSequence || nodes['player-panel'].hidden) {
@@ -832,16 +1001,9 @@
         syncVodControls();
         var isLive = item.kind === 'live',
           currentHls = null;
-        var mode = isLive ? null : vodMode(data.type);
-        var useHlsJs = isLive
-          ? data.type === 'hls' && !(lgWebOS && nativeHls(nodes.video)) && hasHlsEngine()
-          : mode.engine === 'mse';
-        if (
-          isLive
-            ? data.type === 'hls' && !useHlsJs && !nativeHls(nodes.video)
-            : mode.engine === 'unsupported'
-        )
-          throw Error('format');
+        var mode = playbackMode(data.type);
+        var useHlsJs = mode.engine === 'mse' || (isLive && !lgWebOS && mode.fallback);
+        if (mode.engine === 'unsupported') throw Error('format');
         function attachHls() {
           hls = currentHls = new window.Hls(window.SevenTVVodBuffer.hlsOptions(isLive));
           hls.loadSource(data.url);
@@ -854,11 +1016,14 @@
             if (sequence === playSequence && vod) vod.loaded();
           });
           hls.on(window.Hls.Events.ERROR, function (event, error) {
-            if (!error.fatal || sequence !== playSequence) return;
+            if (!error.fatal || sequence !== playSequence || hls !== currentHls) return;
             if (vod) {
               if (error.type === window.Hls.ErrorTypes.NETWORK_ERROR) vod.recover('network');
               else if (error.type === window.Hls.ErrorTypes.MEDIA_ERROR) vod.recover('media');
               else vod.fail();
+            } else if (isLive && error.type === window.Hls.ErrorTypes.NETWORK_ERROR &&
+                error.response && error.response.code === 404) {
+              onStopped();
             } else liveFailure('A transmissão foi interrompida.');
           });
         }
@@ -890,7 +1055,7 @@
           nextButton.onclick = advanceEpisode;
           nextButton.hidden = false;
         }
-        nodes.video.preload = isLive ? 'metadata' : 'auto';
+        nodes.video.preload = 'auto';
         nodes['buffer-info'].hidden = isLive;
         if (!isLive)
           vod = window.SevenTVVodBuffer.create({
@@ -911,7 +1076,7 @@
               if (state.phase === 'playing') started = true;
               // Native webOS can signal the end through both the timer and the media event.
               if (state.phase === 'ended' && started && nextEpisode && nodes.video.ended &&
-                  !nodes.video.error && !playbackFailure && nodes['vod-retry'].hidden) {
+                  !nodes.video.error && !playbackFailure && !retryPlayback) {
                 advanceEpisode();
                 return;
               }
@@ -944,7 +1109,7 @@
                 if (!playbackFailure && code === 3)
                   playbackFailure = 'O aparelho não conseguiu decodificar este vídeo.';
                 if (!playbackFailure && code === 4) playbackFailure = playbackError(Error('format'));
-                showVodRetry(item, button, fromStart, sequence);
+                vodFailure(fromStart);
               }
               var text = playbackFailure || messages[state.phase] || '';
               if (nodes['player-status'].textContent !== text) nodes['player-status'].textContent = text;
@@ -1031,6 +1196,17 @@
               }).finally(function () { clearTimeout(deadline); });
             },
           });
+        function onStopped() {
+          if (sequence !== playSequence || !isLive) return;
+          if (reconnected || data.type !== 'hls') return liveFailure('A transmissão foi interrompida.');
+          var retrySequence = ++playSequence;
+          resetLiveMonitoring();
+          var stopped = releaseMedia();
+          showVideoLoader(true);
+          stopped.then(function () {
+            if (retrySequence === playSequence) play(item, button, false, null, true);
+          });
+        }
         if (useHlsJs) attachHls();
         else {
           nodes.video.src = data.url;
@@ -1039,27 +1215,20 @@
         if (isLive) {
           refreshLiveQuality();
           syncLiveControls();
-          startLiveMonitoring(data, item);
+          startLiveMonitoring(data, item, onStopped);
+          var canSwitch = mode.fallback && !useHlsJs;
+          startLiveVideo(sequence, canSwitch ? activateCompatibility : null, onStopped);
         }
         if (vod) {
-          if (document.activeElement === nodes['close-player']) nodes['vod-toggle'].focus();
+          if (document.activeElement === nodes['player-panel']) nodes['vod-toggle'].focus();
           vod.start();
-        } else {
-          playVideo(nodes.video, function () {
-            if (sequence !== playSequence) return;
-            showVideoLoader(false);
-            nodes['player-status'].textContent = 'Pressione reproduzir para começar.';
-          });
         }
       })
       .catch(function (error) {
         if (sequence !== playSequence) return;
         nodes['player-status'].textContent = playbackError(error);
         if (liveActive()) liveFailure(nodes['player-status'].textContent);
-        if (vodActive()) {
-          showVodControls();
-          showVodRetry(item, button, fromStart, sequence);
-        }
+        if (vodActive()) vodFailure(fromStart);
       });
   }
   function updateSavedButtons(favorite, listed) {
@@ -1161,6 +1330,7 @@
     saveItem('watchlist', nodes['player-watchlist']);
   };
   nodes['live-stop'].onclick = closePlayer;
+  nodes['vod-stop'].onclick = closePlayer;
   nodes['live-toggle'].onclick = toggleLivePlayback;
   nodes['live-edge'].onclick = jumpToLive;
   nodes['live-mute'].onclick = function () {
@@ -1238,13 +1408,17 @@
   ['waiting', 'playing', 'pause', 'ended', 'error'].forEach(function (event) {
     nodes.video.addEventListener(event, function () {
       if (!liveActive() || nodes.video.hidden) return;
-      showVideoLoader(event === 'waiting' && !nodes.video.paused && nodes['vod-retry'].hidden);
+      showVideoLoader(event === 'waiting' && !nodes.video.paused && !retryPlayback);
     });
   });
   nodes.video.addEventListener('playing', function () {
     if (liveActive() && !nodes.video.hidden) {
       nodes['player-status'].textContent = '';
-      nodes['vod-retry'].hidden = true;
+      retryPlayback = null;
+      if (focusOnLiveStart) {
+        focusOnLiveStart = false;
+        if (document.activeElement === lastFocus) focusLivePlayer();
+      }
     }
   });
   nodes['vod-toggle'].onclick = function () {
@@ -1348,11 +1522,6 @@
       });
     });
   document.addEventListener('keydown', wakeVodControlsOnKey, true);
-  nodes['close-player'].onclick = closePlayer;
-  nodes.video.addEventListener('error', function () {
-    if (liveActive() && !nodes.video.hidden && nodes.video.error)
-      liveFailure('Não foi possível reproduzir este canal.');
-  });
   nodes.logout.onclick = function () {
     nodes.logout.disabled = nodes['settings-logout'].disabled = true;
     Promise.resolve(closePlayer())
@@ -1379,13 +1548,15 @@
       });
   };
   window.SevenTVRemoteMedia = function (key) {
-    if (!playingItem || nodes['player-panel'].hidden || nodes.video.hidden) return false;
+    if (!playingItem || nodes['player-panel'].hidden) return false;
     var video = nodes.video;
     if (key === 'stop') {
       closePlayer();
       return true;
     }
     if (vodActive()) return vodPlayCommand(key);
+    if (retryOnPlay(key)) return true;
+    if (video.hidden) return false;
     if (key === 'play') {
       playVideo(video);
       return true;
@@ -1421,6 +1592,11 @@
       return true;
     }
     if (exitLiveFullscreen()) return true;
+    if (liveActive() && document.body.getAttribute('data-layout') === 'live' &&
+        nodes['player-panel'].contains(document.activeElement)) {
+      focusPlayingChannel();
+      return true;
+    }
     if (!nodes['player-panel'].hidden) {
       closePlayer();
       return true;

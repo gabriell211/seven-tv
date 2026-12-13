@@ -10,6 +10,7 @@ function createPlayback({ send, api, refresh, notify, onOpen }) {
   let sequence = 0;
   let writes = Promise.resolve();
   let releasing = Promise.resolve();
+  let pendingPlay = Promise.resolve();
 
   function release(data) {
     const match = playlist.exec(data?.url);
@@ -118,14 +119,20 @@ function createPlayback({ send, api, refresh, notify, onOpen }) {
     overlay.hidden = wave.hidden = false;
     failure.hidden = true;
     overlay.querySelector('.close').focus({ preventScroll: true });
+    // Reopening a title can reuse its HLS job. Finish stale requests and stops first.
+    pendingPlay = pendingPlay.then(() => start(session, retryAttempt));
+    return pendingPlay;
+  }
+
+  async function start(session, retryAttempt) {
+    const { item, fromStart } = session;
     try {
       await releasing;
       if (current !== session) return;
       const suffix = retryAttempt ? '?mode=tv&attempt=' + retryAttempt : '';
       const data = await api(session.path + '/play' + suffix, {}, retryAttempt ? 75000 : 50000);
       if (current !== session) {
-        // The server can reuse the same HLS job if a title is reopened quickly.
-        if (current?.item.id !== item.id) release(data);
+        release(data);
         return;
       }
       session.media = data;

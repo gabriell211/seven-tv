@@ -3,6 +3,7 @@ const {pipeline}=require('node:stream/promises');
 const {send,readJson,HttpError,createLimiter}=require('../http/handler.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {ProviderError}=require('./network.cjs');
+const {parseGuide}=require('./epg.cjs');
 const {HEADERS}=require('./hls.cjs');
 const {startVideo}=require('./start-video.cjs');
 const {createMediaAttempts}=require('./media-attempts.cjs');
@@ -70,7 +71,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
    }
    if(parts.length===6&&parts[3]==='items'&&UUID.test(parts[4])){
     const item=await store.item(account,parts[4],{includeNextEpisode:parts[5]==='play'&&req.method==='POST'});if(!item)return send(res,404,{error:'Título indisponível'});
-    if(parts[5]==='epg'&&req.method==='GET'){if(item.kind!=='live')return send(res,404,{error:'Canal indisponível'});return send(res,200,metadata?.guide?await metadata.guide(account,item):{available:false,current:null,next:null})}
+    if(parts[5]==='epg'&&req.method==='GET'){if(item.kind!=='live')return send(res,404,{error:'Canal indisponível'});return send(res,200,metadata?.guide?await metadata.guide(account,item):parseGuide())}
     if(parts[5]==='info'&&req.method==='GET')return send(res,200,{...(metadata?await metadata.get(account,item):{available:false}),favorite:!!item.favorite,listed:!!item.listed});
     if(parts[5]==='episodes'&&req.method==='GET'){
      if(item.kind!=='series'||!item.seriesTitle)return send(res,404,{error:'Série indisponível'});

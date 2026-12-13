@@ -22,6 +22,14 @@ sub Main()
     expect(readProviderSession("https://other.example.test") = "", "isolation")
     expect(forgetProviderSession() and readProviderSession(origin) = "", "clear on logout")
     id = "12345678-1234-1234-1234-123456789012"
+    expect(parseLaunch(invalid) = invalid and parseLaunch({}) = invalid, "missing parameters")
+    expect(parseLaunch({contentId:"https://outside.test",mediaType:"movie"}) = invalid, "reject URLs")
+    expect(parseLaunch({contentId:id,mediaType:[]}) = invalid, "invalid type")
+    expect(parseLaunch({contentId:id,mediaType:"other"}) = invalid, "unsupported media")
+    expect(parseLaunch({contentId:id,mediaType:"movie"}).kind = "movies", "movie launch")
+    expect(parseLaunch({contentId:id,mediaType:"liveFeed"}).kind = "live", "live launch")
+    expect(parseLaunch({contentId:id,mediaType:"series"}).folder, "series folder")
+    expect(not parseLaunch({contentId:id,mediaType:"episode"}).folder, "single episode")
     mp4 = {type:"mp4",url:"/api/provider/items/" + id + "/media"}
     stream = "/api/provider/streams/" + id
     hls = {type:"hls",url:stream + "/index.m3u8",stop:stream + "/stop"}

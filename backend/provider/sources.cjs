@@ -14,13 +14,13 @@ function createSources(primary, definitions = [], common = {}) {
   if (!Array.isArray(definitions) || definitions.length > 5) throw Error('Invalid provider sources');
   const choices = [], byId = new Map(), media = new Map(), mixed = new Set();
   for (const definition of definitions) {
-    const { id, label, origin, playlistHosts = [], mediaHosts, redirectHosts = [], vodRelays = [], dynamicMediaOrigins = [] } = definition;
+    const { id, label, origin, playlistHosts = [], mediaHosts, redirectHosts = [], vodRelays = [], dynamicMediaOrigins = [], liveRelayOrigins = [] } = definition;
     if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(id) || byId.has(id) ||
         typeof label !== 'string' || !/^[\p{L}\p{N} ._-]{1,28}$/u.test(label) || !label.trim())
       throw Error('Invalid provider source');
     const network = createProviderNetwork({
       ...common, sourceOrigin: origin, playlistHosts: domains(playlistHosts),
-      mediaHosts: domains(mediaHosts, true), redirectHosts: domains(redirectHosts), vodRelays, dynamicMediaOrigins,
+      mediaHosts: domains(mediaHosts, true), redirectHosts: domains(redirectHosts), vodRelays, dynamicMediaOrigins, liveRelayOrigins,
     });
     if (network.sourceOrigin !== origin || [primary.sourceOrigin, primary.accountOrigin].includes(origin) ||
         [...byId.values()].some((n) => n.sourceOrigin === origin)) throw Error('Duplicate source origin');
