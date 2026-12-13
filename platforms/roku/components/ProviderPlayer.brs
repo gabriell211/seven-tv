@@ -1,6 +1,8 @@
-sub playItem(item as Object)
+sub playItem(item as Object, fromStart = false as Boolean)
     if not validItemId(item.id) then return
     m.playingItem = item
+    m.fromStart = fromStart
+    m.nextEpisode = invalid
     m.selectedId = item.id
     m.cancelPlay = false
     m.attempt = newAttempt()
@@ -9,13 +11,15 @@ sub playItem(item as Object)
     m.started = false
     m.format = ""
     m.previousPosition = -1
-    setNotice("Abrindo " + item.title)
+    setNotice("")
+    showVideoLoader(true)
     startRequest("provider-play")
 end sub
 
 sub playbackResult(result as Object, compatibility as Boolean)
     data = result.data
     if result.status <> 200 or not validPlayback(data, m.playingItem.id, compatibility)
+        showVideoLoader(false)
         if m.cancelPlay then return
         if result.status = 404 or result.status = 410
             loadPage()
@@ -31,9 +35,11 @@ sub playbackResult(result as Object, compatibility as Boolean)
     m.format = data.type
     if data.type = "hls" then m.stopPath = data.stop
     if m.cancelPlay
+        showVideoLoader(false)
         releaseStream()
         return
     end if
+    m.nextEpisode = episodeAfter(m.playingItem, data.nextEpisode)
     content = playbackContent(data)
     m.video.SetHttpAgent(mediaHttp())
     m.video.content = content
@@ -60,8 +66,25 @@ sub providerVideoState()
     else if state = "error"
         playbackFailure()
     else if state = "finished"
-        endPlayback(true)
+        finishEpisode()
     end if
+end sub
+
+sub finishEpisode()
+    if not m.started then m.nextEpisode = invalid
+    endPlayback(true)
+    ' MP4 has no stop request. HLS continues after the server releases the slot.
+    if not m.busy then playSuccessor()
+end sub
+
+sub playSuccessor()
+    episode = m.nextEpisode
+    m.nextEpisode = invalid
+    if episode = invalid or m.cancelPlay or m.pendingLink <> invalid
+        showVideoLoader(false)
+        return
+    end if
+    playItem(episode, true)
 end sub
 
 sub onVideoDeadline()
@@ -73,7 +96,7 @@ sub playbackFailure()
         ' The same attempt lets the server block a conversion after a provider denial.
         m.converted = true
         detachVideo()
-        setNotice("Ajustando o vídeo para a TV…")
+        showVideoLoader(true)
         startRequest("provider-compat")
         return
     end if
@@ -97,6 +120,8 @@ sub releaseStream()
 end sub
 
 sub endPlayback(completed as Boolean)
+    if not completed then m.nextEpisode = invalid
+    showVideoLoader(m.nextEpisode <> invalid)
     savePosition(completed)
     detachVideo()
     releaseStream()
@@ -139,7 +164,7 @@ function playbackContent(data as Object) as Object
     content.HttpCookies = ["dom=" + Mid(m.origin, 9) + ";path=/;name=__Host-seven_tv_provider;val=" + m.token + ";"]
     if data.type = "mp4"
         content.url = content.url + "?attempt=" + m.attempt
-        if data.resumeAt <> invalid and data.resumeAt >= 5 then content.PlayStart = Int(data.resumeAt)
+        if not m.fromStart and data.resumeAt <> invalid and data.resumeAt >= 5 then content.PlayStart = Int(data.resumeAt)
     end if
     return content
 end function

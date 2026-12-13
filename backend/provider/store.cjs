@@ -215,11 +215,25 @@ function createProviderStore(pool,vault){
    const urls=new Set();for(const row of rows){try{const url=vault.open(row.artwork_cipher,account.id+':'+row.id+':artwork');if(url!==item.artworkUrl)urls.add(url)}catch{}}
    return [...urls].slice(0,2);
   },
-  async item(account,id){
+  async item(account,id,{includeNextEpisode=false}={}){
    if(!UUID.test(id))return null;
-   const {rows}=await pool.query(`SELECT id,title,kind,extension,url_cipher,artwork_cipher,series_title AS "seriesTitle",EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='favorites') AS favorite,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='watchlist') AS listed,coalesce((SELECT p.position_seconds FROM seven_tv_provider_progress p WHERE p.account_id=$1 AND p.item_id=$3 AND NOT p.completed),0) AS "resumeAt" FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND id=$3 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)`,[account.id,account.generation,id]);
+   // Resolve the successor only for /play. A strict numeric pair skips alternate
+   // encodes of the same episode and crosses page and season boundaries.
+   const successor=includeNextEpisode?`CASE WHEN i.kind='series' AND i.series_title<>''
+     AND i.season IS NOT NULL AND i.episode IS NOT NULL THEN (
+       SELECT json_build_object('id',n.id,'kind',n.kind,'title',n.title,'seriesTitle',n.series_title,
+         'season',n.season,'episode',n.episode)
+       FROM seven_tv_provider_items n
+       WHERE n.account_id=i.account_id AND n.generation=i.generation
+         AND n.kind='series' AND n.series_title=i.series_title
+         AND n.season IS NOT NULL AND n.episode IS NOT NULL
+         AND (n.season,n.episode)>(i.season,i.episode)
+         AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=n.account_id AND e.item_id=n.id)
+       ORDER BY n.season,n.episode,n.id LIMIT 1
+     ) END AS "nextEpisode",`:'';
+   const {rows}=await pool.query(`SELECT ${successor}id,title,kind,extension,url_cipher,artwork_cipher,series_title AS "seriesTitle",EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='favorites') AS favorite,EXISTS(SELECT 1 FROM seven_tv_provider_saved saved WHERE saved.account_id=$1 AND saved.item_id=$3 AND saved.collection='watchlist') AS listed,coalesce((SELECT p.position_seconds FROM seven_tv_provider_progress p WHERE p.account_id=$1 AND p.item_id=$3 AND NOT p.completed),0) AS "resumeAt" FROM seven_tv_provider_items i WHERE account_id=$1 AND generation=$2 AND id=$3 AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=i.id)`,[account.id,account.generation,id]);
    const item=rows[0];if(!item)return null;
-   return {id:item.id,title:item.title,kind:item.kind,extension:item.extension,resumeAt:item.resumeAt,favorite:item.favorite,listed:item.listed,seriesTitle:item.seriesTitle,url:vault.open(item.url_cipher,account.id+':'+id),artworkUrl:item.artwork_cipher?vault.open(item.artwork_cipher,account.id+':'+id+':artwork'):null};
+   return {id:item.id,title:item.title,kind:item.kind,extension:item.extension,resumeAt:item.resumeAt,nextEpisode:item.nextEpisode,favorite:item.favorite,listed:item.listed,seriesTitle:item.seriesTitle,url:vault.open(item.url_cipher,account.id+':'+id),artworkUrl:item.artwork_cipher?vault.open(item.artwork_cipher,account.id+':'+id+':artwork'):null};
   }
  };
 }

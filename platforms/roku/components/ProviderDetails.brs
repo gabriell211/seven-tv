@@ -153,7 +153,9 @@ end sub
 
 function libraryKey(key as String) as Boolean
     if m.busy
-        if key = "back" and (m.operation = "provider-play" or m.operation = "provider-compat" or m.playFirst)
+        if key = "back" and (m.operation = "provider-play" or m.operation = "provider-compat" or m.playFirst or (m.operation = "provider-stop" and m.nextEpisode <> invalid))
+            m.nextEpisode = invalid
+            showVideoLoader(false)
             m.cancelPlay = true
             setNotice("Reprodução cancelada.")
         end if

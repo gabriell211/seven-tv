@@ -1,6 +1,6 @@
 # Seven TV para a Roku Streaming Store no Brasil
 
-A distribuição pública por assinatura está em preparação. A versão 0.5.0 é um pacote de teste para instalação local. Não a envie à certificação. O canal de desenvolvimento 0.4.0 conserva a opção de pareamento e o material de contato anterior.
+A distribuição pública por assinatura está em preparação. A versão 0.5.1 é um pacote de teste para instalação local. Não a envie à certificação. O canal de desenvolvimento 0.4.2 conserva a opção de pareamento e o material de contato anterior.
 
 ## Cadastro e suporte
 
@@ -32,7 +32,7 @@ O comando de preparação gera o ZIP de desenvolvimento, o arquivo `dist/seven-t
 2. Entre com uma conta de teste. Desligue, ligue, confirme a restauração da sessão, saia da conta e confirme que o login reaparece.
 3. Verifique os sinais AppDialogInitiate, AppDialogComplete e AppLaunchComplete, a autenticação via RED e o tempo de início. Confirme que Voltar na página inicial fecha o app.
 4. Faça testes com e sem sessão e com o app aberto e fechado. Envie contentId de uma conta de teste e mediaType movie, livefeed, episode e series. Confira a primeira temporada, uma série sem temporada 1, um ID inexistente e a troca durante HLS. URLs externas não são IDs de conteúdo.
-5. Reproduza filmes, episódios e canais reais licenciados. Teste retomada de MP4, conversão de vídeo, queda de rede e interrupção manual. Verifique áudio, legendas, foco e tempo para começar a tocar.
+5. Reproduza filmes, episódios e canais reais licenciados. Teste retomada de MP4, conversão de vídeo, queda de rede e interrupção manual. Confirme que o 7 branco se enche de roxo durante a espera e desaparece ao iniciar a reprodução. Teste a sequência de episódios na mesma temporada e entre temporadas. Confirme que Voltar interrompe a sequência e que o último episódio não reinicia. Verifique áudio, legendas, foco e tempo para começar a tocar.
 
 ## Pendências de publicação
 

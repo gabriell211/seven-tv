@@ -5,6 +5,7 @@ sub init()
     m.description = m.top.findNode("description")
     m.status = m.top.findNode("status")
     m.video = m.top.findNode("video")
+    initVideoLoader()
     m.timer = m.top.findNode("pollTimer")
     m.retry = ""
     m.ready = false
@@ -262,8 +263,37 @@ sub selectItem()
     m.video.control = "play"
 end sub
 
+sub initVideoLoader()
+    m.videoLoader = m.top.findNode("videoLoader")
+    m.loaderFrames = m.top.findNode("loaderFrames")
+    m.loaderClock = m.top.findNode("loaderClock")
+    m.loaderClock.ObserveField("fire", "advanceWater")
+    if m.video.retrievingBar <> invalid then m.video.retrievingBar.visible = false
+    if m.video.bufferingBar <> invalid then m.video.bufferingBar.visible = false
+end sub
+
+sub showVideoLoader(visible as Boolean)
+    if m.videoLoader.visible = visible then return
+    m.videoLoader.visible = visible
+    if visible
+        m.loaderFrame = 0
+        m.loaderFrames.translation = [0, 0]
+        m.loaderClock.control = "start"
+    else
+        m.loaderClock.control = "stop"
+    end if
+end sub
+
+sub advanceWater()
+    if not m.videoLoader.visible then return
+    ' One texture, eight columns and six rows. Only the clipped region changes.
+    m.loaderFrame = (m.loaderFrame + 1) mod 48
+    m.loaderFrames.translation = [-96 * (m.loaderFrame mod 8), -96 * Int(m.loaderFrame / 8)]
+end sub
+
 sub videoState()
     if not m.video.visible then return
+    showVideoLoader(m.video.state = "buffering")
     if m.provider
         providerVideoState()
     else if m.video.state = "finished" or m.video.state = "error"
@@ -272,6 +302,7 @@ sub videoState()
 end sub
 
 sub stopVideo()
+    showVideoLoader(false)
     if m.provider
         endPlayback(false)
     else

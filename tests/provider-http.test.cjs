@@ -150,3 +150,19 @@ test('conversion respects item, session, mode and refuses live streams',async t=
  assert.equal((await play('other','tv')).status,200);
  assert.deepEqual(calls,[['other',true]]);
 });
+
+test('only series playback carries successor metadata, with fresh authorization for every episode',async t=>{
+ const nextEpisode={id:'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',title:'Sul S02 E01',seriesTitle:'Sul',kind:'series',season:2,episode:1};
+ const store={find:async h=>h==='owner'?{id:'owner'}:null,
+  item:async(a,key,{includeNextEpisode})=>key===id?{id,title:'Sul S01 E10',kind:'series',extension:'mp4',
+   url:'https://private.test/secret',nextEpisode:includeNextEpisode?nextEpisode:null}:null};
+ const request=await fixture(t,{store,hls:{start:async()=>id}});
+ const play=(key,cookie='owner',mode='')=>request('/api/provider/items/'+key+'/play'+mode,{method:'POST',headers:{Cookie:cookie}});
+ assert.equal((await play(id,'other')).status,401);
+ for(const mode of ['','?mode=tv&attempt=1234567890abcdef12345678']){
+  const data=await (await play(id,'owner',mode)).json();
+  assert.deepEqual(data.nextEpisode,nextEpisode);
+  assert.doesNotMatch(JSON.stringify(data),/secret|private/);
+ }
+ assert.equal((await play(nextEpisode.id)).status,404);
+});

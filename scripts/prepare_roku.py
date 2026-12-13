@@ -8,13 +8,13 @@ dest = root/'dist'/'roku'
 if not origin:
     raise ValueError('Set SEVEN_TV_SITE_URL to the HTTPS origin for the Roku package')
 source = root/'platforms'/'roku'
-files = [Path('manifest'), Path('config.json'), Path('icon.png'), Path('subscription-qr.png')]
+files = [Path('manifest'), Path('config.json'), Path('icon.png'), Path('subscription-qr.png'), Path('loader.png')]
 for folder in ('components', 'source'):
     for item in sorted((source/folder).iterdir()):
         if item.is_file() and item.suffix in ('.brs', '.xml'):
             files.append(item.relative_to(source))
 for path in files:
-    if path == Path('manifest') or path.suffix in ('.brs', '.xml'):
+    if path in (Path('manifest'), Path('loader.png')) or path.suffix in ('.brs', '.xml'):
         (dest/path).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(source/path, dest/path)
 png_icon(dest/'icon.png')

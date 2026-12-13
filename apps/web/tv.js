@@ -58,6 +58,7 @@
     'vod-grid',
     'vod-list',
     'video-stage',
+    'video-loader',
     'live-controls',
     'live-stop',
     'live-mute',
@@ -589,7 +590,11 @@
       event.stopPropagation();
     }
   }
+  function showVideoLoader(visible) {
+    nodes['video-loader'].hidden = !visible;
+  }
   function closePlayer() {
+    showVideoLoader(false);
     var saved = playProgress ? playProgress.close() : Promise.resolve();
     playProgress = null;
     playingItem = null;
@@ -692,6 +697,7 @@
     resetLiveMonitoring();
     renderLiveState('interrupted');
     exitLiveFullscreen();
+    showVideoLoader(false);
     nodes['player-status'].textContent = message;
     retry.hidden = false;
     retry.onclick = function () {
@@ -702,6 +708,7 @@
   }
   function showVodRetry(item, button, fromStart, sequence) {
     if (sequence !== playSequence || !vodActive()) return;
+    showVideoLoader(false);
     var retry = nodes['vod-retry'],
       alreadyVisible = !retry.hidden;
     retry.hidden = false;
@@ -710,6 +717,17 @@
     };
     showVodControls();
     if (!alreadyVisible) retry.focus();
+  }
+  function isNextEpisode(item, next) {
+    return item.kind === 'series' && !!next && next.kind === 'series' &&
+      typeof next.id === 'string' && next.id !== item.id &&
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(next.id) &&
+      typeof next.title === 'string' && !!next.title &&
+      typeof next.seriesTitle === 'string' && !!next.seriesTitle &&
+      (!item.seriesTitle || next.seriesTitle === item.seriesTitle) &&
+      Number.isInteger(next.season) && Number.isInteger(next.episode) &&
+      (!Number.isInteger(item.season) || !Number.isInteger(item.episode) ||
+        next.season > item.season || (next.season === item.season && next.episode > item.episode));
   }
   function nextAttempt() {
     var bytes = new Uint8Array(12);
@@ -736,6 +754,7 @@
     lastFocus = button;
     playingItem = item;
     nodes['player-panel'].hidden = false;
+    showVideoLoader(true);
     nodes['preview-placeholder'].hidden = true;
     nodes['player-panel'].scrollTop = 0;
     nodes['player-title'].textContent = item.title;
@@ -825,7 +844,9 @@
           // Dispose the native player before requesting a new connection.
           play(item, button, fromStart, attempt);
         }
-        var lastPhase = '';
+        var lastPhase = '',
+          started = false,
+          nextEpisode = isNextEpisode(item, data.nextEpisode) ? data.nextEpisode : null;
         nodes.video.preload = isLive ? 'metadata' : 'auto';
         nodes['buffer-info'].hidden = isLive;
         if (!isLive)
@@ -844,11 +865,23 @@
                 showVodControls();
                 nodes['vod-toggle'].focus();
               }
+              if (state.phase === 'playing') started = true;
+              // Native webOS can signal the end through both the timer and the media event.
+              if (state.phase === 'ended' && started && nextEpisode && nodes.video.ended &&
+                  !nodes.video.error && !playbackFailure && nodes['vod-retry'].hidden) {
+                var successor = nextEpisode;
+                nextEpisode = null;
+                play(successor, button, true);
+                return;
+              }
+              if (state.phase !== lastPhase) {
+                showVideoLoader(['loading', 'buffering', 'recovering'].indexOf(state.phase) !== -1);
+              }
               lastPhase = state.phase;
               var messages = {
                 loading: '',
-                buffering: 'Carregando vídeo…',
-                recovering: 'Reconectando…',
+                buffering: '',
+                recovering: '',
                 playing: '',
                 paused: '',
                 gesture: 'Pressione OK em Reproduzir para começar.',
@@ -974,8 +1007,11 @@
           if (document.activeElement === nodes['close-player']) nodes['vod-toggle'].focus();
           vod.start();
         } else {
-          nodes['player-status'].textContent = 'Pressione reproduzir para começar.';
-          playVideo(nodes.video);
+          playVideo(nodes.video, function () {
+            if (sequence !== playSequence) return;
+            showVideoLoader(false);
+            nodes['player-status'].textContent = 'Pressione reproduzir para começar.';
+          });
         }
       })
       .catch(function (error) {
@@ -1161,6 +1197,12 @@
   });
   document.addEventListener('fullscreenchange', syncFullscreen);
   document.addEventListener('webkitfullscreenchange', syncFullscreen);
+  ['waiting', 'playing', 'pause', 'ended', 'error'].forEach(function (event) {
+    nodes.video.addEventListener(event, function () {
+      if (!liveActive() || nodes.video.hidden) return;
+      showVideoLoader(event === 'waiting' && !nodes.video.paused && nodes['vod-retry'].hidden);
+    });
+  });
   nodes.video.addEventListener('playing', function () {
     if (liveActive() && !nodes.video.hidden) {
       nodes['player-status'].textContent = '';

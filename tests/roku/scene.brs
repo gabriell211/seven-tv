@@ -13,9 +13,18 @@ function stepTest(phase as Integer) as Boolean
         returnToSeries()
     else if phase = 3
         if m.selected.title <> "Minha Série" or m.folderId <> "" then return false
+        showVideoLoader(true)
+        if not m.videoLoader.visible then return false
+        m.loaderFrame = 7
+        advanceWater()
+        if m.loaderFrames.translation[0] <> 0 or m.loaderFrames.translation[1] <> -96 then return false
+        m.loaderFrame = 47
+        advanceWater()
+        if m.loaderFrame <> 0 then return false
+        showVideoLoader(false)
         chooseDetail(0)
     else if phase = 4
-        if m.playingItem.title <> "Capítulo 1" then return false
+        if m.playingItem.title <> "Capítulo 1" or m.videoLoader.visible then return false
         if m.top.findNode("catalogStatus").text <> "A fonte recusou este título." then return false
         url = "/api/provider/items/" + m.playingItem.id + "/media"
         media = playbackContent({url:url,type:"mp4",resumeAt:12})
@@ -26,7 +35,24 @@ function stepTest(phase as Integer) as Boolean
         m.format = "mp4"
         playbackFailure()
     else if phase = 5
-        if not m.converted then return false
+        if m.testAdvance = invalid
+            if not m.converted then return false
+            m.testAdvance = true
+            m.started = true
+            m.format = "hls"
+            m.stopPath = "/api/provider/streams/" + m.playingItem.id + "/stop"
+            m.nextEpisode = {id:"32345678-1234-1234-1234-123456789012",kind:"series",title:"Capítulo 3",seriesTitle:"Minha Série",season:2,episode:1}
+            finishEpisode()
+            if m.operation <> "provider-stop" then print "FAIL release before autoplay"
+            return false
+        end if
+        if m.playingItem.title <> "Capítulo 3" or not m.fromStart or m.nextEpisode <> invalid then return false
+        if m.operation <> "provider-play" then return false
+        content = playbackContent({type:"mp4",url:"/media",resumeAt:20})
+        if content.PlayStart = 20 then return false
+        m.nextEpisode = {id:"42345678-1234-1234-1234-123456789012"}
+        endPlayback(false)
+        if m.nextEpisode <> invalid then return false
         if m.storeBuild
             if not m.launched then return false
             if libraryKey("back") then return false

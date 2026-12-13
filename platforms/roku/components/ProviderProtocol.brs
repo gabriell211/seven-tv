@@ -63,6 +63,21 @@ function isSeriesFolder(item as Dynamic) as Boolean
     return item.kind = "series" and item.seriesTitle <> invalid and item.seriesTitle <> "" and item.episodeCount <> invalid
 end function
 
+function episodeAfter(item as Object, candidate as Dynamic) as Dynamic
+    if item.kind <> "series" or type(candidate) <> "roAssociativeArray" then return invalid
+    if candidate.kind <> "series" or not validItemId(candidate.id) or candidate.id = item.id then return invalid
+    if GetInterface(candidate.title, "ifString") = invalid or candidate.title = "" then return invalid
+    if GetInterface(candidate.seriesTitle, "ifString") = invalid or candidate.seriesTitle = "" then return invalid
+    ' Launches by ID have no series metadata until the server resolves them.
+    if item.seriesTitle <> invalid and candidate.seriesTitle <> item.seriesTitle then return invalid
+    if GetInterface(candidate.season, "ifInt") = invalid or GetInterface(candidate.episode, "ifInt") = invalid then return invalid
+    if item.season <> invalid and item.episode <> invalid
+        if candidate.season < item.season then return invalid
+        if candidate.season = item.season and candidate.episode <= item.episode then return invalid
+    end if
+    return candidate
+end function
+
 function shouldConvert(format as String, started as Boolean, converted as Boolean, live as Boolean) as Boolean
     return format = "mp4" and not started and not converted and not live
 end function
