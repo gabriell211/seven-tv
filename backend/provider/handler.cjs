@@ -4,6 +4,7 @@ const {send,readJson,HttpError,createLimiter}=require('../http/handler.cjs');
 const {UUID}=require('../playback/store.cjs');
 const {ProviderError}=require('./network.cjs');
 const {HEADERS}=require('./hls.cjs');
+const {createMediaAttempts}=require('./media-attempts.cjs');
 // Legacy hosted TV browsers may omit Origin or serialize it as null.
  // A non-safelisted header plus JSON requires a CORS preflight from another origin.
  // This service must never grant cross-origin preflight access to this route.
@@ -16,6 +17,7 @@ function loginOriginAllowed(headers,origin){
 }
 const loginFailureCodes=new Set(['credentials','invalid_playlist','busy','destination','redirect','denied','unavailable']);
 function createProviderHandler({origin,service,store,network,hls,artwork,metadata,devices,deviceLimit=createLimiter({limit:60}),limit=createLimiter({limit:5}),playLimit=createLimiter({limit:30}),logger=()=>{}}){
+ const attempts=createMediaAttempts();
  function sameOrigin(req){if(!loginOriginAllowed(req.headers,origin))throw new HttpError(403,'Origem não autorizada')}
  return async function(req,res){
   let upstream,playbackRequest=false,loginRequest=false,playbackStage='';
@@ -98,17 +100,25 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     playbackRequest=['play','media'].includes(parts[5]);if(playbackRequest)playbackStage=parts[5];
     if(parts[5]==='play'&&req.method==='POST'){
      sameOrigin(req);if(!playLimit(account.id)){logger('seven_tv_provider_playback_play_rate_limit');return send(res,429,{code:'play_rate_limit',error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'})}
-     if(item.extension==='mp4'){await hls.prepareDirect?.(account);// A native video GET is the actual request; avoid an extra connection to the source.
+     const mode=url.searchParams.get('mode');
+     if(mode!==null){
+      if(!['tv','check'].includes(mode)||!['movies','series'].includes(item.kind))return send(res,422,{error:'Modo inválido'});
+      attempts.check(account,item,url.searchParams.get('attempt'));
+      if(mode==='check')return send(res,415,{code:'format'});
+     }
+     if(item.extension==='mp4'&&mode!=='tv'){await hls.prepareDirect?.(account);// A native video GET is the actual request; avoid an extra connection to the source.
       return send(res,200,{title:item.title,type:'mp4',url:'/api/provider/items/'+item.id+'/media',resumeAt:item.resumeAt||0,favorite:!!item.favorite,listed:!!item.listed})}
-     const id=await hls.start(account,item);return send(res,200,{title:item.title,type:'hls',url:'/api/provider/streams/'+id+'/index.m3u8',stop:'/api/provider/streams/'+id+'/stop',favorite:!!item.favorite,listed:!!item.listed});
+     const id=await hls.start(account,mode==='tv'?{...item,compatibility:true}:item);return send(res,200,{title:item.title,type:'hls',url:'/api/provider/streams/'+id+'/index.m3u8',stop:'/api/provider/streams/'+id+'/stop',favorite:!!item.favorite,listed:!!item.listed});
     }
     if(parts[5]==='media'&&['GET','HEAD'].includes(req.method)){
      if(item.extension!=='mp4')return send(res,404,{error:'Formato indisponível'});
+     const record=attempts.begin(account,item,url.searchParams.get('attempt'));
      const controller=new AbortController(),abort=()=>controller.abort();res.once('close',abort);
      try{
       upstream=await network.open(item.url,{kind:'media',range:req.headers.range,method:req.method,signal:controller.signal});
       const contentType=(upstream.headers['content-type']||'').split(';')[0].trim().toLowerCase();
       if(upstream.statusCode!==416&&!['video/mp4','application/octet-stream','binary/octet-stream'].includes(contentType)){upstream.destroy();throw new ProviderError('stream')}
+      record?.(upstream.statusCode===416?new ProviderError('range',416):null);
       if(upstream.statusCode===416)logger('seven_tv_provider_playback_media_range_416');
       const headers={...HEADERS,'Content-Type':'video/mp4'};
       if(upstream.statusCode===206||upstream.headers['accept-ranges']==='bytes')headers['Accept-Ranges']='bytes';
@@ -117,6 +127,9 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
       if(/^bytes (?:\d+-\d+|\*)\/\d+$/.test(upstream.headers['content-range']||''))headers['Content-Range']=upstream.headers['content-range'];
       res.writeHead(upstream.statusCode,headers);if(req.method==='HEAD'||upstream.statusCode===416){upstream.destroy();return res.end()}
       await pipeline(upstream,res);return;
+     }catch(error){
+      if(!res.headersSent&&!controller.signal.aborted&&error instanceof ProviderError)record?.(error);
+      throw error;
      }finally{res.removeListener('close',abort);controller.abort();upstream?.destroy()}
     }
    }
