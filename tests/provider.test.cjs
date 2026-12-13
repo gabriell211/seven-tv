@@ -247,3 +247,102 @@ test('provider account origin rejects invalid aliases and is never an extra tran
  await assert.rejects(f.network.open('https://source.test/get.php',{kind:'playlist'}),{code:'destination'});
  assert.equal(f.calls.length,1);
 });
+
+const dynamicConfig = { ...relayConfig, dynamicMediaOrigins: ['https://media.test'] };
+const liveUrl = 'https://media.test/account1/password1/123.ts';
+const liveEdge = 'https://rotating.test/ch/123.ts?token=signed';
+const transport = { status: 200, headers: { 'content-type': 'video/MP2T' } };
+
+test('catalog channels, films and episodes can change CDN, port and transport within a request', async () => {
+  for (const url of [liveUrl, liveUrl.replace('/account1','/live/account1'), liveUrl.slice(0,-3),
+      film, film.replace('/movie/', '/series/').replace('.mp4', '.ts')]) {
+    const f = networkFixture([
+      redirect(liveEdge), redirect('https://another.test:8080/file.idxg?token=two'),
+      redirect('https://93.184.216.34/ch/12.ts'), transport,
+    ], undefined, dynamicConfig);
+    (await f.network.open(url, { range: 'bytes=0-' })).destroy();
+    assert.equal(f.calls.length, 4);
+    assert.deepEqual(f.calls.at(-1).options.headers,
+      { 'User-Agent': 'SevenTV/0.1', Accept: '*/*', Range: 'bytes=0-' });
+    await assert.rejects(f.network.open(liveEdge), { code: 'destination' });
+    assert.throws(() => f.network.validate(liveEdge, 'media'), { code: 'destination' });
+    assert.equal(f.calls.length, 4);
+  }
+});
+
+test('dynamic redirects are scoped to exact media origins and catalog paths', async () => {
+  for (const [url,kind] of [[liveUrl,'playlist'],[liveUrl,'artwork'],[liveUrl.replace('https:','http:'),'media'],
+    [liveUrl.replace('media.test','media.test:8080'),'media'],['https://media.test/get.php','media']]) {
+    const f = networkFixture([redirect(liveEdge)], undefined, {...dynamicConfig, artworkHosts:['media.test']});
+    await assert.rejects(f.network.open(url,{kind}),{code:'destination'});
+    assert.equal(f.calls.length,1);
+  }
+  for (const origin of ['https://source.test','https://relay.test','https://media.test/path',
+    'https://*.test','https://media.test:9000','https://user@media.test']) {
+    assert.throws(() => networkFixture([],undefined,{...dynamicConfig,dynamicMediaOrigins:[origin]}));
+  }
+});
+
+test('every dynamic hop checks credentials, DNS, scheme and port, including IPs and returning hosts', async () => {
+  for (const destination of [
+    'http://another.test/ch.ts', 'https://another.test:9000/ch.ts', 'https://[::1]/secret',
+    'https://169.254.169.254/metadata', 'https://server.local/ch.ts', 'https://localhost/stream',
+    'https://account1.another.test/ch.ts', 'https://foo:bar@another.test/ch.ts',
+    'https://93.184.216.34/file.ts?token=account1','https://another.test/?password=value',
+    'https://relay.test/file.ts?token=signed&username=account1','https://another.test/pass%2577ord1/stream',
+  ]) {
+    const logs = [];
+    const f = networkFixture([redirect(liveEdge),redirect(destination)],undefined,
+      {...dynamicConfig, logger:line=>logs.push(line)});
+    await assert.rejects(f.network.open(liveUrl),{code:'destination'});
+    assert.equal(f.calls.length,2);
+    assert.doesNotMatch(logs.join(' '),/account1|password1|signed/);
+  }
+  const mixed = networkFixture([redirect(liveEdge)],async host => [
+    {address:'93.184.216.34',family:4}, ...(host==='rotating.test'?[{address:'10.2.0.1',family:4}]:[])
+  ],dynamicConfig);
+  await assert.rejects(mixed.network.open(liveUrl),{code:'destination'});
+  assert.equal(mixed.calls.length,1);
+});
+
+test('dynamic CDN rejects loops and HTML, preserves HEAD, ranges and upstream denials', async () => {
+  const loop = networkFixture(Array(7).fill(redirect(liveEdge)),undefined,dynamicConfig);
+  await assert.rejects(loop.network.open(liveUrl),{code:'redirect'});
+  assert.equal(loop.calls.length,7);
+  const f = networkFixture([redirect(liveEdge),{status:200,headers:{'content-type':'text/html'}},
+    redirect(liveEdge),{status:403},redirect(liveEdge),video,redirect(liveEdge),{status:416}],undefined,dynamicConfig);
+  await assert.rejects(f.network.open(liveUrl),{code:'stream'});
+  await assert.rejects(f.network.open(liveUrl),{code:'denied',status:403});
+  (await f.network.open(film,{method:'HEAD'})).destroy();
+  assert.equal(f.calls.at(-1).options.method,'HEAD');
+  const response = await f.network.open(film,{range:'bytes=1000-'});
+  assert.equal(response.statusCode,416);
+  response.destroy();
+});
+
+test('a secondary source can rotate delivery hosts without granting the primary those rights', async () => {
+  const { createSources } = require('../backend/provider/sources.cjs');
+  const calls = [];
+  const common = {
+    lookup: async () => [{address:'93.184.216.34',family:4}],
+    requestImpl(url, options, done) {
+      const req = new EventEmitter();
+      req.setTimeout = () => {};
+      req.end = () => {
+        calls.push(url.hostname);
+        const reply = url.hostname==='rotating.test' ? transport : redirect(liveEdge);
+        const stream = Readable.from([]);
+        stream.statusCode = reply.status;
+        stream.headers = reply.headers;
+        done(stream);
+      };
+      return req;
+    },
+  };
+  const primary = createProviderNetwork({...common,sourceOrigin:'https://primary.test',mediaHosts:['files.test']});
+  const network = createSources(primary,[{id:'extra',label:'Outro',origin:'https://second.test',
+    mediaHosts:['media.test'],dynamicMediaOrigins:dynamicConfig.dynamicMediaOrigins}],common);
+  (await network.open(liveUrl)).destroy();
+  await assert.rejects(network.open(liveUrl.replace('media.test','files.test')),{code:'destination'});
+  assert.deepEqual(calls,['media.test','rotating.test','files.test']);
+});
