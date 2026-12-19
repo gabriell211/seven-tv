@@ -1,9 +1,9 @@
 function artworkPath(entry as Object) as String
-    if GetInterface(entry.artwork, "ifString") = invalid then return ""
+    if GetInterface(entry.artwork, "ifString") = invalid then return "pkg:/icon.png"
     prefix = "/api/provider/items/"
     id = Mid(entry.artwork, Len(prefix) + 1, 36)
     if validItemId(id) and entry.artwork = prefix + id + "/art" then return m.origin + entry.artwork
-    return ""
+    return "pkg:/icon.png"
 end function
 
 sub channelFocused()
@@ -158,6 +158,24 @@ function libraryKey(key as String) as Boolean
             showVideoLoader(false)
             m.cancelPlay = true
             setNotice("Reprodução cancelada.")
+        end if
+        return true
+    end if
+    if homeMode() and (key = "left" or key = "right")
+        if key = "left"
+            if m.detailActions.HasFocus()
+                focusCatalog()
+            else if m.homeList.HasFocus() and m.homeFocus[1] = 0
+                m.nav.SetFocus(true)
+            else
+                return false
+            end if
+        else if m.nav.HasFocus()
+            focusCatalog()
+        else if m.homeList.HasFocus() and m.selected <> invalid and m.homeFocus[1] = m.catalogItems.Count() - 1
+            openDetails()
+        else
+            return false
         end if
         return true
     end if

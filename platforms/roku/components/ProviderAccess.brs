@@ -9,6 +9,12 @@ sub providerInit(prompt = true as Boolean)
     m.attempt = ""
     m.parentPage = invalid
     m.home = invalid
+    m.homeRows = [[], [], [], []]
+    m.homeFocus = [0, 0]
+    m.homeReady = false
+    m.mediaAgent = invalid
+    m.homeList.content = invalid
+    m.homeList.SetHttpAgent(CreateObject("roHttpAgent"))
     m.showHome = true
     m.homeSection = ""
     m.catalogItems = []
@@ -169,6 +175,7 @@ end sub
 
 sub signedIn(token as String)
     m.token = token
+    m.mediaAgent = invalid
     reportAuthentication()
     m.menu.visible = false
     m.top.findNode("subscriptionContact").visible = false

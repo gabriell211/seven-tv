@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component name="HomeCard" extends="Group">
+    <script type="text/brightscript" uri="pkg:/components/HomeCard.brs"/>
+    <interface>
+        <field id="itemContent" type="node" onChange="updateCard"/>
+        <field id="focusPercent" type="float" onChange="updateCardFocus"/>
+        <field id="rowFocusPercent" type="float" onChange="updateCardFocus"/>
+        <field id="rowListHasFocus" type="boolean" onChange="updateCardFocus"/>
+    </interface>
+    <children>
+        <Rectangle id="outline" width="126" height="88" color="0x34264FFF"/>
+        <Rectangle translation="[2,2]" width="122" height="84" color="0x211A35FF"/>
+        <Poster id="cardArt" translation="[3,3]" width="120" height="59"
+                loadDisplayMode="scaleToFit" loadingBitmapUri="pkg:/icon.png"
+                failedBitmapUri="pkg:/icon.png" />
+        <Label id="cardTitle" translation="[6,62]" width="114" height="24"
+               color="0xF4EDFFFF" font="font:SmallSystemFont" />
+    </children>
+</component>

@@ -4,6 +4,7 @@
     <script type="text/brightscript" uri="pkg:/components/ProviderProtocol.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderAccess.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderLibrary.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderHome.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderDetails.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderPlayer.brs"/>
     <script type="text/brightscript" uri="pkg:/components/StoreLaunch.brs"/>
@@ -30,7 +31,7 @@
         </Group>
         <Group id="library" visible="false">
             <Rectangle translation="[42,104]" width="184" height="566" color="0x171429FF"/>
-            <Rectangle translation="[235,104]" width="204" height="566" color="0x141222FF"/>
+            <Rectangle id="categoryPanel" translation="[235,104]" width="204" height="566" color="0x141222FF"/>
             <Rectangle translation="[942,104]" width="296" height="566" color="0x1B172DFF"/>
             <Rectangle translation="[942,104]" width="296" height="4" color="0x9564FFFF"/>
             <Label translation="[56,113]" width="158" height="34" text="MENU" color="0xC0A1FFFF" font="font:SmallBoldSystemFont"/>
@@ -40,8 +41,17 @@
             <Label id="catalogTitle" translation="[458,103]" width="470" height="42" font="font:MediumBoldSystemFont"/>
             <Label id="catalogStatus" translation="[458,148]" width="470" height="32" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
             <LabelList id="channelList" translation="[458,195]" itemSize="[468,42]" numRows="10" visible="false" font="font:SmallSystemFont"/>
-            <PosterGrid id="posterGrid" translation="[463,198]" basePosterSize="[104,156]" itemSpacing="[12,20]" numColumns="4" numRows="2" caption1NumLines="1" caption2NumLines="0" visible="false"/>
-            <Poster id="detailArt" translation="[954,120]" width="272" height="157" loadDisplayMode="scaleToFit"/>
+            <PosterGrid id="posterGrid" translation="[463,198]" basePosterSize="[104,156]" itemSpacing="[12,20]" numColumns="4" numRows="2" caption1NumLines="1" caption2NumLines="0" loadingBitmapUri="pkg:/icon.png" failedBitmapUri="pkg:/icon.png" visible="false"/>
+            <Group id="homePanel" visible="false">
+                <Label translation="[245,100]" width="680" height="40" text="Início" font="font:MediumBoldSystemFont"/>
+                <RowList id="homeList" translation="[247,170]" itemSize="[681,118]" itemSpacing="[0,7]"
+                         numRows="4" rowItemSize="[[126,88]]" rowItemSpacing="[[10,0]]"
+                         showRowLabel="[true]" rowLabelOffset="[[0,0]]" rowLabelFont="font:SmallSystemFont"
+                         rowLabelColor="0xD8C5FFFF" vertFocusAnimationStyle="floatingFocus"
+                         rowFocusAnimationStyle="floatingFocus" itemComponentName="HomeCard"/>
+            </Group>
+            <Poster id="detailArt" translation="[954,120]" width="272" height="157" loadDisplayMode="scaleToFit"
+                    loadingBitmapUri="pkg:/icon.png" failedBitmapUri="pkg:/icon.png"/>
             <Label id="detailTitle" translation="[958,284]" width="264" height="62" wrap="true" font="font:SmallBoldSystemFont"/>
             <Label id="detailCategory" translation="[958,350]" width="264" height="32" color="0xC5A6FFFF" font="font:SmallSystemFont"/>
             <Label id="detailSynopsis" translation="[958,388]" width="264" height="98" wrap="true" color="0xE3D9F2FF" font="font:SmallSystemFont"/>

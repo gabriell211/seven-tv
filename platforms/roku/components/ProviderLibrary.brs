@@ -4,6 +4,7 @@ sub initLibrary()
     m.channelList = m.top.findNode("channelList")
     m.grid = m.top.findNode("posterGrid")
     m.detailActions = m.top.findNode("detailActions")
+    initHome()
     m.catalogItems = []
     m.categoryValues = []
     m.selected = invalid
@@ -48,6 +49,7 @@ sub openHome()
     resetBrowse()
     m.showHome = true
     m.homeSection = ""
+    prepareHome()
     loadPage()
 end sub
 
@@ -57,6 +59,7 @@ sub loadPage()
     if m.folderId <> ""
         startRequest("provider-episodes")
     else if m.showHome
+        if not m.top.findNode("homePanel").visible then prepareHome()
         if m.progressTask <> invalid
             m.refreshProgressHome = true
             return
@@ -88,7 +91,18 @@ sub pageResult(operation as String, result as Object)
             loadPage()
             return
         end if
-        if not m.top.findNode("library").visible
+        if operation = "provider-home" and homeMode()
+            showHomeSurface()
+            setNotice("Não foi possível atualizar. Tentando novamente...")
+            retryLater(operation)
+        else if m.top.findNode("homePanel").visible and m.top.findNode("library").visible
+            ' A failed category request must not leave Home visible with category navigation state.
+            resetBrowse()
+            m.showHome = true
+            selectHomeItem(m.homeFocus, false)
+            focusCatalog()
+            setNotice("Não foi possível abrir esta categoria. Tente novamente.")
+        else if not m.top.findNode("library").visible
             showRecovery("Sem conexão com a biblioteca. Vamos tentar de novo.")
             retryLater(operation)
         else
@@ -106,16 +120,36 @@ sub pageResult(operation as String, result as Object)
         return
     end if
     if data.state = "error" and data.total = 0
-        showRecovery("Entre novamente para atualizar sua biblioteca.")
+        if operation = "provider-home" and homeMode() and m.token <> ""
+            showHomeSurface()
+            setNotice("Não foi possível importar a biblioteca. Tente sair e entrar novamente.")
+        else
+            showRecovery("Entre novamente para atualizar sua biblioteca.")
+        end if
         return
     end if
     if data.state = "loading"
         m.importTotal = data.total
         retryLater("provider-state")
-        if data.total = 0 then return
+        if data.total = 0
+            if operation = "provider-home"
+                showHomeSurface()
+                setNotice("Importando sua biblioteca...")
+            end if
+            return
+        end if
     end if
     if operation = "provider-home"
+        if not homeMode() then return
+        for each key in homeKeys()
+            if type(data[key]) <> "roArray"
+                setNotice("Resposta da biblioteca indisponível. Tentando novamente...")
+                retryLater(operation)
+                return
+            end if
+        end for
         m.home = data
+        m.homeReady = true
         renderHome()
     else if type(data.items) = "roArray"
         if operation = "provider-episodes" and m.playFirst
@@ -137,28 +171,6 @@ sub pageResult(operation as String, result as Object)
     else
         setNotice("Biblioteca temporariamente indisponível.")
     end if
-end sub
-
-sub renderHome()
-    groups = []
-    m.sections = []
-    keys = ["continueWatching","channels","movies","series"]
-    labels = ["Continuar","Ao vivo","Filmes","Séries"]
-    choice = 0
-    for i = 0 to keys.Count()-1
-        rows = m.home[keys[i]]
-        if type(rows) = "roArray" and rows.Count() > 0
-            if m.homeSection = keys[i] then choice = groups.Count()
-            m.sections.Push(keys[i])
-            groups.Push(labels[i])
-        end if
-    end for
-    items = []
-    if groups.Count() > 0
-        m.homeSection = m.sections[choice]
-        items = m.home[m.homeSection]
-    end if
-    providerCatalog({items: items, groups: groups, state: m.home.state})
 end sub
 
 function pageTitle() as String
@@ -203,12 +215,6 @@ sub renderGroups(data as Object)
                 end if
             end for
         end if
-    else if m.showHome
-        groupTitle = "DESTAQUES"
-        active = m.homeSection
-        for i = 0 to m.sections.Count()-1
-            addGroup(nodes, data.groups[i], m.sections[i])
-        end for
     else
         if m.collection <> ""
             groupTitle = "TIPO"
@@ -232,20 +238,39 @@ sub renderGroups(data as Object)
     end for
 end sub
 
-sub providerCatalog(data as Object)
+sub showLibraryChrome()
     m.menu.visible = false
     m.heading.visible = false
     m.description.visible = false
     m.status.visible = false
     m.top.findNode("subscriptionContact").visible = false
     m.top.findNode("library").visible = true
+end sub
+
+sub appendLibraryItem(entries as Object, entry as Object)
+    node = entries.CreateChild("ContentNode")
+    node.title = entry.title
+    node.shortDescriptionLine1 = entry.title
+    node.HDPosterUrl = artworkPath(entry)
+end sub
+
+sub providerCatalog(data as Object)
+    showLibraryChrome()
+    m.top.findNode("homePanel").visible = false
+    m.top.findNode("categoryPanel").visible = true
+    m.top.findNode("categoryTitle").visible = true
+    m.categories.visible = true
+    m.top.findNode("catalogTitle").visible = true
+    m.top.findNode("pageInfo").visible = true
+    m.top.findNode("catalogStatus").translation = [458, 148]
+    m.top.findNode("catalogStatus").width = 470
     m.catalogItems = data.items
     m.nextCursor = ""
     if data.next <> invalid then m.nextCursor = data.next
     m.top.findNode("catalogTitle").text = pageTitle()
     hint = "OK para escolher"
     if m.folderId <> "" then hint = "Voltar para a série"
-    if m.showHome then hint = "Início"
+    if homeMode() then hint = "Início"
     m.top.findNode("sectionHint").text = hint
     count = m.catalogItems.Count()
     status = count.ToStr() + " nesta seleção"
@@ -255,20 +280,17 @@ sub providerCatalog(data as Object)
     setNotice(status)
     page = "Página " + (m.cursors.Count()+1).ToStr()
     if m.nextCursor <> "" then page = page + "   ·   Próxima no menu"
-    if m.showHome then page = "Use as setas para explorar"
+    if homeMode() then page = "Use as setas para explorar"
     m.top.findNode("pageInfo").text = page
     renderGroups(data)
     entries = CreateObject("roSGNode", "ContentNode")
-    http = mediaHttp()
+    http = libraryHttp()
     m.grid.SetHttpAgent(http)
     m.top.findNode("detailArt").SetHttpAgent(http)
     for each entry in m.catalogItems
-        node = entries.CreateChild("ContentNode")
-        node.title = entry.title
-        node.shortDescriptionLine1 = entry.title
-        node.HDPosterUrl = artworkPath(entry)
+        appendLibraryItem(entries, entry)
     end for
-    asList = m.folderId <> "" or m.kind = "live" or (m.showHome and m.homeSection = "channels")
+    asList = m.folderId <> "" or m.kind = "live"
     m.channelList.visible = asList
     m.grid.visible = not asList
     if asList
@@ -292,6 +314,15 @@ sub providerCatalog(data as Object)
 end sub
 
 sub focusCatalog()
+    if homeMode()
+        if homeHasItems(m.homeRows)
+            m.homeList.jumpToRowItem = m.homeFocus
+            m.homeList.SetFocus(true)
+        else
+            m.nav.SetFocus(true)
+        end if
+        return
+    end if
     if m.catalogItems.Count() = 0
         if m.categoryValues.Count() > 0 then m.categories.SetFocus(true) else m.nav.SetFocus(true)
     else if m.channelList.visible
@@ -353,10 +384,6 @@ sub chooseCategory(index as Integer)
     resetPaging()
     if m.folderId <> ""
         m.season = value
-    else if m.showHome
-        m.homeSection = value
-        renderHome()
-        return
     else if m.collection <> ""
         m.kind = value
     else
@@ -365,10 +392,19 @@ sub chooseCategory(index as Integer)
     loadPage()
 end sub
 
+function libraryHttp() as Object
+    if m.mediaAgent = invalid then m.mediaAgent = mediaHttp()
+    return m.mediaAgent
+end function
+
 function mediaHttp() as Object
     http = CreateObject("roHttpAgent")
     http.SetCertificatesFile("common:/certs/ca-bundle.crt")
     http.EnableCookies()
-    http.AddCookies([{version: 0, domain: Mid(m.origin,9), path: "/", name: "__Host-seven_tv_provider", value: m.token, secure: true}])
+    if m.token <> ""
+        ' Do not add an unrestricted Cookie header: keep the session scoped to the HTTPS host.
+        added = http.AddCookies([{version: 0, domain: Mid(m.origin,9), path: "/", name: "__Host-seven_tv_provider", value: m.token, secure: true}])
+        if added = false then print "Seven TV: cookie de mídia indisponível"
+    end if
     return http
 end function

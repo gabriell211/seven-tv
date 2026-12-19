@@ -53,6 +53,7 @@ end sub
 sub dispatchLaunch()
     if not m.storeBuild or m.busy or not m.provider or m.token = "" then return
     if not m.top.findNode("library").visible then return
+    if homeMode() and not m.homeReady then return
     if m.pendingLink <> invalid
         if m.top.dialog <> invalid
             m.top.dialog.UnobserveField("buttonSelected")

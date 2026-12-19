@@ -1,8 +1,36 @@
 function stepTest(phase as Integer) as Boolean
     if m.busy then return false
     if phase = 0
-        if not m.top.findNode("library").visible then return false
+        if not m.top.findNode("library").visible or not m.top.findNode("homePanel").visible then return false
+        if m.homeList.content.GetChildCount() <> 4 then return false
+        if m.homeList.content.GetChild(0).title <> "Continuar assistindo" then return false
+        if m.homeList.content.GetChild(1).title <> "Canais em destaque" then return false
+        if m.homeList.content.GetChild(2).title <> "Filmes em destaque" then return false
+        if m.homeList.content.GetChild(3).title <> "Séries em destaque" then return false
+        if m.homeList.content.GetChild(2).GetChild(0).HDPosterUrl <> "pkg:/icon.png" then return false
+        if m.homeList.content.GetChild(3).GetChild(0).HDPosterUrl <> m.origin + "/api/provider/items/12345678-1234-1234-1234-123456789012/art" then return false
+        selectHomeItem([3,0], false)
         if m.top.findNode("detailTitle").text <> "Minha Série" then return false
+        pageResult("provider-home", {status:503})
+        if not m.top.findNode("homePanel").visible or m.retry <> "provider-home" or m.selected.title <> "Minha Série" then return false
+        m.timer.control = "stop"
+        m.retry = ""
+        pageResult("provider-home", {status:200,data:{state:"loading",total:0}})
+        if m.homeRows[3].Count() <> 1 or not m.top.findNode("homePanel").visible then return false
+        m.timer.control = "stop"
+        m.retry = ""
+        cached = m.home
+        empty = {state:"ready",total:0,channels:[],movies:[],series:[],continueWatching:[]}
+        pageResult("provider-home", {status:200,data:empty})
+        if m.homeList.content.GetChildCount() <> 4 or m.selected <> invalid then return false
+        if m.homeList.content.GetChild(0).GetChild(0).title <> "Sem títulos" then return false
+        pageResult("provider-home", {status:200,data:cached})
+        selectHomeItem([3,0], false)
+        if m.selected.title <> "Minha Série" then return false
+        pageResult("provider-home", {status:200,data:{state:"ready",total:1}})
+        if m.homeRows[3].Count() <> 1 or m.retry <> "provider-home" then return false
+        m.timer.control = "stop"
+        m.retry = ""
         if m.detailActions.content.GetChild(0).title <> "Reproduzir" then return false
         chooseDetail(1)
     else if phase = 1
@@ -13,6 +41,7 @@ function stepTest(phase as Integer) as Boolean
         returnToSeries()
     else if phase = 3
         if m.selected.title <> "Minha Série" or m.folderId <> "" then return false
+        if m.homeFocus[0] <> 3 or m.homeFocus[1] <> 0 or not m.top.findNode("homePanel").visible then return false
         showVideoLoader(true)
         if not m.videoLoader.visible then return false
         m.loaderFrame = 7
@@ -94,6 +123,7 @@ function stepTest(phase as Integer) as Boolean
         m.nextEpisode = {id:"42345678-1234-1234-1234-123456789012"}
         endPlayback(false)
         if m.nextEpisode <> invalid then return false
+        if m.homeFocus[0] <> 3 or m.selected.title <> "Minha Série" then return false
         if m.storeBuild
             if not m.launched then return false
             if libraryKey("back") then return false

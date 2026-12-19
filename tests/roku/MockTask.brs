@@ -12,8 +12,12 @@ sub request()
     else if op = "provider-session"
         m.top.result = {status:200,token:String(64,"a"),data:{state:"ready"}}
     else if op = "provider-home"
-        series = [{title:"Minha Série",id:id,kind:"series",seriesTitle:"Minha Série",category:"Séries",episodeCount:2}]
-        m.top.result = {status:200,data:{state:"ready",total:2,channels:[],movies:[],series:series,continueWatching:[]}}
+        art = "/api/provider/items/" + id + "/art"
+        series = [{title:"Minha Série",id:id,kind:"series",seriesTitle:"Minha Série",category:"Séries",episodeCount:2,artwork:art}]
+        channels = [{title:"Canal",id:"32345678-1234-1234-1234-123456789012",kind:"live"}]
+        movies = [{title:"Filme",id:"42345678-1234-1234-1234-123456789012",kind:"movies",artwork:"https://outside.invalid/image.png"}]
+        progress = [{title:"Capítulo 1",id:id,kind:"series",seriesTitle:"Minha Série",season:1,episode:1,resumeAt:35,artwork:art}]
+        m.top.result = {status:200,data:{state:"ready",total:4,channels:channels,movies:movies,series:series,continueWatching:progress}}
     else if op = "provider-episodes"
         items = [first, second]
         if m.top.season = "2" then items = [second]
