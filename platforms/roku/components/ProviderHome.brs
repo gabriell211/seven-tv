@@ -53,7 +53,7 @@ sub showHomeSurface()
     m.categories.visible = false
     m.top.findNode("catalogTitle").visible = false
     m.top.findNode("pageInfo").visible = false
-    m.top.findNode("catalogStatus").translation = [245, 140]
+    m.top.findNode("catalogStatus").translation = [245, 149]
     m.top.findNode("catalogStatus").width = 680
     m.channelList.visible = false
     m.grid.visible = false
@@ -135,7 +135,9 @@ sub renderHome()
     m.homeList.jumpToRowItem = [row, col]
     m.renderingHome = false
     selectHomeItem([row, col], false)
-    if waiting
+    if waiting and homeHasItems(m.homeRows)
+        setNotice("Atualizando sua biblioteca...")
+    else if waiting
         setNotice("Carregando sua biblioteca...")
     else if not homeHasItems(m.homeRows)
         setNotice("Nenhum título disponível nesta conta.")
