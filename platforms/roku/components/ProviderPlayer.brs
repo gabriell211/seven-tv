@@ -6,7 +6,10 @@ sub playItem(item as Object, fromStart = false as Boolean, reconnect = false as 
         return
     end if
     stopLiveMonitoring()
-    if not reconnect then m.liveReconnects = 0
+    if not reconnect
+        m.liveReconnects = 0
+        m.resumeLiveFullscreen = false
+    end if
     m.liveInline = item.kind = "live" and liveMode()
     m.liveFullscreen = false
     layoutLiveVideo(m.liveInline)
@@ -47,6 +50,8 @@ sub playbackResult(result as Object, compatibility as Boolean)
         message = playbackRequestNotice(result)
         print "Seven TV: início de reprodução recusado, HTTP "; safeErrorCode(result.status)
         setNotice(message)
+        m.resumeLiveFullscreen = false
+        if m.liveInline then m.top.findNode("liveState").text = message
         focusCatalog()
         return
     end if
@@ -100,6 +105,7 @@ sub providerVideoState()
     if state = "playing"
         if m.liveInline
             startLiveMonitoring()
+            if m.liveStreamId = "" then m.top.findNode("liveState").text = "Em reprodução"
             renderLiveControls()
         end if
         if m.activeLink <> invalid
@@ -115,10 +121,14 @@ sub providerVideoState()
             m.progressTimer.control = "start"
         end if
     else if state = "buffering"
+        if m.liveInline then m.top.findNode("liveState").text = "Carregando transmissão..."
         showNextHint(false)
         if m.started then m.videoDeadline.control = "start"
     else if state = "paused"
-        if m.liveInline then renderLiveControls()
+        if m.liveInline
+            m.top.findNode("liveState").text = "Pausado"
+            renderLiveControls()
+        end if
         showNextHint(false)
         m.videoDeadline.control = "stop"
         m.progressTimer.control = "stop"
@@ -171,6 +181,10 @@ end sub
 sub playbackFailure(reason = "player" as String)
     failure = videoFailureNotice(reason, m.video.errorCode, m.video.errorInfo, m.videoAuthReady)
     print "Seven TV: falha de vídeo, categoria "; failure.category; ", código "; failure.code
+    if m.liveInline
+        reconnectLive(false, failure.message)
+        return
+    end if
     if shouldConvert(m.format, m.started, m.converted, m.playingItem.kind = "live")
         ' The same attempt lets the server block a conversion after a provider denial.
         m.converted = true

@@ -293,7 +293,7 @@ function libraryKey(key as String) as Boolean
             return false
         else if m.nav.HasFocus()
             if m.showHome then return false
-            openHome()
+            chooseNavigation(0)
         else
             m.nav.SetFocus(true)
         end if

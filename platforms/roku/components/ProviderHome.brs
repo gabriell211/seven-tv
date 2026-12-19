@@ -115,9 +115,9 @@ sub heroArtStatus()
     m.top.findNode("heroFallback").visible = m.homeSlides.Count() > 0 and m.top.findNode("heroArt").loadStatus <> "ready"
 end sub
 
-sub changeHero(step as Integer)
+sub changeHero(delta as Integer)
     if m.homeSlides.Count() < 2 then return
-    m.homeSlide = (m.homeSlide + step + m.homeSlides.Count()) mod m.homeSlides.Count()
+    m.homeSlide = (m.homeSlide + delta + m.homeSlides.Count()) mod m.homeSlides.Count()
     renderHero()
     m.heroActions.SetFocus(true)
 end sub

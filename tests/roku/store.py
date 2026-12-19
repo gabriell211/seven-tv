@@ -13,10 +13,19 @@ with ZipFile(root / 'dist/seven-tv-roku-store-test.zip') as app:
     assert 'source/main.brs' in app.namelist()
     assert json.loads(app.read('config.json'))['store'] is True
     manifest = dict(row.split('=',1) for row in app.read('manifest').decode().splitlines())
-    assert manifest['major_version'] == '0' and manifest['minor_version'] == '5' and manifest['build_version'] == '4'
+    assert manifest['major_version'] == '0' and manifest['minor_version'] == '5' and manifest['build_version'] == '5'
     assert 'components/ProviderHome.brs' in app.namelist()
     assert 'components/HomeCard.xml' in app.namelist()
     assert b'itemComponentName="HomeCard"' in app.read('components/SevenScene.xml')
+    assert 'components/ProviderLive.brs' in app.namelist()
+    assert 'loader.png' in app.namelist() and 'icon.png' in app.namelist()
+    scene = ET.fromstring(app.read('components/SevenScene.xml'))
+    nodes = {node.get('id'): node.tag for node in scene.iter() if node.get('id')}
+    for name, tag in [('nav', 'LabelList'), ('homeHero', 'Group'), ('homeList', 'RowList'),
+                      ('settingsPanel', 'Group'), ('channelList', 'LabelList'), ('video', 'Video'),
+                      ('livePanel', 'Group'), ('liveNow', 'Label'), ('liveNext', 'Label')]:
+        assert nodes.get(name) == tag, name
+    assert not any(name.lower().endswith(('.html', '.htm')) for name in app.namelist())
     assert manifest['supports_input_launch'] == '1'
     assert manifest['rsg_version'] == '1.3'
     assert manifest['sg_component_libs_required'] == 'roku_analytics'

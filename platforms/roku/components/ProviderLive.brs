@@ -14,6 +14,8 @@ sub initLive()
     m.liveStreamId = ""
     m.pendingLive = invalid
     m.pendingNavigation = invalid
+    m.pendingSearch = invalid
+    m.localStopPending = false
     m.pendingLiveReconnect = false
     m.liveReconnects = 0
     m.liveExpired = false
@@ -153,22 +155,24 @@ sub expireLiveSession()
     providerInit()
 end sub
 
-sub reconnectLive(manual = false as Boolean)
-    if not m.liveInline or not m.video.visible or m.playingItem = invalid or m.busy then return
+sub reconnectLive(manual = false as Boolean, failure = "" as String)
+    if not m.liveInline or not m.video.visible or m.playingItem = invalid then return
+    if manual and m.busy then return
     if manual then m.liveReconnects = 0
     if m.liveReconnects >= 1
         endPlayback(false)
-        setNotice("A transmissão foi interrompida. Escolha o canal para tentar novamente.")
+        message = "A transmissão foi interrompida. Escolha o canal para tentar novamente."
+        if failure <> "" then message = failure
+        setNotice(message)
+        m.top.findNode("liveState").text = message
         return
     end if
     m.liveReconnects = m.liveReconnects + 1
     m.pendingLive = m.playingItem
     m.pendingLiveReconnect = true
     m.resumeLiveFullscreen = m.liveFullscreen
-    needsRelease = m.stopPath <> ""
-    endPlayback(false)
-    m.top.findNode("liveState").text = "Reconectando..."
-    if not needsRelease then completeLiveStop({status: 200})
+    finishLiveTransition()
+    if m.pendingLive <> invalid then m.top.findNode("liveState").text = "Reconectando..."
 end sub
 
 sub requestLiveGuide()
@@ -245,7 +249,11 @@ sub liveStatusReady()
     end if
     state = result.data.state
     label = "Verificando transmissão..."
-    if state = "live" then label = "● AO VIVO"
+    if state = "live"
+        label = "● AO VIVO"
+        if m.video.state = "paused" then label = "Pausado · transmissão ativa"
+        if m.video.state = "buffering" then label = "Carregando transmissão..."
+    end if
     if state = "interrupted" or state = "ended"
         liveStreamStopped()
         return
@@ -267,8 +275,13 @@ sub startLiveMonitoring()
     m.liveMonitoring = true
     m.top.findNode("liveState").text = "Verificando transmissão..."
     requestLiveGuide()
-    requestLiveStatus()
-    m.liveStatusTimer.control = "start"
+    if m.liveStreamId <> ""
+        requestLiveStatus()
+        m.liveStatusTimer.control = "start"
+    else
+        ' Direct MP4 has no HLS job/status ID. Only report local playback, not verified live.
+        m.top.findNode("liveState").text = "Em reprodução"
+    end if
     m.liveGuideTimer.control = "start"
 end sub
 
@@ -298,19 +311,58 @@ sub queueLiveChannel(item as Object)
         m.pendingLive = item
         m.pendingLiveReconnect = false
         m.resumeLiveFullscreen = false
-        needsRelease = m.stopPath <> ""
-        endPlayback(false)
-        if not needsRelease then completeLiveStop({status: 200})
+        finishLiveTransition()
     else
         playItem(item)
     end if
 end sub
 
+sub finishLiveTransition()
+    needsRelease = m.stopPath <> "" or m.queuedStopPath <> ""
+    endPlayback(false)
+    if not needsRelease
+        if m.busy
+            m.localStopPending = true
+        else
+            completeLiveStop({status: 200})
+        end if
+    end if
+end sub
+
+sub clearLiveTransitions()
+    m.pendingNavigation = invalid
+    m.pendingSearch = invalid
+    m.pendingLive = invalid
+    m.pendingLiveReconnect = false
+    m.localStopPending = false
+    m.resumeLiveFullscreen = false
+end sub
+
 sub completeLiveStop(result as Object)
+    m.localStopPending = false
+    if result.status <> 200
+        clearLiveTransitions()
+        m.pendingLink = invalid
+        m.nextEpisode = invalid
+        showVideoLoader(false)
+        setNotice("Não foi possível encerrar a transmissão. Tente novamente.")
+        if liveMode() then m.top.findNode("liveState").text = "Não foi possível encerrar a transmissão."
+        return
+    end if
+    ' An external launch supersedes navigation/reconnect; dispatch only after stop completes.
+    if m.pendingLink <> invalid
+        clearLiveTransitions()
+        return
+    end if
+    if m.pendingSearch <> invalid
+        query = m.pendingSearch
+        clearLiveTransitions()
+        browseSearch(query)
+        return
+    end if
     if m.pendingNavigation <> invalid
         index = m.pendingNavigation
-        m.pendingNavigation = invalid
-        m.pendingLive = invalid
+        clearLiveTransitions()
         chooseNavigation(index)
         return
     end if
@@ -319,7 +371,7 @@ sub completeLiveStop(result as Object)
         reconnecting = m.pendingLiveReconnect
         m.pendingLive = invalid
         m.pendingLiveReconnect = false
-        if result.status = 200 and m.token <> "" and liveMode()
+        if m.token <> "" and liveMode()
             playItem(item, false, reconnecting)
         else
             m.resumeLiveFullscreen = false

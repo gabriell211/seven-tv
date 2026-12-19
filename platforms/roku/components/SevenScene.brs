@@ -166,12 +166,15 @@ sub requestFinished()
             return
         end if
         providerResult(result, operation)
-        dispatchLaunch()
+        ' Never dispatch a launch/search/result before releasing a queued HLS stop.
         if not m.busy and m.queuedStopPath <> ""
             m.stopPath = m.queuedStopPath
             m.queuedStopPath = ""
             releaseStream()
+            return
         end if
+        if not m.busy and m.localStopPending then completeLiveStop({status: 200})
+        dispatchLaunch()
         return
     end if
     if operation = "start"

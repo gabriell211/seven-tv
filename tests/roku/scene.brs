@@ -203,7 +203,9 @@ function stepTest(phase as Integer) as Boolean
             if m.playingItem.id <> "22345678-1234-1234-1234-123456789012" then return false
             if m.selected.title <> "Minha Série" then return false
         end if
-        chooseNavigation(11)
+        chooseNavigation(8)
+        if not m.settingsOpen or not m.settingsActions.HasFocus() then return false
+        chooseSetting(2)
     else if phase = 7
         if m.storeBuild and m.top.findNode("subscriptionContact").visible then return false
         if m.token <> "" or not m.menu.visible then return false

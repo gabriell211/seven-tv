@@ -400,10 +400,9 @@ sub chooseNavigation(index as Integer)
     if index < 0 or index >= m.navActions.Count() then return
     action = m.navActions[index]
     if m.video.visible and m.liveInline and not m.busy
+        clearLiveTransitions()
         m.pendingNavigation = index
-        needsRelease = m.stopPath <> ""
-        endPlayback(false)
-        if not needsRelease then completeLiveStop({status: 200})
+        finishLiveTransition()
         return
     end if
     if action = "settings"
@@ -494,6 +493,32 @@ function mediaHttp() as Object
     return {agent: agent, confirmed: confirmed}
 end function
 
+sub browseSearch(query as String)
+    if m.video.visible and m.liveInline
+        clearLiveTransitions()
+        m.pendingSearch = query
+        finishLiveTransition()
+        return
+    end if
+    if m.busy
+        ' An open keyboard can outlive a reconnect or stop request.
+        m.pendingSearch = query
+        m.pendingNavigation = invalid
+        m.pendingLive = invalid
+        m.pendingLiveReconnect = false
+        m.localStopPending = true
+        if m.operation = "provider-play" or m.operation = "provider-compat" then m.cancelPlay = true
+        return
+    end if
+    if query = ""
+        openHome()
+    else
+        resetBrowse()
+        m.query = query
+        loadPage()
+    end if
+end sub
+
 sub headerSearchSelected()
     if m.busy or not m.top.findNode("library").visible then return
     providerKeyboard("search")
@@ -547,7 +572,10 @@ end sub
 
 sub settingsSelected()
     if not m.settingsOpen or m.busy then return
-    index = m.settingsActions.itemSelected
+    chooseSetting(m.settingsActions.itemSelected)
+end sub
+
+sub chooseSetting(index as Integer)
     if index = 0 or index = 1
         section = CreateObject("roRegistrySection", "SevenTVPreferences")
         if index = 0

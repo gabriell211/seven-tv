@@ -8,6 +8,8 @@ sub providerInit(prompt = true as Boolean)
     m.top.findNode("livePreview").visible = false
     m.pendingLive = invalid
     m.pendingNavigation = invalid
+    m.pendingSearch = invalid
+    m.localStopPending = false
     m.pendingLiveReconnect = false
     m.resumeLiveFullscreen = false
     m.liveReconnects = 0
@@ -157,14 +159,7 @@ sub providerKeyboardDone()
         m.status.text = ""
         startRequest("provider-login")
     else
-        resetBrowse()
-        m.kind = ""
-        m.query = Left(value.Trim(), 100)
-        if m.query = ""
-            openHome()
-        else
-            loadPage()
-        end if
+        browseSearch(Left(value.Trim(), 100))
     end if
 end sub
 

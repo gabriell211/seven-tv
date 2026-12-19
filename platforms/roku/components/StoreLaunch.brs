@@ -42,6 +42,7 @@ sub receiveLaunch()
     launchData = m.top.launchRequest
     if launchData = invalid then return
     if not launchData.DoesExist("contentId") and not launchData.DoesExist("mediaType") then return
+    clearLiveTransitions()
     m.pendingLink = parseLaunch(launchData)
     if m.pendingLink = invalid
         m.pendingLink = {home:true}
