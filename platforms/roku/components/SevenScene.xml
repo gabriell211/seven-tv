@@ -45,8 +45,8 @@
             <PosterGrid id="posterGrid" translation="[463,198]" basePosterSize="[104,156]" itemSpacing="[12,20]" numColumns="4" numRows="2" caption1NumLines="1" caption2NumLines="0" loadingBitmapUri="pkg:/icon.png" failedBitmapUri="pkg:/icon.png" visible="false"/>
             <Group id="homePanel" visible="false">
                 <Label translation="[245,100]" width="680" height="40" text="Início" font="font:MediumBoldSystemFont"/>
-                <RowList id="homeList" translation="[247,170]" itemSize="[681,118]" itemSpacing="[0,7]"
-                         numRows="4" rowItemSize="[[126,88]]" rowItemSpacing="[[10,0]]"
+                <RowList id="homeList" translation="[247,205]" itemSize="[681,102]" itemSpacing="[0,10]"
+                         numRows="4" rowItemSize="[[126,78]]" rowItemSpacing="[[10,0]]"
                          showRowLabel="[true]" rowLabelOffset="[[0,0]]" rowLabelFont="font:SmallSystemFont"
                          rowLabelColor="0xD8C5FFFF" vertFocusAnimationStyle="floatingFocus"
                          rowFocusAnimationStyle="floatingFocus" itemComponentName="HomeCard"/>
