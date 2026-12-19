@@ -72,6 +72,11 @@ function stepTest(phase as Integer) as Boolean
         url = "/api/provider/items/" + m.playingItem.id + "/media"
         media = playbackContent({url:url,type:"mp4",resumeAt:12})
         if media.url <> m.origin + url + "?attempt=" + m.attempt or media.playStart <> 12 then return false
+        vodItem = m.playingItem
+        m.playingItem = {id: vodItem.id, kind: "live", title: vodItem.title}
+        liveMp4 = playbackContent({url:url,type:"mp4",resumeAt:12})
+        m.playingItem = vodItem
+        if liveMp4.url <> m.origin + url then return false
         m.retryAt = 47
         retried = playbackContent({url:url,type:"mp4",resumeAt:12})
         if retried.PlayStart <> 47 then return false

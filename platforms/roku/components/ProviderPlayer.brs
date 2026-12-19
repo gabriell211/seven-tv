@@ -341,7 +341,7 @@ function playbackContent(data as Object) as Object
     if GetInterface(data.title, "ifString") <> invalid and data.title <> "" then content.title = data.title
     content.HttpCertificatesFile = "common:/certs/ca-bundle.crt"
     ' The dedicated roHttpAgent owns the cookie jar. HttpCookies would replace it.
-    if data.type = "mp4"
+    if data.type = "mp4" and m.playingItem.kind <> "live"
         content.url = content.url + "?attempt=" + m.attempt
         if m.retryAt <> invalid
             content.PlayStart = m.retryAt
