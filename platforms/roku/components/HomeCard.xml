@@ -10,9 +10,12 @@
     <children>
         <Rectangle id="outline" width="126" height="78" color="0x34264FFF"/>
         <Rectangle translation="[2,2]" width="122" height="74" color="0x211A35FF"/>
+        <Rectangle translation="[3,3]" width="120" height="49" color="0x34264FFF"/>
+        <Label id="artFallback" translation="[8,7]" width="110" height="40" wrap="true"
+               color="0xE1C7FFFF" font="font:SmallBoldSystemFont"/>
         <Poster id="cardArt" translation="[3,3]" width="120" height="49"
-                loadDisplayMode="scaleToFit" loadingBitmapUri="pkg:/icon.png"
-                failedBitmapUri="pkg:/icon.png" />
+                loadDisplayMode="scaleToFit" loadingBitmapUri="" failedBitmapUri="" />
+        <Rectangle id="progress" translation="[3,49]" width="0" height="3" color="0xB07BFFFF"/>
         <Label id="cardTitle" translation="[6,53]" width="114" height="23"
                color="0xF4EDFFFF" font="font:SmallSystemFont" />
     </children>

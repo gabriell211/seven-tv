@@ -161,7 +161,53 @@ function libraryKey(key as String) as Boolean
         end if
         return true
     end if
-    if homeMode() and (key = "left" or key = "right")
+    if key = "options" and not m.settingsOpen
+        providerKeyboard("search")
+        return true
+    end if
+    if m.settingsOpen
+        if key = "left" or key = "back"
+            m.nav.SetFocus(true)
+            return true
+        else if key = "right" and m.nav.HasFocus()
+            m.settingsActions.SetFocus(true)
+            return true
+        end if
+        return false
+    end if
+    if key = "up" and m.nav.HasFocus() and m.nav.itemFocused = 0
+        m.headerSearch.SetFocus(true)
+        return true
+    end if
+    if m.headerSearch.HasFocus()
+        if key = "down" or key = "left" or key = "back"
+            m.nav.SetFocus(true)
+            return true
+        end if
+        return false
+    end if
+    if homeMode()
+        if m.heroActions.HasFocus()
+            if key = "left" or key = "back"
+                m.nav.SetFocus(true)
+            else if key = "right"
+                changeHero(1)
+            else if key = "down" and m.heroActions.itemFocused >= m.heroActions.content.GetChildCount() - 1
+                if homeHasItems(m.homeRows)
+                    m.homePreferHero = false
+                    selectHomeItem(m.homeFocus, false)
+                    m.homeList.SetFocus(true)
+                end if
+            else
+                return false
+            end if
+            return true
+        end if
+        if key = "up" and m.homeList.HasFocus() and m.homeList.rowItemFocused[0] = 0 and m.homeSlides.Count() > 0
+            m.homePreferHero = true
+            m.heroActions.SetFocus(true)
+            return true
+        end if
         if key = "left"
             if m.detailActions.HasFocus()
                 focusCatalog()
@@ -170,18 +216,39 @@ function libraryKey(key as String) as Boolean
             else
                 return false
             end if
-        else if m.nav.HasFocus()
-            focusCatalog()
-        else if m.homeList.HasFocus() and m.selected <> invalid and m.homeFocus[1] = m.catalogItems.Count() - 1
-            openDetails()
-        else
-            return false
+            return true
+        else if key = "right"
+            if m.nav.HasFocus()
+                focusCatalog()
+            else if m.homeList.HasFocus() and m.selected <> invalid and m.homeFocus[1] = m.catalogItems.Count() - 1
+                openDetails()
+            else
+                return false
+            end if
+            return true
         end if
+    end if
+    if key = "rev" and m.cursors.Count() > 0
+        movePage("previous")
         return true
+    else if key = "fwd" and m.nextCursor <> ""
+        movePage("next")
+        return true
+    end if
+    if key = "down"
+        if m.channelList.HasFocus() and m.channelList.itemFocused >= m.catalogItems.Count() - 1 and m.pagingActions.visible
+            m.pagingActions.SetFocus(true)
+            return true
+        else if m.grid.HasFocus() and m.grid.itemFocused >= m.catalogItems.Count() - 4 and m.pagingActions.visible
+            m.pagingActions.SetFocus(true)
+            return true
+        end if
     end if
     if key = "left"
         if m.detailActions.HasFocus()
             focusCatalog()
+        else if m.pagingActions.HasFocus()
+            m.categories.SetFocus(true)
         else if m.channelList.HasFocus() or (m.grid.HasFocus() and m.grid.itemFocused mod 4 = 0)
             m.categories.SetFocus(true)
         else if m.categories.HasFocus()
@@ -192,7 +259,7 @@ function libraryKey(key as String) as Boolean
     else if key = "right"
         if m.nav.HasFocus()
             m.categories.SetFocus(true)
-        else if m.categories.HasFocus()
+        else if m.categories.HasFocus() or m.pagingActions.HasFocus()
             focusCatalog()
         else if m.channelList.HasFocus() or (m.grid.HasFocus() and (m.grid.itemFocused mod 4 = 3 or m.grid.itemFocused = m.catalogItems.Count()-1))
             openDetails()
@@ -200,7 +267,7 @@ function libraryKey(key as String) as Boolean
             return false
         end if
     else if key = "back"
-        if m.detailActions.HasFocus()
+        if m.detailActions.HasFocus() or m.pagingActions.HasFocus()
             focusCatalog()
         else if m.folderId <> ""
             returnToSeries()

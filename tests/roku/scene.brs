@@ -9,6 +9,11 @@ function stepTest(phase as Integer) as Boolean
         if m.homeList.content.GetChild(3).title <> "Séries em destaque" then return false
         if m.homeList.content.GetChild(2).GetChild(0).HDPosterUrl <> "pkg:/icon.png" then return false
         if m.homeList.content.GetChild(3).GetChild(0).HDPosterUrl <> m.origin + "/api/provider/items/12345678-1234-1234-1234-123456789012/art" then return false
+        if m.homeSlides.Count() <> 1 or m.top.findNode("heroTitle").text <> "Minha Série" then return false
+        if not m.heroActions.HasFocus() or m.nav.content.GetChildCount() <> 9 then return false
+        if collectionKind("kids") <> "movies" or collectionKind("sports") <> "live" then return false
+        if collectionKind("favorites") <> "" or collectionKind("watchlist") <> "" then return false
+        m.homePreferHero = false
         selectHomeItem([3,0], false)
         if m.top.findNode("detailTitle").text <> "Minha Série" then return false
         pageResult("provider-home", {status:503})
@@ -27,8 +32,12 @@ function stepTest(phase as Integer) as Boolean
         m.retry = ""
         empty = {state:"ready",total:0,channels:[],movies:[],series:[],continueWatching:[]}
         pageResult("provider-home", {status:200,data:empty})
-        if m.homeList.content.GetChildCount() <> 4 or m.selected <> invalid then return false
-        if m.homeList.content.GetChild(0).GetChild(0).title <> "Sem títulos" then return false
+        if m.homeList.content.GetChildCount() <> 0 or m.selected <> invalid then return false
+        if m.top.findNode("heroTitle").text <> "Sua biblioteca" then return false
+        onlySeries = {state:"ready",total:1,channels:[],movies:[],series:cached.series,continueWatching:[]}
+        pageResult("provider-home", {status:200,data:onlySeries})
+        if m.homeList.content.GetChildCount() <> 1 or m.homeRowKeys[0] <> "series" then return false
+        if m.selected.title <> "Minha Série" then return false
         pageResult("provider-home", {status:200,data:cached})
         selectHomeItem([3,0], false)
         if m.selected.title <> "Minha Série" then return false

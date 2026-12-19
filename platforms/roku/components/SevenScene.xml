@@ -18,7 +18,8 @@
         <Rectangle translation="[0,81]" width="1280" height="1" color="0x32294AFF"/>
         <Poster translation="[48,18]" width="48" height="48" uri="pkg:/icon.png"/>
         <Label translation="[106,20]" text="Seven TV" color="0xFAF8FFFF" width="280" height="44" font="font:MediumBoldSystemFont"/>
-        <Label id="sectionHint" translation="[600,21]" width="616" height="42" horizAlign="right" color="0xCDBDEAFF" font="font:SmallSystemFont"/>
+        <Label id="sectionHint" translation="[600,21]" width="380" height="42" horizAlign="right" color="0xCDBDEAFF" font="font:SmallSystemFont"/>
+        <LabelList id="headerSearch" visible="false" translation="[1032,20]" itemSize="[192,40]" numRows="1" font="font:SmallSystemFont"/>
         <Label id="heading" translation="[76,154]" width="740" height="68" font="font:LargeBoldSystemFont"/>
         <Label id="description" translation="[76,230]" width="740" height="72" wrap="true" color="0xD3CBE7FF"/>
         <LabelList id="menu" translation="[76,330]" itemSize="[690,49]" numRows="5" color="0xF8F5FFFF"/>
@@ -36,17 +37,29 @@
             <Rectangle translation="[942,104]" width="296" height="566" color="0x1B172DFF"/>
             <Rectangle translation="[942,104]" width="296" height="4" color="0x9564FFFF"/>
             <Label translation="[56,113]" width="158" height="34" text="MENU" color="0xC0A1FFFF" font="font:SmallBoldSystemFont"/>
-            <LabelList id="nav" translation="[51,158]" itemSize="[166,41]" numRows="12" font="font:SmallSystemFont" color="0xF4EDFFFF"/>
+            <LabelList id="nav" translation="[51,158]" itemSize="[166,41]" numRows="9" font="font:SmallSystemFont" color="0xF4EDFFFF"/>
             <Label id="categoryTitle" translation="[247,113]" width="184" height="34" text="CATEGORIAS" color="0xC0A1FFFF" font="font:SmallBoldSystemFont"/>
             <LabelList id="categories" translation="[245,158]" itemSize="[184,41]" numRows="12" font="font:SmallSystemFont"/>
             <Label id="catalogTitle" translation="[458,103]" width="470" height="42" font="font:MediumBoldSystemFont"/>
             <Label id="catalogStatus" translation="[458,148]" width="470" height="32" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
-            <LabelList id="channelList" translation="[458,195]" itemSize="[468,42]" numRows="10" visible="false" font="font:SmallSystemFont"/>
+            <LabelList id="channelList" translation="[458,195]" itemSize="[468,42]" numRows="8" visible="false" font="font:SmallSystemFont"/>
             <PosterGrid id="posterGrid" translation="[463,198]" basePosterSize="[104,156]" itemSpacing="[12,20]" numColumns="4" numRows="2" caption1NumLines="1" caption2NumLines="0" loadingBitmapUri="pkg:/icon.png" failedBitmapUri="pkg:/icon.png" visible="false"/>
             <Group id="homePanel" visible="false">
-                <Label translation="[245,100]" width="680" height="40" text="Início" font="font:MediumBoldSystemFont"/>
-                <RowList id="homeList" translation="[247,205]" itemSize="[681,102]" itemSpacing="[0,10]"
-                         numRows="4" rowItemSize="[[126,78]]" rowItemSpacing="[[10,0]]"
+                <Group id="homeHero" translation="[245,108]">
+                    <Rectangle width="681" height="224" color="0x211A35FF"/>
+                    <Rectangle width="681" height="3" color="0x9564FFFF"/>
+                    <Rectangle translation="[10,11]" width="230" height="200" color="0x34264FFF"/>
+                    <Label id="heroFallback" translation="[24,72]" width="202" height="90" wrap="true"
+                           font="font:MediumBoldSystemFont" color="0xE1C7FFFF"/>
+                    <Poster id="heroArt" translation="[10,11]" width="230" height="200" loadDisplayMode="scaleToFit"
+                            loadingBitmapUri="" failedBitmapUri=""/>
+                    <Label id="heroTag" translation="[255,14]" width="408" height="24" color="0xC5A6FFFF" font="font:SmallSystemFont"/>
+                    <Label id="heroTitle" translation="[255,43]" width="408" height="58" wrap="true" font="font:MediumBoldSystemFont"/>
+                    <Label id="heroMeta" translation="[255,103]" width="408" height="28" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+                    <LabelList id="heroActions" translation="[255,132]" itemSize="[408,30]" numRows="3" font="font:SmallSystemFont"/>
+                </Group>
+                <RowList id="homeList" translation="[247,384]" itemSize="[681,126]" itemSpacing="[0,12]"
+                         numRows="2" rowItemSize="[[126,78]]" rowItemSpacing="[[10,0]]"
                          showRowLabel="[true]" rowLabelOffset="[[0,0]]" rowLabelFont="font:SmallSystemFont"
                          rowLabelColor="0xD8C5FFFF" vertFocusAnimationStyle="floatingFocus"
                          rowFocusAnimationStyle="floatingFocus" itemComponentName="HomeCard"/>
@@ -57,7 +70,15 @@
             <Label id="detailCategory" translation="[958,350]" width="264" height="32" color="0xC5A6FFFF" font="font:SmallSystemFont"/>
             <Label id="detailSynopsis" translation="[958,388]" width="264" height="98" wrap="true" color="0xE3D9F2FF" font="font:SmallSystemFont"/>
             <LabelList id="detailActions" translation="[958,495]" itemSize="[264,40]" numRows="4" font="font:SmallSystemFont"/>
-            <Label id="pageInfo" translation="[458,632]" width="470" height="31" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+            <Label id="pageInfo" translation="[458,547]" width="470" height="30" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+            <LabelList id="pagingActions" translation="[458,580]" itemSize="[230,32]" numRows="2" visible="false" font="font:SmallSystemFont"/>
+            <Group id="settingsPanel" visible="false" translation="[235,104]">
+                <Rectangle width="1003" height="566" color="0x141222FF"/>
+                <Label translation="[32,25]" width="920" height="54" text="Configurações" font="font:MediumBoldSystemFont"/>
+                <Label translation="[32,95]" width="920" height="38" text="Visualização e conta" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+                <LabelList id="settingsActions" translation="[32,152]" itemSize="[760,54]" numRows="4" font="font:SmallSystemFont"/>
+                <Label translation="[32,408]" width="900" height="100" wrap="true" text="Favoritos, Minha lista e o progresso de vídeos MP4 ficam salvos na sua conta. Voltar fecha o vídeo e retorna ao catálogo." color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+            </Group>
         </Group>
         <Timer id="pollTimer" duration="5" repeat="false"/>
         <Timer id="videoDeadline" duration="25" repeat="false"/>

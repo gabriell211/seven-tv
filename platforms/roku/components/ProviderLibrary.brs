@@ -4,17 +4,34 @@ sub initLibrary()
     m.channelList = m.top.findNode("channelList")
     m.grid = m.top.findNode("posterGrid")
     m.detailActions = m.top.findNode("detailActions")
+    m.headerSearch = m.top.findNode("headerSearch")
+    m.pagingActions = m.top.findNode("pagingActions")
+    m.settingsActions = m.top.findNode("settingsActions")
+    m.settingsOpen = false
+    m.liveGrid = false
+    m.vodList = false
+    preferences = CreateObject("roRegistrySection", "SevenTVPreferences")
+    if preferences <> invalid
+        m.liveGrid = preferences.Read("liveMode") = "grid"
+        m.vodList = preferences.Read("vodMode") = "list"
+    end if
     initHome()
     m.catalogItems = []
     m.categoryValues = []
     m.selected = invalid
-    m.navActions = ["home","live","movies","series","search","kids","sports","favorites","watchlist","previous","next","logout"]
-    labels = ["Início","Canais ao vivo","Filmes","Séries","Buscar","Infantil","Esportes","Favoritos","Minha lista","Anterior","Próxima","Sair"]
+    m.navActions = ["home","live","movies","series","kids","sports","favorites","watchlist","settings"]
+    labels = ["Início","Canais ao vivo","Filmes","Séries","Infantil","Esportes","Favoritos","Minha lista","Configurações"]
     nav = CreateObject("roSGNode", "ContentNode")
     for each label in labels
         nav.CreateChild("ContentNode").title = label
     end for
     m.nav.content = nav
+    search = CreateObject("roSGNode", "ContentNode")
+    search.CreateChild("ContentNode").title = "Buscar"
+    m.headerSearch.content = search
+    m.headerSearch.ObserveField("itemSelected", "headerSearchSelected")
+    m.pagingActions.ObserveField("itemSelected", "pagingSelected")
+    m.settingsActions.ObserveField("itemSelected", "settingsSelected")
     m.nav.ObserveField("itemSelected","libraryNavSelect")
     m.categories.ObserveField("itemSelected","libraryCategorySelect")
     m.channelList.ObserveField("itemFocused","channelFocused")
@@ -49,6 +66,8 @@ sub openHome()
     resetBrowse()
     m.showHome = true
     m.homeSection = ""
+    m.homePreferHero = true
+    m.settingsOpen = false
     prepareHome()
     loadPage()
 end sub
@@ -219,6 +238,7 @@ sub renderGroups(data as Object)
         if m.collection <> ""
             groupTitle = "TIPO"
             active = m.kind
+            addGroup(nodes, "Todos", "")
             addGroup(nodes, "Canais", "live")
             addGroup(nodes, "Filmes", "movies")
             addGroup(nodes, "Séries", "series")
@@ -245,6 +265,7 @@ sub showLibraryChrome()
     m.status.visible = false
     m.top.findNode("subscriptionContact").visible = false
     m.top.findNode("library").visible = true
+    m.headerSearch.visible = true
 end sub
 
 sub appendLibraryItem(entries as Object, entry as Object)
@@ -252,11 +273,22 @@ sub appendLibraryItem(entries as Object, entry as Object)
     node.title = entry.title
     node.shortDescriptionLine1 = entry.title
     node.HDPosterUrl = artworkPath(entry)
+    node.shortDescriptionLine2 = ""
+    if entry.resumeAt <> invalid and entry.duration <> invalid
+        if entry.duration > 0
+            progress = Int(120 * entry.resumeAt / entry.duration)
+            if progress < 0 then progress = 0
+            if progress > 120 then progress = 120
+            node.shortDescriptionLine2 = progress.ToStr()
+        end if
+    end if
 end sub
 
 sub providerCatalog(data as Object)
     showLibraryChrome()
     m.top.findNode("homePanel").visible = false
+    m.top.findNode("settingsPanel").visible = false
+    m.settingsOpen = false
     m.top.findNode("categoryPanel").visible = true
     m.top.findNode("categoryTitle").visible = true
     m.categories.visible = true
@@ -280,8 +312,19 @@ sub providerCatalog(data as Object)
     setNotice(status)
     page = "Página " + (m.cursors.Count()+1).ToStr()
     if m.nextCursor <> "" then page = page + "   ·   Próxima no menu"
-    if homeMode() then page = "Use as setas para explorar"
     m.top.findNode("pageInfo").text = page
+    pages = CreateObject("roSGNode", "ContentNode")
+    m.pageActions = []
+    if m.cursors.Count() > 0
+        pages.CreateChild("ContentNode").title = "‹  Anterior"
+        m.pageActions.Push("previous")
+    end if
+    if m.nextCursor <> ""
+        pages.CreateChild("ContentNode").title = "Próxima  ›"
+        m.pageActions.Push("next")
+    end if
+    m.pagingActions.content = pages
+    m.pagingActions.visible = m.pageActions.Count() > 0
     renderGroups(data)
     entries = CreateObject("roSGNode", "ContentNode")
     http = libraryHttp()
@@ -291,7 +334,7 @@ sub providerCatalog(data as Object)
     for each entry in m.catalogItems
         appendLibraryItem(entries, entry)
     end for
-    asList = m.folderId <> "" or m.kind = "live"
+    asList = m.folderId <> "" or (m.kind = "live" and not m.liveGrid) or (m.kind <> "live" and m.vodList)
     m.channelList.visible = asList
     m.grid.visible = not asList
     if asList
@@ -315,8 +358,14 @@ sub providerCatalog(data as Object)
 end sub
 
 sub focusCatalog()
+    if m.settingsOpen
+        m.settingsActions.SetFocus(true)
+        return
+    end if
     if homeMode()
-        if homeHasItems(m.homeRows)
+        if m.homePreferHero and m.homeSlides.Count() > 0
+            m.heroActions.SetFocus(true)
+        else if homeHasItems(m.homeRows)
             m.homeList.jumpToRowItem = m.homeFocus
             m.homeList.SetFocus(true)
         else
@@ -325,7 +374,7 @@ sub focusCatalog()
         return
     end if
     if m.catalogItems.Count() = 0
-        if m.categoryValues.Count() > 0 then m.categories.SetFocus(true) else m.nav.SetFocus(true)
+        if m.pagingActions.visible then m.pagingActions.SetFocus(true) else if m.categoryValues.Count() > 0 then m.categories.SetFocus(true) else m.nav.SetFocus(true)
     else if m.channelList.visible
         m.channelList.SetFocus(true)
     else
@@ -338,37 +387,31 @@ sub libraryNavSelect()
     chooseNavigation(m.nav.itemSelected)
 end sub
 
+function collectionKind(action as String) as String
+    if action = "kids" then return "movies"
+    if action = "sports" then return "live"
+    return ""
+end function
+
 sub chooseNavigation(index as Integer)
     if index < 0 or index >= m.navActions.Count() then return
     action = m.navActions[index]
-    if action = "search"
-        providerKeyboard("search")
+    if action = "settings"
+        showSettings()
         return
-    else if action = "logout"
-        startRequest("provider-logout")
-        return
-    else if action = "home"
+    end if
+    m.settingsOpen = false
+    m.top.findNode("settingsPanel").visible = false
+    if action = "home"
         openHome()
         return
-    else if action = "next"
-        if m.nextCursor = "" then return
-        m.cursors.Push(m.cursor)
-        m.cursor = m.nextCursor
-        m.selectedIndex = 0
-    else if action = "previous"
-        if m.cursors.Count() = 0 then return
-        m.cursor = m.cursors.Pop()
-        m.selectedIndex = 0
     else
-        previousKind = m.kind
         resetBrowse()
         if action = "live" or action = "movies" or action = "series"
             m.kind = action
         else
             m.collection = action
-            m.kind = previousKind
-            if m.kind = "" then m.kind = "movies"
-            if action = "sports" then m.kind = "live"
+            m.kind = collectionKind(action)
         end if
     end if
     loadPage()
@@ -440,3 +483,85 @@ function mediaHttp() as Object
     if not confirmed then print "Seven TV: sessão de mídia não confirmada pelo Roku"
     return {agent: agent, confirmed: confirmed}
 end function
+
+sub headerSearchSelected()
+    if m.busy or not m.top.findNode("library").visible then return
+    providerKeyboard("search")
+end sub
+
+sub pagingSelected()
+    if m.busy or not m.pagingActions.visible then return
+    index = m.pagingActions.itemSelected
+    if index < 0 or index >= m.pageActions.Count() then return
+    movePage(m.pageActions[index])
+end sub
+
+sub movePage(action as String)
+    if action = "next"
+        if m.nextCursor = "" then return
+        m.cursors.Push(m.cursor)
+        m.cursor = m.nextCursor
+    else if action = "previous"
+        if m.cursors.Count() = 0 then return
+        m.cursor = m.cursors.Pop()
+    else
+        return
+    end if
+    m.selectedIndex = 0
+    loadPage()
+end sub
+
+sub renderSettings()
+    entries = CreateObject("roSGNode", "ContentNode")
+    live = "Lista"
+    if m.liveGrid then live = "Grade"
+    vod = "Grade"
+    if m.vodList then vod = "Lista"
+    entries.CreateChild("ContentNode").title = "Canais: " + live + "  ·  Alterar"
+    entries.CreateChild("ContentNode").title = "Filmes e séries: " + vod + "  ·  Alterar"
+    entries.CreateChild("ContentNode").title = "Sair da conta"
+    entries.CreateChild("ContentNode").title = "Voltar ao início"
+    m.settingsActions.content = entries
+end sub
+
+sub showSettings()
+    showLibraryChrome()
+    m.settingsOpen = true
+    m.showHome = false
+    m.top.findNode("settingsPanel").visible = true
+    renderSettings()
+    m.top.findNode("sectionHint").text = "Configurações"
+    m.settingsActions.SetFocus(true)
+end sub
+
+sub settingsSelected()
+    if not m.settingsOpen or m.busy then return
+    index = m.settingsActions.itemSelected
+    if index = 0 or index = 1
+        section = CreateObject("roRegistrySection", "SevenTVPreferences")
+        if index = 0
+            m.liveGrid = not m.liveGrid
+            if section <> invalid
+                value = "list"
+                if m.liveGrid then value = "grid"
+                section.Write("liveMode", value)
+                section.Flush()
+            end if
+        else
+            m.vodList = not m.vodList
+            if section <> invalid
+                value = "grid"
+                if m.vodList then value = "list"
+                section.Write("vodMode", value)
+                section.Flush()
+            end if
+        end if
+        renderSettings()
+        m.settingsActions.jumpToItem = index
+        m.settingsActions.SetFocus(true)
+    else if index = 2
+        startRequest("provider-logout")
+    else if index = 3
+        openHome()
+    end if
+end sub
