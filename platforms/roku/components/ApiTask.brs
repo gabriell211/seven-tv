@@ -101,6 +101,13 @@ sub request()
             return
         end if
         route = m.top.stopPath
+    else if op = "provider-stream-status"
+        if not validItemId(m.top.selectedId)
+            m.top.result = {status: 400}
+            return
+        end if
+        route = "/api/provider/streams/" + m.top.selectedId + "/status"
+        getRequest = true
     else if op = "provider-logout"
         route = "/api/provider/logout"
     else

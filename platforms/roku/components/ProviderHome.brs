@@ -153,6 +153,7 @@ end function
 
 sub showHomeSurface()
     showLibraryChrome()
+    showLiveSurface()
     m.top.findNode("settingsPanel").visible = false
     m.top.findNode("homePanel").visible = true
     m.top.findNode("categoryPanel").visible = false

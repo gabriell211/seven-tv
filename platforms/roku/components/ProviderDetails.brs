@@ -40,7 +40,7 @@ sub selectLibraryTitle(index as Integer, activate as Boolean)
     renderDetailActions()
     if activate
         if m.selected.kind = "live" or m.folderId <> ""
-            playItem(m.selected)
+            if liveMode() and m.selected.kind = "live" then queueLiveChannel(m.selected) else playItem(m.selected)
         else
             openDetails()
         end if
@@ -161,6 +161,20 @@ function libraryKey(key as String) as Boolean
         end if
         return true
     end if
+    if liveMode() and m.liveControls.HasFocus() and key = "back"
+        m.channelList.SetFocus(true)
+        return true
+    end if
+    if liveMode() and m.liveControls.HasFocus()
+        if key = "left" or key = "back"
+            m.channelList.SetFocus(true)
+            return true
+        end if
+    end if
+    if liveMode() and m.channelList.HasFocus() and key = "back" and m.video.visible and m.liveInline
+        endPlayback(false)
+        return true
+    end if
     if key = "options" and not m.settingsOpen
         providerKeyboard("search")
         return true
@@ -245,7 +259,9 @@ function libraryKey(key as String) as Boolean
         end if
     end if
     if key = "left"
-        if m.detailActions.HasFocus()
+        if m.liveControls.HasFocus() and liveMode()
+            m.channelList.SetFocus(true)
+        else if m.detailActions.HasFocus()
             focusCatalog()
         else if m.pagingActions.HasFocus()
             m.categories.SetFocus(true)
@@ -261,6 +277,8 @@ function libraryKey(key as String) as Boolean
             m.categories.SetFocus(true)
         else if m.categories.HasFocus() or m.pagingActions.HasFocus()
             focusCatalog()
+        else if m.channelList.HasFocus() and liveMode()
+            m.liveControls.SetFocus(true)
         else if m.channelList.HasFocus() or (m.grid.HasFocus() and (m.grid.itemFocused mod 4 = 3 or m.grid.itemFocused = m.catalogItems.Count()-1))
             openDetails()
         else

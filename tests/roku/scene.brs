@@ -113,6 +113,19 @@ function stepTest(phase as Integer) as Boolean
         playbackFailure("timeout")
         if m.top.findNode("catalogStatus").text <> "Sessão de mídia não confirmada. Tente de novo." and m.top.findNode("catalogStatus").text <> "Tempo limite de reprodução. Tente de novo." then return false
         if m.homeFocus[0] <> 3 or m.selected.title <> "Minha Série" then return false
+        layoutLiveVideo(true)
+        if m.video.width <> 475 or m.video.height <> 267 or m.video.translation[0] <> 750 then return false
+        m.liveInline = true
+        showVideoLoader(true)
+        if m.videoLoader.translation[0] <> 750 or m.loaderShade.width <> 475 then return false
+        showVideoLoader(false)
+        m.liveInline = false
+        layoutLiveVideo(false)
+        if m.video.width <> 1280 or m.video.height <> 720 or m.video.translation[0] <> 0 then return false
+        renderLiveControls()
+        if m.liveControls.content.GetChildCount() <> 4 then return false
+        if m.liveControls.content.GetChild(0).title <> "Tela cheia" then return false
+        if m.liveControls.content.GetChild(3).title <> "Parar transmissão" then return false
         print "ROKU_MEDIA_OK"
         m.format = "mp4"
         playbackFailure()

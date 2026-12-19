@@ -1,0 +1,249 @@
+sub initLive()
+    m.livePanel = m.top.findNode("livePanel")
+    m.liveControls = m.top.findNode("liveControls")
+    m.liveControls.ObserveField("itemSelected", "liveControlSelected")
+    m.liveStatusTimer = m.top.findNode("liveStatusTimer")
+    m.liveGuideTimer = m.top.findNode("liveGuideTimer")
+    m.liveStatusTimer.ObserveField("fire", "requestLiveStatus")
+    m.liveGuideTimer.ObserveField("fire", "requestLiveGuide")
+    m.liveStatusTask = invalid
+    m.liveGuideTask = invalid
+    m.liveInline = false
+    m.liveFullscreen = false
+    m.liveMonitoring = false
+    m.liveStreamId = ""
+    m.pendingLive = invalid
+    m.pendingNavigation = invalid
+end sub
+
+function liveMode() as Boolean
+    return m.provider and m.kind = "live" and not m.liveGrid and m.collection = "" and m.query = "" and m.folderId = "" and not m.showHome and not m.settingsOpen
+end function
+
+sub showLiveSurface()
+    active = liveMode()
+    m.top.findNode("livePreview").visible = active
+    m.livePanel.visible = active and not m.liveFullscreen
+    m.channelList.translation = [458, 195]
+    m.channelList.itemSize = [468, 42]
+    m.channelList.numRows = 8
+    m.top.findNode("catalogTitle").width = 470
+    m.top.findNode("catalogStatus").width = 470
+    for each id in ["detailArt", "detailTitle", "detailCategory", "detailSynopsis", "detailActions"]
+        m.top.findNode(id).visible = not active
+    end for
+    if active
+        m.channelList.itemSize = [275, 42]
+        m.top.findNode("catalogTitle").width = 278
+        m.top.findNode("catalogStatus").width = 278
+        if m.playingItem <> invalid and m.video.visible and m.liveInline
+            m.top.findNode("liveTitle").text = m.playingItem.title
+        else
+            m.top.findNode("liveTitle").text = "Ao vivo"
+            m.top.findNode("liveState").text = "Escolha um canal na lista."
+            m.top.findNode("liveNow").text = ""
+            m.top.findNode("liveNext").text = ""
+        end if
+        renderLiveControls()
+    end if
+end sub
+
+sub renderLiveControls()
+    content = CreateObject("roSGNode", "ContentNode")
+    label = "Tela cheia"
+    if m.liveFullscreen then label = "Voltar à lista"
+    content.CreateChild("ContentNode").title = label
+    favorite = "Favoritar canal"
+    listed = "Minha lista"
+    if m.playingItem <> invalid and m.video.visible
+        if m.playingItem.favorite = true then favorite = "Remover favorito"
+        if m.playingItem.listed = true then listed = "Remover da lista"
+    end if
+    content.CreateChild("ContentNode").title = favorite
+    content.CreateChild("ContentNode").title = listed
+    content.CreateChild("ContentNode").title = "Parar transmissão"
+    m.liveControls.content = content
+end sub
+
+sub layoutLiveVideo(embedded as Boolean)
+    m.video.enableUI = not embedded
+    m.video.translation = [0, 0]
+    m.video.width = 1280
+    m.video.height = 720
+    if embedded
+        m.video.translation = [750, 195]
+        m.video.width = 475
+        m.video.height = 267
+    end if
+end sub
+
+sub enterLiveFullscreen()
+    if not m.video.visible or not m.liveInline then return
+    m.liveFullscreen = true
+    m.livePanel.visible = false
+    layoutLiveVideo(false)
+    m.video.SetFocus(true)
+end sub
+
+sub leaveLiveFullscreen()
+    if not m.liveFullscreen then return
+    m.liveFullscreen = false
+    layoutLiveVideo(true)
+    m.livePanel.visible = liveMode()
+    m.channelList.SetFocus(true)
+end sub
+
+sub liveControlSelected()
+    if m.busy or not liveMode() then return
+    index = m.liveControls.itemSelected
+    if index = 0
+        enterLiveFullscreen()
+    else if index = 1 or index = 2
+        if m.playingItem = invalid or not m.video.visible then return
+        m.selected = m.playingItem
+        m.selectedId = m.playingItem.id
+        m.saveCollection = "favorites"
+        m.saveEnabled = m.playingItem.favorite <> true
+        if index = 2
+            m.saveCollection = "watchlist"
+            m.saveEnabled = m.playingItem.listed <> true
+        end if
+        startRequest("provider-save")
+    else if index = 3
+        if m.video.visible then endPlayback(false)
+        m.channelList.SetFocus(true)
+    end if
+end sub
+
+sub requestLiveGuide()
+    if not m.liveInline or not m.video.visible or m.playingItem = invalid or m.liveGuideTask <> invalid then return
+    task = CreateObject("roSGNode", "ApiTask")
+    task.operation = "provider-guide"
+    task.origin = m.origin
+    task.token = m.token
+    task.selectedId = m.playingItem.id
+    m.liveGuideTask = task
+    task.ObserveField("result", "liveGuideReady")
+    task.control = "RUN"
+end sub
+
+sub liveGuideReady()
+    task = m.liveGuideTask
+    if task = invalid then return
+    task.UnobserveField("result")
+    m.liveGuideTask = invalid
+    if not m.liveInline or not m.video.visible or m.playingItem = invalid then return
+    if task.selectedId <> m.playingItem.id then return
+    result = task.result
+    if result = invalid or result.status <> 200 or type(result.data) <> "roAssociativeArray"
+        m.top.findNode("liveNow").text = "Programação indisponível"
+        m.top.findNode("liveNext").text = ""
+        return
+    end if
+    now = "Programação indisponível"
+    nextTitle = ""
+    if type(result.data.current) = "roAssociativeArray"
+        if GetInterface(result.data.current.title, "ifString") <> invalid then now = "Agora  ·  " + Left(result.data.current.title, 60)
+    end if
+    if type(result.data.next) = "roAssociativeArray"
+        if GetInterface(result.data.next.title, "ifString") <> invalid then nextTitle = "A seguir  ·  " + Left(result.data.next.title, 60)
+    end if
+    m.top.findNode("liveNow").text = now
+    m.top.findNode("liveNext").text = nextTitle
+end sub
+
+sub requestLiveStatus()
+    if not m.liveInline or not m.video.visible or m.liveStreamId = "" or m.liveStatusTask <> invalid then return
+    task = CreateObject("roSGNode", "ApiTask")
+    task.operation = "provider-stream-status"
+    task.origin = m.origin
+    task.token = m.token
+    task.selectedId = m.liveStreamId
+    m.liveStatusTask = task
+    task.ObserveField("result", "liveStatusReady")
+    task.control = "RUN"
+end sub
+
+sub liveStatusReady()
+    task = m.liveStatusTask
+    if task = invalid then return
+    task.UnobserveField("result")
+    m.liveStatusTask = invalid
+    if not m.liveInline or not m.video.visible or task.selectedId <> m.liveStreamId then return
+    result = task.result
+    if result = invalid or result.status <> 200 or type(result.data) <> "roAssociativeArray"
+        m.top.findNode("liveState").text = "Verificando transmissão..."
+        return
+    end if
+    state = result.data.state
+    label = "Verificando transmissão..."
+    if state = "live" then label = "● AO VIVO"
+    if state = "interrupted" or state = "ended"
+        endPlayback(false)
+        setNotice("Transmissão encerrada ou interrompida.")
+        return
+    end if
+    m.top.findNode("liveState").text = label
+end sub
+
+sub startLiveMonitoring()
+    if not m.liveInline or m.liveMonitoring then return
+    m.liveMonitoring = true
+    m.top.findNode("liveState").text = "Verificando transmissão..."
+    requestLiveGuide()
+    requestLiveStatus()
+    m.liveStatusTimer.control = "start"
+    m.liveGuideTimer.control = "start"
+end sub
+
+sub stopLiveMonitoring()
+    m.liveStatusTimer.control = "stop"
+    m.liveGuideTimer.control = "stop"
+    m.liveMonitoring = false
+    m.liveStreamId = ""
+    if m.liveGuideTask <> invalid
+        m.liveGuideTask.UnobserveField("result")
+        m.liveGuideTask = invalid
+    end if
+    if m.liveStatusTask <> invalid
+        m.liveStatusTask.UnobserveField("result")
+        m.liveStatusTask = invalid
+    end if
+end sub
+
+sub queueLiveChannel(item as Object)
+    if not validItemId(item.id) or m.busy then return
+    if m.playingItem <> invalid and m.video.visible
+        if m.playingItem.id = item.id
+            m.channelList.SetFocus(true)
+            return
+        end if
+        m.pendingLive = item
+        needsRelease = m.stopPath <> ""
+        endPlayback(false)
+        if not needsRelease then completeLiveStop({status: 200})
+    else
+        playItem(item)
+    end if
+end sub
+
+sub completeLiveStop(result as Object)
+    if m.pendingNavigation <> invalid
+        index = m.pendingNavigation
+        m.pendingNavigation = invalid
+        m.pendingLive = invalid
+        chooseNavigation(index)
+        return
+    end if
+    if m.pendingLive <> invalid
+        item = m.pendingLive
+        m.pendingLive = invalid
+        if result.status = 200 and m.token <> "" and liveMode()
+            playItem(item)
+        else
+            setNotice("Não foi possível trocar de canal. Tente novamente.")
+        end if
+        return
+    end if
+    playSuccessor()
+end sub

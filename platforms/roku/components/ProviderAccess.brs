@@ -1,4 +1,15 @@
 sub providerInit(prompt = true as Boolean)
+    stopLiveMonitoring()
+    m.video.visible = false
+    m.video.control = "stop"
+    m.video.content = invalid
+    layoutLiveVideo(false)
+    m.livePanel.visible = false
+    m.top.findNode("livePreview").visible = false
+    m.pendingLive = invalid
+    m.pendingNavigation = invalid
+    m.liveInline = false
+    m.liveFullscreen = false
     m.activeLink = invalid
     m.timer.control = "stop"
     m.retry = ""
@@ -54,6 +65,7 @@ sub providerInit(prompt = true as Boolean)
     m.nextCursor = ""
     m.cursors = []
     m.stopPath = ""
+    m.queuedStopPath = ""
     m.selectedId = ""
     showVideoLoader(false)
     m.playingItem = invalid
@@ -230,12 +242,13 @@ sub providerResult(result as Object, operation as String)
                 loadPage()
             else
                 renderDetailActions()
+                if m.liveInline then renderLiveControls()
             end if
         else
             setNotice("Não foi possível salvar.")
         end if
     else if operation = "provider-stop"
-        playSuccessor()
+        completeLiveStop(result)
     else if operation = "provider-play" or operation = "provider-compat"
         playbackResult(result, operation = "provider-compat")
     end if

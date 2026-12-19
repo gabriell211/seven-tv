@@ -162,6 +162,11 @@ sub requestFinished()
     if m.provider
         providerResult(result, operation)
         dispatchLaunch()
+        if not m.busy and m.queuedStopPath <> ""
+            m.stopPath = m.queuedStopPath
+            m.queuedStopPath = ""
+            releaseStream()
+        end if
         return
     end if
     if operation = "start"
@@ -269,6 +274,8 @@ end sub
 
 sub initVideoLoader()
     m.videoLoader = m.top.findNode("videoLoader")
+    m.loaderShade = m.top.findNode("loaderShade")
+    m.loaderWindow = m.top.findNode("loaderWindow")
     m.loaderFrames = m.top.findNode("loaderFrames")
     m.loaderClock = m.top.findNode("loaderClock")
     m.loaderClock.ObserveField("fire", "advanceWater")
@@ -277,6 +284,19 @@ sub initVideoLoader()
 end sub
 
 sub showVideoLoader(visible as Boolean)
+    if visible
+        if m.liveInline and not m.liveFullscreen
+            m.videoLoader.translation = [750, 195]
+            m.loaderShade.width = 475
+            m.loaderShade.height = 267
+            m.loaderWindow.translation = [190, 85]
+        else
+            m.videoLoader.translation = [0, 0]
+            m.loaderShade.width = 1280
+            m.loaderShade.height = 720
+            m.loaderWindow.translation = [592, 312]
+        end if
+    end if
     if m.videoLoader.visible = visible then return
     m.videoLoader.visible = visible
     if visible
@@ -322,6 +342,20 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
     if not press then return false
     if key = "down" and m.nextHeld then return true
     if m.video.visible
+        if m.provider and m.liveInline
+            if m.liveFullscreen
+                if key = "back"
+                    leaveLiveFullscreen()
+                    return true
+                end if
+                return false
+            end if
+            if key = "play"
+                if m.video.state = "paused" then m.video.control = "resume" else m.video.control = "pause"
+                return true
+            end if
+            return libraryKey(key)
+        end if
         if key = "down" and m.provider and m.nextEpisode <> invalid and not m.busy
             m.nextHeld = true
             advanceEpisode(false)

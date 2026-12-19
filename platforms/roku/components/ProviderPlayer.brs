@@ -1,5 +1,14 @@
 sub playItem(item as Object, fromStart = false as Boolean)
+    if item = invalid or m.busy then return
     if not validItemId(item.id) then return
+    if m.video.visible and m.liveInline and item.kind = "live"
+        queueLiveChannel(item)
+        return
+    end if
+    stopLiveMonitoring()
+    m.liveInline = item.kind = "live" and liveMode()
+    m.liveFullscreen = false
+    layoutLiveVideo(m.liveInline)
     m.playingItem = item
     m.fromStart = fromStart
     m.nextEpisode = invalid
@@ -15,6 +24,12 @@ sub playItem(item as Object, fromStart = false as Boolean)
     m.retryAt = invalid
     m.videoAuthReady = false
     setNotice("")
+    if m.liveInline
+        m.top.findNode("liveTitle").text = item.title
+        m.top.findNode("liveState").text = "Abrindo transmissão..."
+        m.top.findNode("liveNow").text = ""
+        m.top.findNode("liveNext").text = ""
+    end if
     showVideoLoader(true)
     startRequest("provider-play")
 end sub
@@ -35,7 +50,10 @@ sub playbackResult(result as Object, compatibility as Boolean)
         return
     end if
     m.format = data.type
-    if data.type = "hls" then m.stopPath = data.stop
+    if data.type = "hls"
+        m.stopPath = data.stop
+        if m.liveInline then m.liveStreamId = Mid(data.stop, Len("/api/provider/streams/") + 1, 36)
+    end if
     if m.cancelPlay
         showVideoLoader(false)
         releaseStream()
@@ -50,7 +68,11 @@ sub playbackResult(result as Object, compatibility as Boolean)
     m.video.content = content
     m.video.visible = true
     showNextHint(false)
-    m.video.SetFocus(true)
+    if m.liveInline
+        m.channelList.SetFocus(true)
+    else
+        m.video.SetFocus(true)
+    end if
     m.videoDeadline.control = "start"
     setNotice("")
     m.video.control = "play"
@@ -71,6 +93,7 @@ end sub
 sub providerVideoState()
     state = m.video.state
     if state = "playing"
+        if m.liveInline then startLiveMonitoring()
         if m.activeLink <> invalid
             m.activeLink = invalid
             launchComplete()
@@ -201,17 +224,27 @@ end function
 
 sub detachVideo()
     hideNextHint()
+    stopLiveMonitoring()
     m.videoDeadline.control = "stop"
     m.progressTimer.control = "stop"
     m.video.visible = false
     m.video.control = "stop"
     m.video.content = invalid
     m.video.SetHttpAgent(CreateObject("roHttpAgent"))
+    m.liveInline = false
+    m.liveFullscreen = false
+    layoutLiveVideo(false)
+    if liveMode() then showLiveSurface()
     focusCatalog()
 end sub
 
 sub releaseStream()
     if m.stopPath = "" then return
+    if m.busy
+        m.queuedStopPath = m.stopPath
+        m.stopPath = ""
+        return
+    end if
     startRequest("provider-stop")
     m.stopPath = ""
 end sub

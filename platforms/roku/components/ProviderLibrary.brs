@@ -7,6 +7,7 @@ sub initLibrary()
     m.headerSearch = m.top.findNode("headerSearch")
     m.pagingActions = m.top.findNode("pagingActions")
     m.settingsActions = m.top.findNode("settingsActions")
+    initLive()
     m.settingsOpen = false
     m.liveGrid = false
     m.vodList = false
@@ -68,6 +69,7 @@ sub openHome()
     m.homeSection = ""
     m.homePreferHero = true
     m.settingsOpen = false
+    showLiveSurface()
     prepareHome()
     loadPage()
 end sub
@@ -337,6 +339,7 @@ sub providerCatalog(data as Object)
     asList = m.folderId <> "" or (m.kind = "live" and not m.liveGrid) or (m.kind <> "live" and m.vodList)
     m.channelList.visible = asList
     m.grid.visible = not asList
+    showLiveSurface()
     if asList
         m.channelList.content = entries
     else
@@ -396,6 +399,13 @@ end function
 sub chooseNavigation(index as Integer)
     if index < 0 or index >= m.navActions.Count() then return
     action = m.navActions[index]
+    if m.video.visible and m.liveInline and not m.busy
+        m.pendingNavigation = index
+        needsRelease = m.stopPath <> ""
+        endPlayback(false)
+        if not needsRelease then completeLiveStop({status: 200})
+        return
+    end if
     if action = "settings"
         showSettings()
         return
@@ -528,6 +538,7 @@ sub showSettings()
     showLibraryChrome()
     m.settingsOpen = true
     m.showHome = false
+    showLiveSurface()
     m.top.findNode("settingsPanel").visible = true
     renderSettings()
     m.top.findNode("sectionHint").text = "Configurações"
