@@ -160,6 +160,11 @@ sub requestFinished()
         return
     end if
     if m.provider
+        if m.sessionExpired
+            forgetProviderSession()
+            providerInit()
+            return
+        end if
         providerResult(result, operation)
         dispatchLaunch()
         if not m.busy and m.queuedStopPath <> ""
@@ -351,7 +356,7 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
                 return false
             end if
             if key = "play"
-                if m.video.state = "paused" then m.video.control = "resume" else m.video.control = "pause"
+                toggleLivePlayback()
                 return true
             end if
             return libraryKey(key)

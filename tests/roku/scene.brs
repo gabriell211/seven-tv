@@ -123,9 +123,11 @@ function stepTest(phase as Integer) as Boolean
         layoutLiveVideo(false)
         if m.video.width <> 1280 or m.video.height <> 720 or m.video.translation[0] <> 0 then return false
         renderLiveControls()
-        if m.liveControls.content.GetChildCount() <> 4 then return false
-        if m.liveControls.content.GetChild(0).title <> "Tela cheia" then return false
-        if m.liveControls.content.GetChild(3).title <> "Parar transmissão" then return false
+        if m.liveControls.content.GetChildCount() <> 6 then return false
+        if m.liveControls.content.GetChild(0).title <> "Pausar" then return false
+        if m.liveControls.content.GetChild(1).title <> "Tela cheia" then return false
+        if m.liveControls.content.GetChild(2).title <> "Ir ao vivo" then return false
+        if m.liveControls.content.GetChild(5).title <> "Parar transmissão" then return false
         print "ROKU_MEDIA_OK"
         m.format = "mp4"
         playbackFailure()

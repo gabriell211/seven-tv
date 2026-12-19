@@ -1,4 +1,4 @@
-sub playItem(item as Object, fromStart = false as Boolean)
+sub playItem(item as Object, fromStart = false as Boolean, reconnect = false as Boolean)
     if item = invalid or m.busy then return
     if not validItemId(item.id) then return
     if m.video.visible and m.liveInline and item.kind = "live"
@@ -6,6 +6,7 @@ sub playItem(item as Object, fromStart = false as Boolean)
         return
     end if
     stopLiveMonitoring()
+    if not reconnect then m.liveReconnects = 0
     m.liveInline = item.kind = "live" and liveMode()
     m.liveFullscreen = false
     layoutLiveVideo(m.liveInline)
@@ -67,8 +68,12 @@ sub playbackResult(result as Object, compatibility as Boolean)
     m.video.SetHttpAgent(session.agent)
     m.video.content = content
     m.video.visible = true
+    if m.liveInline and m.resumeLiveFullscreen
+        m.resumeLiveFullscreen = false
+        enterLiveFullscreen()
+    end if
     showNextHint(false)
-    if m.liveInline
+    if m.liveInline and not m.liveFullscreen
         m.channelList.SetFocus(true)
     else
         m.video.SetFocus(true)
@@ -93,7 +98,10 @@ end sub
 sub providerVideoState()
     state = m.video.state
     if state = "playing"
-        if m.liveInline then startLiveMonitoring()
+        if m.liveInline
+            startLiveMonitoring()
+            renderLiveControls()
+        end if
         if m.activeLink <> invalid
             m.activeLink = invalid
             launchComplete()
@@ -110,6 +118,7 @@ sub providerVideoState()
         showNextHint(false)
         if m.started then m.videoDeadline.control = "start"
     else if state = "paused"
+        if m.liveInline then renderLiveControls()
         showNextHint(false)
         m.videoDeadline.control = "stop"
         m.progressTimer.control = "stop"
@@ -117,7 +126,7 @@ sub providerVideoState()
     else if state = "error"
         playbackFailure()
     else if state = "finished"
-        finishEpisode()
+        if m.liveInline then reconnectLive() else finishEpisode()
     end if
 end sub
 

@@ -14,6 +14,11 @@ sub initLive()
     m.liveStreamId = ""
     m.pendingLive = invalid
     m.pendingNavigation = invalid
+    m.pendingLiveReconnect = false
+    m.liveReconnects = 0
+    m.liveExpired = false
+    m.resumeLiveFullscreen = false
+    m.sessionExpired = false
 end sub
 
 function liveMode() as Boolean
@@ -50,9 +55,11 @@ end sub
 
 sub renderLiveControls()
     content = CreateObject("roSGNode", "ContentNode")
-    label = "Tela cheia"
-    if m.liveFullscreen then label = "Voltar à lista"
-    content.CreateChild("ContentNode").title = label
+    toggle = "Pausar"
+    if m.video.state = "paused" then toggle = "Reproduzir"
+    content.CreateChild("ContentNode").title = toggle
+    content.CreateChild("ContentNode").title = "Tela cheia"
+    content.CreateChild("ContentNode").title = "Ir ao vivo"
     favorite = "Favoritar canal"
     listed = "Minha lista"
     if m.playingItem <> invalid and m.video.visible
@@ -97,22 +104,71 @@ sub liveControlSelected()
     if m.busy or not liveMode() then return
     index = m.liveControls.itemSelected
     if index = 0
+        if not m.video.visible then return
+        toggleLivePlayback()
+    else if index = 1
         enterLiveFullscreen()
-    else if index = 1 or index = 2
+    else if index = 2
+        if m.video.visible then reconnectLive(true)
+    else if index = 3 or index = 4
         if m.playingItem = invalid or not m.video.visible then return
         m.selected = m.playingItem
         m.selectedId = m.playingItem.id
         m.saveCollection = "favorites"
         m.saveEnabled = m.playingItem.favorite <> true
-        if index = 2
+        if index = 4
             m.saveCollection = "watchlist"
             m.saveEnabled = m.playingItem.listed <> true
         end if
         startRequest("provider-save")
-    else if index = 3
+    else if index = 5
         if m.video.visible then endPlayback(false)
         m.channelList.SetFocus(true)
     end if
+end sub
+
+sub toggleLivePlayback()
+    if not m.video.visible or not m.liveInline then return
+    if m.liveExpired
+        reconnectLive(true)
+    else if m.video.state = "paused"
+        m.video.control = "resume"
+    else
+        m.video.control = "pause"
+    end if
+    renderLiveControls()
+end sub
+
+sub expireLiveSession()
+    stopLiveMonitoring()
+    m.video.visible = false
+    m.video.control = "stop"
+    showVideoLoader(false)
+    if m.busy
+        m.sessionExpired = true
+        setNotice("Sessão expirada. Entrando novamente...")
+        return
+    end if
+    forgetProviderSession()
+    providerInit()
+end sub
+
+sub reconnectLive(manual = false as Boolean)
+    if not m.liveInline or not m.video.visible or m.playingItem = invalid or m.busy then return
+    if manual then m.liveReconnects = 0
+    if m.liveReconnects >= 1
+        endPlayback(false)
+        setNotice("A transmissão foi interrompida. Escolha o canal para tentar novamente.")
+        return
+    end if
+    m.liveReconnects = m.liveReconnects + 1
+    m.pendingLive = m.playingItem
+    m.pendingLiveReconnect = true
+    m.resumeLiveFullscreen = m.liveFullscreen
+    needsRelease = m.stopPath <> ""
+    endPlayback(false)
+    m.top.findNode("liveState").text = "Reconectando..."
+    if not needsRelease then completeLiveStop({status: 200})
 end sub
 
 sub requestLiveGuide()
@@ -135,6 +191,10 @@ sub liveGuideReady()
     if not m.liveInline or not m.video.visible or m.playingItem = invalid then return
     if task.selectedId <> m.playingItem.id then return
     result = task.result
+    if result <> invalid and result.status = 401
+        expireLiveSession()
+        return
+    end if
     if result = invalid or result.status <> 200 or type(result.data) <> "roAssociativeArray"
         m.top.findNode("liveNow").text = "Programação indisponível"
         m.top.findNode("liveNext").text = ""
@@ -171,6 +231,14 @@ sub liveStatusReady()
     m.liveStatusTask = invalid
     if not m.liveInline or not m.video.visible or task.selectedId <> m.liveStreamId then return
     result = task.result
+    if result <> invalid and result.status = 401
+        expireLiveSession()
+        return
+    end if
+    if result <> invalid and result.status = 404
+        liveStreamStopped()
+        return
+    end if
     if result = invalid or result.status <> 200 or type(result.data) <> "roAssociativeArray"
         m.top.findNode("liveState").text = "Verificando transmissão..."
         return
@@ -179,11 +247,19 @@ sub liveStatusReady()
     label = "Verificando transmissão..."
     if state = "live" then label = "● AO VIVO"
     if state = "interrupted" or state = "ended"
-        endPlayback(false)
-        setNotice("Transmissão encerrada ou interrompida.")
+        liveStreamStopped()
         return
     end if
     m.top.findNode("liveState").text = label
+end sub
+
+sub liveStreamStopped()
+    if m.video.state = "paused"
+        m.liveExpired = true
+        m.top.findNode("liveState").text = "Transmissão encerrada. Reproduza para atualizar."
+        return
+    end if
+    reconnectLive()
 end sub
 
 sub startLiveMonitoring()
@@ -201,6 +277,7 @@ sub stopLiveMonitoring()
     m.liveGuideTimer.control = "stop"
     m.liveMonitoring = false
     m.liveStreamId = ""
+    m.liveExpired = false
     if m.liveGuideTask <> invalid
         m.liveGuideTask.UnobserveField("result")
         m.liveGuideTask = invalid
@@ -219,6 +296,8 @@ sub queueLiveChannel(item as Object)
             return
         end if
         m.pendingLive = item
+        m.pendingLiveReconnect = false
+        m.resumeLiveFullscreen = false
         needsRelease = m.stopPath <> ""
         endPlayback(false)
         if not needsRelease then completeLiveStop({status: 200})
@@ -237,11 +316,14 @@ sub completeLiveStop(result as Object)
     end if
     if m.pendingLive <> invalid
         item = m.pendingLive
+        reconnecting = m.pendingLiveReconnect
         m.pendingLive = invalid
+        m.pendingLiveReconnect = false
         if result.status = 200 and m.token <> "" and liveMode()
-            playItem(item)
+            playItem(item, false, reconnecting)
         else
-            setNotice("Não foi possível trocar de canal. Tente novamente.")
+            m.resumeLiveFullscreen = false
+            setNotice("Não foi possível abrir o canal. Tente novamente.")
         end if
         return
     end if
