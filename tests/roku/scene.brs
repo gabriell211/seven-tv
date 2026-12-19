@@ -20,6 +20,11 @@ function stepTest(phase as Integer) as Boolean
         m.timer.control = "stop"
         m.retry = ""
         cached = m.home
+        partial = {state:"loading",total:1,channels:cached.channels,movies:cached.movies,series:cached.series,continueWatching:cached.continueWatching}
+        pageResult("provider-home", {status:200,data:partial})
+        if m.homeRows[3].Count() <> 1 or m.top.findNode("catalogStatus").text <> "Atualizando sua biblioteca..." then return false
+        m.timer.control = "stop"
+        m.retry = ""
         empty = {state:"ready",total:0,channels:[],movies:[],series:[],continueWatching:[]}
         pageResult("provider-home", {status:200,data:empty})
         if m.homeList.content.GetChildCount() <> 4 or m.selected <> invalid then return false
