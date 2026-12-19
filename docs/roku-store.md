@@ -1,14 +1,18 @@
 # Seven TV para a Roku Streaming Store no Brasil
 
-A distribuição pública por assinatura está em preparação. A versão 0.5.3 é um pacote de teste para instalação local. Não a envie à certificação. O canal de desenvolvimento 0.4.4 conserva a opção de pareamento e o material de contato anterior.
+A distribuição pública por assinatura está em preparação. A versão 0.5.4 é um pacote de teste para instalação local. Não a envie à certificação. O canal de desenvolvimento 0.4.5 conserva a opção de pareamento e o material de contato anterior.
 
 A tela Início exibe quatro fileiras simultâneas (Continuar assistindo, Canais, Filmes e Séries), com rolagem horizontal e retorno ao item selecionado após a reprodução. Cada conta conserva somente seu resumo em memória enquanto a sessão está ativa. Em caso de falha de rede, mantenha o catálogo visível enquanto tenta atualizar; a imagem da marca substitui capas ausentes ou indisponíveis. A renderização das capas e o foco remoto ainda devem ser homologados em Roku físico. O backend pode servir AVIF, formato não listado nas especificações de imagens Roku; uma eventual variante autenticada JPEG/PNG requer revisão separada no mesmo PR, após evidência real de falha por formato. Não relaxar HTTPS, autorização nem as origens de imagem permitidas.
+
+A Home desta versão ainda não tem paridade visual total com a web, LG ou Android TV: as quatro fileiras e o foco por controle remoto estão implementados, mas o destaque hero e o painel simultâneo de lista/player/EPG ao vivo são pendências.
+
+A autenticação de imagens e vídeo usa um único jar de cookies com origem HTTPS, certificado e escopo de host validados; a aplicação registra apenas sucesso/falha da confirmação do cookie, categoria e código numérico de erro, sem valor do token ou URL do conteúdo. Se o Roku rejeitar o cookie, as capas ficam com fallback e aparece uma indicação de sessão de mídia não confirmada. Não há fallback de cabeçalho Cookie genérico porque redirecionamentos externos não foram homologados no aparelho. A rota HLS do backend só disponibiliza referências relativas a segmentos locais. Se o problema persistir, testar a origem DNS e o cookie host-scoped ou estudar fetch autenticado/cache local das capas. O teste simulado não comprova envio do cookie no Roku, decodificação de vídeo, compatibilidade de imagens ou capacidade do servidor HLS.
 
 No player de séries, use a seta para baixo para abrir o próximo episódio. A indicação aparece no início da reprodução, durante a pausa e no carregamento quando há outro episódio disponível. Para testar o histórico, pule do episódio 2 para o 3, assista cinco minutos e volte ao início. Em “Continuar assistindo”, confira se a série aparece uma vez, no episódio 3, perto de 05:00. O ponto salvo por tempo requer reprodução MP4.
 
 ## Cadastro e suporte
 
-O canal público de teste em preparação tem ID 903218. O cadastro é brasileiro, em português, na categoria Filmes e TV, com supervisão adulta recomendada por haver conteúdo sem classificação. A ficha prevê assinaturas. O canal ainda não está publicado.
+O novo cadastro público em preparação tem ID 906192. O ID 903218 é o cadastro anterior, inacessível nesta conta. Nenhum desses dados confirma publicação ou certificação. O cadastro é brasileiro, em português, na categoria Filmes e TV, com supervisão adulta recomendada por haver conteúdo sem classificação. A ficha prevê assinaturas. O canal ainda não está publicado.
 
 Os arquivos públicos de suporte ficam em `apps/roku-support`. Use `node --test tests/roku-support.test.cjs` para conferir os links. O site tem origem independente de pagamentos e webhooks.
 

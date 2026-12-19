@@ -42,6 +42,8 @@ def simulate(temp, cold=False):
                     data = data.replace(b'screen.Show()', b'scene.launchRequest = {mediaType:"series",contentId:"12345678-1234-1234-1234-123456789012"}\n    screen.Show()')
             target.writestr(name, data)
     marks = ['ROKU_SCENE_OK', 'ROKU_FIRST_OK', 'ROKU_COLD_OK' if cold else 'ROKU_COMPAT_OK']
+    if not cold:
+        marks += ['ROKU_MEDIA_OK']
     if store and not cold:
         marks += ['ROKU_LINK_OK']
     run(['-t', package], marks, temp)

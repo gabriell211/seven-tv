@@ -13,6 +13,7 @@ sub providerInit(prompt = true as Boolean)
     m.homeFocus = [0, 0]
     m.homeReady = false
     m.mediaAgent = invalid
+    m.videoAuthReady = false
     m.homeList.content = invalid
     m.homeList.SetHttpAgent(CreateObject("roHttpAgent"))
     m.showHome = true

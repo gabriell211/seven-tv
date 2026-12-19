@@ -139,6 +139,8 @@ sub renderHome()
         setNotice("Carregando sua biblioteca...")
     else if not homeHasItems(m.homeRows)
         setNotice("Nenhum título disponível nesta conta.")
+    else if not m.mediaAgent.confirmed
+        setNotice("Capas: sessão não confirmada.")
     else
         setNotice("Explore as seções com o controle remoto.")
     end if

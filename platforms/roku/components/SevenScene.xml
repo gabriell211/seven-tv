@@ -2,6 +2,7 @@
 <component name="SevenScene" extends="Scene">
     <script type="text/brightscript" uri="pkg:/components/SevenScene.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderProtocol.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderSession.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderAccess.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderLibrary.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderHome.brs"/>

@@ -13,7 +13,7 @@ with ZipFile(root / 'dist/seven-tv-roku-store-test.zip') as app:
     assert 'source/main.brs' in app.namelist()
     assert json.loads(app.read('config.json'))['store'] is True
     manifest = dict(row.split('=',1) for row in app.read('manifest').decode().splitlines())
-    assert manifest['major_version'] == '0' and manifest['minor_version'] == '5' and manifest['build_version'] == '3'
+    assert manifest['major_version'] == '0' and manifest['minor_version'] == '5' and manifest['build_version'] == '4'
     assert 'components/ProviderHome.brs' in app.namelist()
     assert 'components/HomeCard.xml' in app.namelist()
     assert b'itemComponentName="HomeCard"' in app.read('components/SevenScene.xml')

@@ -65,6 +65,41 @@ function stepTest(phase as Integer) as Boolean
         stream = "/api/provider/streams/12345678-1234-1234-1234-123456789012/index.m3u8"
         hls = playbackContent({url:stream,type:"hls"})
         if hls.url <> m.origin + stream or hls.streamFormat <> "hls" then return false
+        expected = mediaCookie(m.origin, m.token)
+        if expected.domain <> Mid(m.origin, 9) or expected.path <> "/" or expected.secure <> true or expected.value <> m.token then return false
+        if mediaCookie("http://outside.invalid", m.token) <> invalid or mediaCookie(m.origin, "bad-token") <> invalid then return false
+        if mediaCookieMatches([], expected) or not mediaCookieMatches([expected], expected) then return false
+        if mediaCookieMatches([{domain:"outside.invalid",path:"/",name:expected.name,value:expected.value}], expected) then return false
+        if media.HttpCookies <> invalid
+            if media.HttpCookies.Count() > 0 then return false
+        end if
+        if hls.HttpHeaders <> invalid
+            if hls.HttpHeaders.Count() > 0 then return false
+        end if
+        ' Synthetic successful API responses: inspect the bound Video ContentNode, not network playback.
+        m.video.UnobserveField("state")
+        playbackResult({status:200,data:{url:url,type:"mp4",resumeAt:12}}, false)
+        if not m.video.visible or m.video.content.url <> media.url or m.video.content.PlayStart <> 12 then return false
+        detachVideo()
+        if m.homeFocus[0] <> 3 or m.selected.title <> "Minha Série" or not m.homeList.HasFocus() then return false
+        stopRoute = "/api/provider/streams/12345678-1234-1234-1234-123456789012/stop"
+        playbackResult({status:200,data:{url:stream,type:"hls",stop:stopRoute}}, true)
+        if not m.video.visible or m.video.content.url <> hls.url or m.stopPath <> stopRoute then return false
+        detachVideo()
+        m.stopPath = ""
+        m.video.ObserveField("state", "videoState")
+        if m.homeFocus[0] <> 3 or m.selected.title <> "Minha Série" or not m.homeList.HasFocus() then return false
+        if playbackRequestNotice({status:503,data:{code:"play_busy"}}) <> "Servidor ocupado. Tente mais tarde." then return false
+        if safeErrorCode(invalid) <> 0 or safeErrorCode("invalid") <> 0 or safeErrorCode(1000000) <> 0 then return false
+        failure = videoFailureNotice("player",5,{category:"http",errcode:401,dbgmsg:"DO NOT PRINT"},true)
+        if failure.code <> 401 or failure.category <> "http" or failure.message <> "Sessão de reprodução recusada (401). Tente de novo." then return false
+        unknown = videoFailureNotice("player",1,{category:"sensitive"},false)
+        if unknown.category <> "player" or unknown.message <> "Sessão de mídia não confirmada. Tente de novo." then return false
+        m.format = "hls"
+        playbackFailure("timeout")
+        if m.top.findNode("catalogStatus").text <> "Sessão de mídia não confirmada. Tente de novo." and m.top.findNode("catalogStatus").text <> "Tempo limite de reprodução. Tente de novo." then return false
+        if m.homeFocus[0] <> 3 or m.selected.title <> "Minha Série" then return false
+        print "ROKU_MEDIA_OK"
         m.format = "mp4"
         playbackFailure()
     else if phase = 5

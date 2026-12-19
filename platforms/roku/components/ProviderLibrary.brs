@@ -285,6 +285,7 @@ sub providerCatalog(data as Object)
     renderGroups(data)
     entries = CreateObject("roSGNode", "ContentNode")
     http = libraryHttp()
+    if count > 0 and not m.mediaAgent.confirmed then setNotice("Capas: sessão não confirmada.")
     m.grid.SetHttpAgent(http)
     m.top.findNode("detailArt").SetHttpAgent(http)
     for each entry in m.catalogItems
@@ -394,17 +395,48 @@ end sub
 
 function libraryHttp() as Object
     if m.mediaAgent = invalid then m.mediaAgent = mediaHttp()
-    return m.mediaAgent
+    return m.mediaAgent.agent
+end function
+
+function mediaCookie(origin as String, token as String) as Dynamic
+    if not validProviderSessionOrigin(origin) or not validProviderSessionToken(token) then return invalid
+    ' The same host-bound, HTTPS-only session as the JSON API. Never put it in a URL or generic header.
+    return {version: 0, domain: Mid(origin, 9), path: "/", name: "__Host-seven_tv_provider", value: token, secure: true}
+end function
+
+function mediaCookieMatches(cookies as Dynamic, expected as Object) as Boolean
+    if type(cookies) <> "roArray" then return false
+    for each cookie in cookies
+        if type(cookie) = "roAssociativeArray"
+            if cookie.domain = expected.domain and cookie.path = expected.path and cookie.name = expected.name and cookie.value = expected.value then return true
+        end if
+    end for
+    return false
 end function
 
 function mediaHttp() as Object
-    http = CreateObject("roHttpAgent")
-    http.SetCertificatesFile("common:/certs/ca-bundle.crt")
-    http.EnableCookies()
-    if m.token <> ""
-        ' Do not add an unrestricted Cookie header: keep the session scoped to the HTTPS host.
-        added = http.AddCookies([{version: 0, domain: Mid(m.origin,9), path: "/", name: "__Host-seven_tv_provider", value: m.token, secure: true}])
-        if added = false then print "Seven TV: cookie de mídia indisponível"
+    agent = CreateObject("roHttpAgent")
+    agent.SetCertificatesFile("common:/certs/ca-bundle.crt")
+    agent.EnableCookies()
+    confirmed = false
+    expected = mediaCookie(m.origin, m.token)
+    if expected <> invalid
+        try
+            added = agent.AddCookies([expected])
+            if added
+                ' Roku OS 12+ supports an explicit HTTPS cookie query.
+                try
+                    cookies = agent.GetCookies(expected.domain, "/api/provider/", true)
+                catch unsupported
+                    cookies = agent.GetCookies(expected.domain, "/api/provider/")
+                end try
+                confirmed = mediaCookieMatches(cookies, expected)
+            end if
+        catch failure
+            ' Older devices/simulators may reject the native cookie API. Do not log its exception or credentials.
+            confirmed = false
+        end try
     end if
-    return http
+    if not confirmed then print "Seven TV: sessão de mídia não confirmada pelo Roku"
+    return {agent: agent, confirmed: confirmed}
 end function

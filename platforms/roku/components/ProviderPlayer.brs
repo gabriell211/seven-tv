@@ -13,6 +13,7 @@ sub playItem(item as Object, fromStart = false as Boolean)
     m.previousPosition = -1
     m.firstPosition = true
     m.retryAt = invalid
+    m.videoAuthReady = false
     setNotice("")
     showVideoLoader(true)
     startRequest("provider-play")
@@ -20,18 +21,17 @@ end sub
 
 sub playbackResult(result as Object, compatibility as Boolean)
     data = result.data
-    if result.status <> 200 or not validPlayback(data, m.playingItem.id, compatibility)
+    if result.status <> 200 or not validPlayback(data, m.playingItem.id, compatibility) or mediaCookie(m.origin, m.token) = invalid
         showVideoLoader(false)
         if m.cancelPlay then return
         if result.status = 404 or result.status = 410
             loadPage()
             return
         end if
-        message = "Não foi possível iniciar este título."
-        if result.status = 429 then message = "Aguarde antes de tentar novamente."
-        if data <> invalid and data.code = "provider_denied" then message = "A fonte recusou este título."
-        if data <> invalid and data.code = "play_busy" then message = "Outra reprodução está em uso."
+        message = playbackRequestNotice(result)
+        print "Seven TV: início de reprodução recusado, HTTP "; safeErrorCode(result.status)
         setNotice(message)
+        focusCatalog()
         return
     end if
     m.format = data.type
@@ -44,14 +44,16 @@ sub playbackResult(result as Object, compatibility as Boolean)
     m.nextEpisode = episodeAfter(m.playingItem, data.nextEpisode)
     content = playbackContent(data)
     if m.format = "mp4" and content.PlayStart <> invalid then m.previousPosition = content.PlayStart
-    m.video.SetHttpAgent(mediaHttp())
+    session = mediaHttp()
+    m.videoAuthReady = session.confirmed
+    m.video.SetHttpAgent(session.agent)
     m.video.content = content
     m.video.visible = true
     showNextHint(false)
     m.video.SetFocus(true)
     m.videoDeadline.control = "start"
-    m.video.control = "play"
     setNotice("")
+    m.video.control = "play"
 end sub
 
 sub hideNextHint()
@@ -131,10 +133,12 @@ sub onVideoDeadline()
             return
         end if
     end if
-    playbackFailure()
+    playbackFailure("timeout")
 end sub
 
-sub playbackFailure()
+sub playbackFailure(reason = "player" as String)
+    failure = videoFailureNotice(reason, m.video.errorCode, m.video.errorInfo, m.videoAuthReady)
+    print "Seven TV: falha de vídeo, categoria "; failure.category; ", código "; failure.code
     if shouldConvert(m.format, m.started, m.converted, m.playingItem.kind = "live")
         ' The same attempt lets the server block a conversion after a provider denial.
         m.converted = true
@@ -144,8 +148,56 @@ sub playbackFailure()
         return
     end if
     endPlayback(false)
-    setNotice("Reprodução interrompida. Pressione OK para tentar de novo.")
+    setNotice(failure.message)
 end sub
+
+function safeErrorCode(value as Dynamic) as Integer
+    if GetInterface(value, "ifInt") = invalid then return 0
+    if value < -999999 or value > 999999 then return 0
+    return value
+end function
+
+function playbackRequestNotice(result as Object) as String
+    code = ""
+    if type(result.data) = "roAssociativeArray" and GetInterface(result.data.code, "ifString") <> invalid then code = result.data.code
+    if code = "provider_denied" then return "A fonte recusou este título."
+    if code = "play_busy" then return "Servidor ocupado. Tente mais tarde."
+    if result.status = 429 then return "Aguarde antes de tentar novamente."
+    if result.status = 503 then return "Servidor indisponível. Tente mais tarde."
+    if result.status = 200 then return "Resposta de reprodução inválida."
+    if result.status <= 0 then return "Não foi possível conectar ao servidor."
+    return "Não foi possível iniciar este título (HTTP " + safeErrorCode(result.status).ToStr() + ")."
+end function
+
+function videoFailureNotice(reason as String, errorCode as Dynamic, info as Dynamic, authReady as Boolean) as Object
+    code = safeErrorCode(errorCode)
+    category = "player"
+    if reason = "timeout"
+        category = "timeout"
+        code = 0
+    else if type(info) = "roAssociativeArray"
+        if info.category = "http" or info.category = "drm" or info.category = "mediaerror" or info.category = "mediaplayer"
+            category = info.category
+            detail = safeErrorCode(info.errcode)
+            if category = "http" and (detail = 401 or detail = 403 or detail = 503)
+                code = detail
+            else if code = 0 or code = -1
+                code = detail
+            end if
+        end if
+    end if
+    message = "Reprodução interrompida."
+    if category = "timeout" then message = "Tempo limite de reprodução."
+    if category = "http" then message = "Falha HTTP (cód. " + code.ToStr() + ")."
+    if category = "http" and code = 401 then message = "Sessão de reprodução recusada (401)."
+    if category = "http" and code = 403 then message = "Acesso à reprodução recusado (403)."
+    if category = "http" and code = 503 then message = "Servidor indisponível (503)."
+    if not authReady and reason <> "timeout" and category <> "http" then message = "Sessão de mídia não confirmada."
+    if category = "player" or category = "mediaerror" or category = "mediaplayer" or category = "drm"
+        if authReady and code <> 0 then message = message + " Código " + code.ToStr() + "."
+    end if
+    return {message: message + " Tente de novo.", category: category, code: code}
+end function
 
 sub detachVideo()
     hideNextHint()
@@ -154,6 +206,7 @@ sub detachVideo()
     m.video.visible = false
     m.video.control = "stop"
     m.video.content = invalid
+    m.video.SetHttpAgent(CreateObject("roHttpAgent"))
     focusCatalog()
 end sub
 
@@ -245,7 +298,7 @@ function playbackContent(data as Object) as Object
     content.title = m.playingItem.title
     if GetInterface(data.title, "ifString") <> invalid and data.title <> "" then content.title = data.title
     content.HttpCertificatesFile = "common:/certs/ca-bundle.crt"
-    content.HttpCookies = ["dom=" + Mid(m.origin, 9) + ";path=/;name=__Host-seven_tv_provider;val=" + m.token + ";"]
+    ' The dedicated roHttpAgent owns the cookie jar. HttpCookies would replace it.
     if data.type = "mp4"
         content.url = content.url + "?attempt=" + m.attempt
         if m.retryAt <> invalid
