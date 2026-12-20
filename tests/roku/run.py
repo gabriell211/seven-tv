@@ -60,7 +60,7 @@ def simulate(temp, cold=False, live=False):
         return
     marks = ['ROKU_SCENE_OK', 'ROKU_FIRST_OK', 'ROKU_COLD_OK' if cold else 'ROKU_COMPAT_OK']
     if not cold:
-        marks += ['ROKU_MEDIA_OK']
+        marks += ['ROKU_MEDIA_OK', 'ROKU_HOME_FOCUS_OK']
     if store and not cold:
         marks += ['ROKU_LINK_OK']
     run(['-t', package], marks, temp)

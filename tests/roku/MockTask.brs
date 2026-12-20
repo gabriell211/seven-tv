@@ -16,7 +16,7 @@ sub request()
         series = [{title:"Minha Série",id:id,kind:"series",seriesTitle:"Minha Série",category:"Séries",episodeCount:2,artwork:art}]
         channels = [{title:"Canal",id:"32345678-1234-1234-1234-123456789012",kind:"live"}]
         movies = [{title:"Filme",id:"42345678-1234-1234-1234-123456789012",kind:"movies",artwork:"https://outside.invalid/image.png"}]
-        progress = [{title:"Capítulo 1",id:id,kind:"series",seriesTitle:"Minha Série",season:1,episode:1,resumeAt:35,artwork:art}]
+        progress = [{title:"Capítulo 1",id:id,kind:"series",seriesTitle:"Minha Série",season:1,episode:1,resumeAt:35,duration:140,artwork:art}]
         m.top.result = {status:200,data:{state:"ready",total:4,channels:channels,movies:movies,series:series,continueWatching:progress}}
     else if op = "provider-episodes"
         items = [first, second]

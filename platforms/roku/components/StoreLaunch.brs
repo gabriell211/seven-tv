@@ -61,6 +61,7 @@ sub dispatchLaunch()
             m.top.dialog.close = true
             m.top.dialog = invalid
         end if
+        closeHomeDetails()
         if m.video.visible then endPlayback(false)
         ' A previous HLS session must release its slot before opening another.
         if m.busy then return

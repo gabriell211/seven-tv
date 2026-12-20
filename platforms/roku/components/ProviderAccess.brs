@@ -1,5 +1,27 @@
 sub providerInit(prompt = true as Boolean)
     stopLiveMonitoring()
+    hideNextHint()
+    m.upNextClock.control = "stop"
+    cancelDetails()
+    m.heroDelay.control = "stop"
+    m.heroUri = ""
+    m.heroButton = 0
+    m.videoDeadline.control = "stop"
+    m.progressTimer.control = "stop"
+    if m.progressTask <> invalid then m.progressTask.UnobserveField("result")
+    m.progressTask = invalid
+    m.progressPoint = invalid
+    m.progressWrites = []
+    m.refreshProgressHome = false
+    m.detailCommands = []
+    m.expanded = false
+    m.top.findNode("detailPane").visible = false
+    m.top.findNode("homePanel").visible = false
+    m.detailActions.content = invalid
+    m.top.findNode("heroTitle").text = ""
+    m.top.findNode("heroMeta").text = ""
+    m.top.findNode("detailTitle").text = ""
+    m.top.findNode("detailSynopsis").text = ""
     m.video.visible = false
     m.video.control = "stop"
     m.video.content = invalid
@@ -39,7 +61,7 @@ sub providerInit(prompt = true as Boolean)
     m.homeList.SetHttpAgent(CreateObject("roHttpAgent"))
     m.top.findNode("heroArt").SetHttpAgent(CreateObject("roHttpAgent"))
     m.top.findNode("heroArt").uri = ""
-    m.heroActions.content = CreateObject("roSGNode", "ContentNode")
+    m.heroActions.visible = false
     m.showHome = true
     m.homeSection = ""
     m.catalogItems = []
@@ -52,7 +74,9 @@ sub providerInit(prompt = true as Boolean)
     m.collection = ""
     m.saveCollection = ""
     m.saveEnabled = false
+    m.top.findNode("entryArt").visible = true
     m.top.findNode("library").visible = false
+    m.nav.jumpToItem = 0
     m.headerSearch.visible = false
     m.settingsOpen = false
     m.top.findNode("settingsPanel").visible = false
@@ -85,8 +109,8 @@ sub providerInit(prompt = true as Boolean)
     m.top.findNode("detailArt").uri = ""
     m.top.findNode("sectionHint").text = ""
     m.top.findNode("subscriptionContact").visible = prompt and not m.storeBuild
-    m.heading.text = "Entrar na Seven TV"
-    m.description.text = "Escolha a fonte da sua assinatura para entrar."
+    m.heading.text = "Entrar no Seven TV"
+    m.description.text = "Selecione a fonte da sua assinatura para continuar."
     m.status.text = ""
     if prompt
         providerLoginMenu()
@@ -125,6 +149,7 @@ sub providerKeyboard(role as String)
         dialog.textEditBox.secureMode = true
     else if role = "search"
         dialog.title = "Buscar título"
+        dialog.buttons = ["Buscar", "Cancelar"]
         dialog.text = m.query
     end if
     dialog.ObserveField("buttonSelected", "providerKeyboardDone")
@@ -156,7 +181,7 @@ sub providerKeyboardDone()
         providerKeyboard("password")
     else if m.keyboardRole = "password"
         m.password = value
-        m.status.text = ""
+        m.status.text = "Verificando sua assinatura..."
         startRequest("provider-login")
     else
         browseSearch(Left(value.Trim(), 100))
@@ -240,7 +265,9 @@ sub providerResult(result as Object, operation as String)
             if m.collection = m.saveCollection and not m.saveEnabled
                 loadPage()
             else
+                actionIndex = m.detailActions.itemFocused
                 renderDetailActions()
+                if actionIndex >= 0 then m.detailActions.jumpToItem = actionIndex
                 if m.liveInline then renderLiveControls()
             end if
         else

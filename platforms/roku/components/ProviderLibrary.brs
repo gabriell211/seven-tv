@@ -10,10 +10,12 @@ sub initLibrary()
     initLive()
     m.settingsOpen = false
     m.liveGrid = false
+    m.autoNext = true
     m.vodList = false
     preferences = CreateObject("roRegistrySection", "SevenTVPreferences")
     if preferences <> invalid
         m.liveGrid = preferences.Read("liveMode") = "grid"
+        m.autoNext = preferences.Read("autoNext") <> "off"
         m.vodList = preferences.Read("vodMode") = "list"
     end if
     initHome()
@@ -68,6 +70,7 @@ sub openHome()
     m.showHome = true
     m.homeSection = ""
     m.homePreferHero = true
+    m.heroButton = 0
     m.settingsOpen = false
     showLiveSurface()
     prepareHome()
@@ -101,7 +104,7 @@ end sub
 
 sub pageResult(operation as String, result as Object)
     data = result.data
-    if result.status <> 200 or data = invalid
+    if result.status <> 200 or type(data) <> "roAssociativeArray"
         if operation = "provider-state"
             retryLater(operation)
             return
@@ -173,6 +176,11 @@ sub pageResult(operation as String, result as Object)
         m.homeReady = true
         renderHome()
     else if type(data.items) = "roArray"
+        validItems = []
+        for each entry in data.items
+            if validLibraryEntry(entry) then validItems.Push(entry)
+        end for
+        data.items = validItems
         if operation = "provider-episodes" and m.playFirst
             if data.items.Count() = 0 and not m.firstAvailable and not m.cancelPlay
                 m.firstAvailable = true
@@ -261,6 +269,7 @@ sub renderGroups(data as Object)
 end sub
 
 sub showLibraryChrome()
+    m.top.findNode("entryArt").visible = false
     m.menu.visible = false
     m.heading.visible = false
     m.description.visible = false
@@ -274,20 +283,17 @@ sub appendLibraryItem(entries as Object, entry as Object)
     node = entries.CreateChild("ContentNode")
     node.title = entry.title
     node.shortDescriptionLine1 = entry.title
+    node.live = entry.kind = "live"
+    if homeMode() and entry.kind = "series" and GetInterface(entry.seriesTitle, "ifString") <> invalid and entry.seriesTitle <> "" then node.title = entry.seriesTitle
     node.HDPosterUrl = artworkPath(entry)
     node.shortDescriptionLine2 = ""
-    if entry.resumeAt <> invalid and entry.duration <> invalid
-        if entry.duration > 0
-            progress = Int(120 * entry.resumeAt / entry.duration)
-            if progress < 0 then progress = 0
-            if progress > 120 then progress = 120
-            node.shortDescriptionLine2 = progress.ToStr()
-        end if
-    end if
+    if homeMode() then node.shortDescriptionLine2 = progressPercent(entry).ToStr()
 end sub
 
 sub providerCatalog(data as Object)
     showLibraryChrome()
+    m.heroDelay.control = "stop"
+    layoutDetails(false)
     m.top.findNode("homePanel").visible = false
     m.top.findNode("settingsPanel").visible = false
     m.settingsOpen = false
@@ -313,7 +319,7 @@ sub providerCatalog(data as Object)
     if data.state = "loading" then status = "A biblioteca está sendo atualizada."
     setNotice(status)
     page = "Página " + (m.cursors.Count()+1).ToStr()
-    if m.nextCursor <> "" then page = page + "   ·   Próxima no menu"
+    if m.nextCursor <> "" then page = page + "   ·   Avançar para a próxima"
     m.top.findNode("pageInfo").text = page
     pages = CreateObject("roSGNode", "ContentNode")
     m.pageActions = []
@@ -366,9 +372,14 @@ sub focusCatalog()
         return
     end if
     if homeMode()
+        closeHomeDetails()
         if m.homePreferHero and m.homeSlides.Count() > 0
+            renderHero()
             m.heroActions.SetFocus(true)
+            paintHeroActions()
         else if homeHasItems(m.homeRows)
+            m.homePreferHero = false
+            selectHomeItem(m.homeFocus, false)
             m.homeList.jumpToRowItem = m.homeFocus
             m.homeList.SetFocus(true)
         else
@@ -398,6 +409,8 @@ end function
 
 sub chooseNavigation(index as Integer)
     if index < 0 or index >= m.navActions.Count() then return
+    cancelDetails()
+    m.nav.jumpToItem = index
     action = m.navActions[index]
     if m.video.visible and m.liveInline and not m.busy
         clearLiveTransitions()
@@ -554,6 +567,9 @@ sub renderSettings()
     if m.vodList then vod = "Lista"
     entries.CreateChild("ContentNode").title = "Canais: " + live + "  ·  Alterar"
     entries.CreateChild("ContentNode").title = "Filmes e séries: " + vod + "  ·  Alterar"
+    autoplay = "Ativada"
+    if not m.autoNext then autoplay = "Desativada"
+    entries.CreateChild("ContentNode").title = "Reprodução automática do próximo episódio: " + autoplay
     entries.CreateChild("ContentNode").title = "Sair da conta"
     entries.CreateChild("ContentNode").title = "Voltar ao início"
     m.settingsActions.content = entries
@@ -561,6 +577,8 @@ end sub
 
 sub showSettings()
     showLibraryChrome()
+    m.timer.control = "stop"
+    m.retry = ""
     m.settingsOpen = true
     m.showHome = false
     showLiveSurface()
@@ -576,7 +594,7 @@ sub settingsSelected()
 end sub
 
 sub chooseSetting(index as Integer)
-    if index = 0 or index = 1
+    if index = 0 or index = 1 or index = 2
         section = CreateObject("roRegistrySection", "SevenTVPreferences")
         if index = 0
             m.liveGrid = not m.liveGrid
@@ -584,6 +602,14 @@ sub chooseSetting(index as Integer)
                 value = "list"
                 if m.liveGrid then value = "grid"
                 section.Write("liveMode", value)
+                section.Flush()
+            end if
+        else if index = 2
+            m.autoNext = not m.autoNext
+            if section <> invalid
+                value = "off"
+                if m.autoNext then value = "on"
+                section.Write("autoNext", value)
                 section.Flush()
             end if
         else
@@ -598,9 +624,9 @@ sub chooseSetting(index as Integer)
         renderSettings()
         m.settingsActions.jumpToItem = index
         m.settingsActions.SetFocus(true)
-    else if index = 2
-        startRequest("provider-logout")
     else if index = 3
+        startRequest("provider-logout")
+    else if index = 4
         openHome()
     end if
 end sub

@@ -56,6 +56,10 @@ sub showLiveSurface()
 end sub
 
 sub renderLiveControls()
+    m.liveControls.visible = m.video.visible and m.liveInline
+    m.top.findNode("liveHelp").visible = not m.liveControls.visible
+    focused = m.liveControls.itemFocused
+    keepFocus = m.liveControls.HasFocus()
     content = CreateObject("roSGNode", "ContentNode")
     toggle = "Pausar"
     if m.video.state = "paused" then toggle = "Reproduzir"
@@ -72,6 +76,7 @@ sub renderLiveControls()
     content.CreateChild("ContentNode").title = listed
     content.CreateChild("ContentNode").title = "Parar transmissão"
     m.liveControls.content = content
+    if keepFocus and focused >= 0 and focused < content.GetChildCount() then m.liveControls.jumpToItem = focused
 end sub
 
 sub layoutLiveVideo(embedded as Boolean)
@@ -91,6 +96,7 @@ sub enterLiveFullscreen()
     m.liveFullscreen = true
     m.livePanel.visible = false
     layoutLiveVideo(false)
+    if m.videoLoader.visible then showVideoLoader(true)
     m.video.SetFocus(true)
 end sub
 
@@ -98,6 +104,7 @@ sub leaveLiveFullscreen()
     if not m.liveFullscreen then return
     m.liveFullscreen = false
     layoutLiveVideo(true)
+    if m.videoLoader.visible then showVideoLoader(true)
     m.livePanel.visible = liveMode()
     m.channelList.SetFocus(true)
 end sub
@@ -143,6 +150,10 @@ end sub
 
 sub expireLiveSession()
     stopLiveMonitoring()
+    m.videoDeadline.control = "stop"
+    m.progressTimer.control = "stop"
+    hideNextHint()
+    clearLiveTransitions()
     m.video.visible = false
     m.video.control = "stop"
     showVideoLoader(false)
@@ -167,7 +178,7 @@ sub reconnectLive(manual = false as Boolean, failure = "" as String)
         m.top.findNode("liveState").text = message
         return
     end if
-    m.liveReconnects = m.liveReconnects + 1
+    if not manual then m.liveReconnects = m.liveReconnects + 1
     m.pendingLive = m.playingItem
     m.pendingLiveReconnect = true
     m.resumeLiveFullscreen = m.liveFullscreen
@@ -305,7 +316,7 @@ sub queueLiveChannel(item as Object)
     if not validItemId(item.id) or m.busy then return
     if m.playingItem <> invalid and m.video.visible
         if m.playingItem.id = item.id
-            m.channelList.SetFocus(true)
+            enterLiveFullscreen()
             return
         end if
         m.pendingLive = item

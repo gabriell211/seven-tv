@@ -29,14 +29,9 @@ sub selectLibraryTitle(index as Integer, activate as Boolean)
     m.selected = m.catalogItems[index]
     m.selectedId = m.selected.id
     m.top.findNode("detailTitle").text = m.selected.title
-    category = ""
-    if m.selected.category <> invalid then category = m.selected.category
-    m.top.findNode("detailCategory").text = category
-    synopsis = ""
-    if isSeriesFolder(m.selected) then synopsis = m.selected.episodeCount.ToStr() + " episódios"
-    if m.selected.resumeAt <> invalid then synopsis = "Continuar de " + Int(m.selected.resumeAt / 60).ToStr() + " min"
-    m.top.findNode("detailSynopsis").text = synopsis
-    m.top.findNode("detailArt").uri = artworkPath(m.selected)
+    m.top.findNode("detailCategory").text = itemMeta(m.selected)
+    m.top.findNode("detailSynopsis").text = ""
+    if not homeMode() and not liveMode() then m.top.findNode("detailArt").uri = artworkPath(m.selected)
     renderDetailActions()
     if activate
         if m.selected.kind = "live" or m.folderId <> ""
@@ -55,6 +50,10 @@ end sub
 
 sub openDetails()
     if m.selected = invalid then return
+    if homeMode()
+        layoutDetails(true)
+        m.top.findNode("detailArt").uri = artworkPath(m.selected)
+    end if
     m.detailActions.jumpToItem = 0
     m.detailActions.SetFocus(true)
     cancelDetails()
@@ -74,12 +73,16 @@ sub titleInfoReady()
     result = m.infoTask.result
     if result = invalid or m.infoTask.selectedId <> m.selected.id then return
     cancelDetails()
-    if result.status <> 200 or result.data = invalid then return
+    if result.status = 401
+        expireLiveSession()
+        return
+    end if
+    if result.status <> 200 or type(result.data) <> "roAssociativeArray" then return
     data = result.data
     if data.favorite <> invalid then m.selected.favorite = data.favorite
     if data.listed <> invalid then m.selected.listed = data.listed
-    if data.synopsis <> invalid and data.synopsis <> "" then m.top.findNode("detailSynopsis").text = data.synopsis
-    if data.current <> invalid then m.top.findNode("detailSynopsis").text = "Agora  " + data.current.title
+    if GetInterface(data.synopsis, "ifString") <> invalid and data.synopsis <> "" then m.top.findNode("detailSynopsis").text = data.synopsis
+    if type(data.current) = "roAssociativeArray" and GetInterface(data.current.title, "ifString") <> invalid then m.top.findNode("detailSynopsis").text = "Agora  " + data.current.title
     focused = m.detailActions.itemFocused
     renderDetailActions()
     if focused >= 0 then m.detailActions.jumpToItem = focused
@@ -88,11 +91,17 @@ end sub
 sub renderDetailActions()
     if m.selected = invalid then return
     actions = CreateObject("roSGNode","ContentNode")
-    label = "Assistir agora"
-    if m.selected.resumeAt <> invalid then label = "Continuar"
-    if isSeriesFolder(m.selected) then label = "Reproduzir"
-    actions.CreateChild("ContentNode").title = label
-    if isSeriesFolder(m.selected) then actions.CreateChild("ContentNode").title = "Episódios"
+    actions.CreateChild("ContentNode").title = watchLabel(m.selected)
+    m.detailCommands = ["play"]
+    if isSeriesFolder(m.selected)
+        actions.CreateChild("ContentNode").title = "Episódios"
+        m.detailCommands.Push("episodes")
+    else if resumeItem(m.selected) <> invalid
+        actions.CreateChild("ContentNode").title = "Do início"
+        m.detailCommands.Push("restart")
+    end if
+    m.detailCommands.Push("favorites")
+    m.detailCommands.Push("watchlist")
     favorite = "Favoritar"
     if m.selected.favorite = true then favorite = "Remover favorito"
     actions.CreateChild("ContentNode").title = favorite
@@ -108,33 +117,30 @@ sub detailSelected()
 end sub
 
 sub chooseDetail(index as Integer)
+    if m.busy or m.selected = invalid or m.detailCommands = invalid then return
+    if index < 0 or index >= m.detailCommands.Count() then return
     m.selectedId = m.selected.id
-    if isSeriesFolder(m.selected)
-        if index = 0 or index = 1
-            m.playFirst = (index = 0)
-            m.cancelPlay = false
-            m.firstAvailable = false
-            if not m.playFirst
-                m.parentPage = {cursor: m.cursor, cursors: m.cursors, index: m.selectedIndex}
-                resetPaging()
-                m.series = m.selected.seriesTitle
-                m.folderId = m.selected.id
-                m.season = ""
-            end if
-            startRequest("provider-episodes")
-            return
-        end if
-        index = index - 1
-    end if
-    if index = 0
-        playItem(m.selected)
-    else if index = 1 or index = 2
-        m.saveCollection = "favorites"
+    command = m.detailCommands[index]
+    if command = "play"
+        watchTitle(m.selected)
+    else if command = "restart"
+        closeHomeDetails()
+        playItem(m.selected, true)
+    else if command = "episodes"
+        closeHomeDetails()
+        m.playFirst = false
+        m.cancelPlay = false
+        m.firstAvailable = false
+        m.parentPage = {cursor: m.cursor, cursors: m.cursors, index: m.selectedIndex}
+        resetPaging()
+        m.series = m.selected.seriesTitle
+        m.folderId = m.selected.id
+        m.season = ""
+        startRequest("provider-episodes")
+    else
+        m.saveCollection = command
         m.saveEnabled = m.selected.favorite <> true
-        if index = 2
-            m.saveCollection = "watchlist"
-            m.saveEnabled = m.selected.listed <> true
-        end if
+        if command = "watchlist" then m.saveEnabled = m.selected.listed <> true
         startRequest("provider-save")
     end if
 end sub
@@ -153,6 +159,12 @@ end sub
 
 function libraryKey(key as String) as Boolean
     if m.busy
+        if key = "back" and m.operation = "provider-stop" and m.pendingLive <> invalid and m.pendingLink = invalid
+            clearLiveTransitions()
+            showVideoLoader(false)
+            setNotice("Troca de canal cancelada.")
+            return true
+        end if
         if key = "back" and (m.operation = "provider-play" or m.operation = "provider-compat" or m.playFirst or (m.operation = "provider-stop" and m.nextEpisode <> invalid))
             m.nextEpisode = invalid
             showVideoLoader(false)
@@ -161,8 +173,14 @@ function libraryKey(key as String) as Boolean
         end if
         return true
     end if
-    if liveMode() and m.liveControls.HasFocus() and key = "back"
-        m.channelList.SetFocus(true)
+    if m.expanded
+        if key = "left" or key = "back"
+            focusCatalog()
+        else if key = "play"
+            watchTitle(m.selected)
+        else
+            return false
+        end if
         return true
     end if
     if liveMode() and m.liveControls.HasFocus()
@@ -180,7 +198,10 @@ function libraryKey(key as String) as Boolean
         return true
     end if
     if m.settingsOpen
-        if key = "left" or key = "back"
+        if key = "back" and m.nav.HasFocus()
+            chooseNavigation(0)
+            return true
+        else if key = "left" or key = "back"
             m.nav.SetFocus(true)
             return true
         else if key = "right" and m.nav.HasFocus()
@@ -201,26 +222,17 @@ function libraryKey(key as String) as Boolean
         return false
     end if
     if homeMode()
-        if m.heroActions.HasFocus()
-            if key = "left" or key = "back"
-                m.nav.SetFocus(true)
-            else if key = "right"
-                changeHero(1)
-            else if key = "down" and m.heroActions.itemFocused >= m.heroActions.content.GetChildCount() - 1
-                if homeHasItems(m.homeRows)
-                    m.homePreferHero = false
-                    selectHomeItem(m.homeFocus, false)
-                    m.homeList.SetFocus(true)
-                end if
-            else
-                return false
+        if m.heroActions.HasFocus() then return heroKey(key)
+        if m.homeList.HasFocus()
+            if key = "up" and m.homeFocus[0] = 0 and m.homeSlides.Count() > 0
+                m.homePreferHero = true
+                m.heroButton = 0
+                focusCatalog()
+                return true
+            else if key = "play" and m.selected <> invalid
+                watchTitle(m.selected)
+                return true
             end if
-            return true
-        end if
-        if key = "up" and m.homeList.HasFocus() and m.homeList.rowItemFocused[0] = 0 and m.homeSlides.Count() > 0
-            m.homePreferHero = true
-            m.heroActions.SetFocus(true)
-            return true
         end if
         if key = "left"
             if m.detailActions.HasFocus()
@@ -241,6 +253,10 @@ function libraryKey(key as String) as Boolean
             end if
             return true
         end if
+    end if
+    if key = "play" and m.selected <> invalid and (m.grid.HasFocus() or m.channelList.HasFocus() or m.detailActions.HasFocus())
+        watchTitle(m.selected)
+        return true
     end if
     if key = "rev" and m.cursors.Count() > 0
         movePage("previous")
@@ -278,7 +294,7 @@ function libraryKey(key as String) as Boolean
         else if m.categories.HasFocus() or m.pagingActions.HasFocus()
             focusCatalog()
         else if m.channelList.HasFocus() and liveMode()
-            m.liveControls.SetFocus(true)
+            if m.liveControls.visible then m.liveControls.SetFocus(true)
         else if m.channelList.HasFocus() or (m.grid.HasFocus() and (m.grid.itemFocused mod 4 = 3 or m.grid.itemFocused = m.catalogItems.Count()-1))
             openDetails()
         else

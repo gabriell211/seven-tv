@@ -10,7 +10,7 @@ function stepTest(phase as Integer) as Boolean
     channels = [{id:"52345678-1234-1234-1234-123456789012",kind:"live",title:"Canal HLS"},{id:"62345678-1234-1234-1234-123456789012",kind:"live",title:"Canal MP4"}]
     catalog = {status:200,data:{items:channels,state:"ready",total:2,groups:[]}}
     stream = "/api/provider/streams/72345678-1234-1234-1234-123456789012"
-    hls = {status:200,data:{type:"hls",url:stream+"/index.m3u8",stop:stream+"/stop"}}
+    hls = {status:200,data:{type:"hls",url:stream+"/index.m3u8",stop:stream+"/stop",favorite:true,listed:true}}
     mp4 = {status:200,data:{type:"mp4",url:"/api/provider/items/"+channels[1].id+"/media"}}
     stopped = {status:200,data:{ok:true}}
     chooseNavigation(1)
@@ -19,6 +19,15 @@ function stepTest(phase as Integer) as Boolean
     queueLiveChannel(channels[0])
     finishLiveTestRequest(hls)
     if not m.video.visible or not m.liveInline or m.format <> "hls" or m.stopPath <> stream+"/stop" then return false
+    if m.playingItem.favorite <> true or m.playingItem.listed <> true then return false
+
+    ' Selecting the playing channel again expands it without opening another stream.
+    showVideoLoader(true)
+    queueLiveChannel(channels[0])
+    if m.busy or not m.liveFullscreen or m.video.width <> 1280 or m.loaderShade.width <> 1280 then return false
+    if not onKeyEvent("back", true) then return false
+    if m.liveFullscreen or m.video.width <> 475 or m.loaderShade.width <> 475 or not m.channelList.HasFocus() then return false
+    showVideoLoader(false)
 
     ' Deliver synthetic EPG and HLS status through the real handlers.
     m.liveGuideTask = {selectedId:m.playingItem.id,result:{status:200,data:{current:{title:"Atual"},next:{title:"Próximo"}}},unobserveField:fakeUnobserve}
@@ -31,6 +40,12 @@ function stepTest(phase as Integer) as Boolean
     ' A new channel cannot open before release of the previous HLS.
     queueLiveChannel(channels[1])
     if m.operation <> "provider-stop" or m.pendingLive = invalid or m.video.visible or m.task.stopPath <> stream+"/stop" then return false
+    if not libraryKey("back") or m.pendingLive <> invalid then return false
+    finishLiveTestRequest(stopped)
+    if m.busy or m.video.visible then return false
+    queueLiveChannel(channels[0])
+    finishLiveTestRequest(hls)
+    queueLiveChannel(channels[1])
     finishLiveTestRequest(stopped)
     if m.operation <> "provider-play" or m.playingItem.id <> channels[1].id then return false
     finishLiveTestRequest(mp4)
@@ -40,6 +55,9 @@ function stepTest(phase as Integer) as Boolean
     m.liveGuideTask = {unobserveField:fakeUnobserve}
     startLiveMonitoring()
     if m.top.findNode("liveState").text <> "Em reprodução" or m.liveStatusTask <> invalid then return false
+    reconnectLive(true)
+    if m.liveReconnects <> 0 or m.operation <> "provider-play" then return false
+    finishLiveTestRequest(mp4)
     onVideoDeadline()
     if m.liveReconnects <> 1 or m.operation <> "provider-play" then return false
     finishLiveTestRequest(mp4)
@@ -107,8 +125,68 @@ function stepTest(phase as Integer) as Boolean
     m.pendingLink = {home:true}
     completeLiveStop({status:503})
     if m.pendingLive <> invalid or m.pendingLink <> invalid or m.busy then return false
+    if not testVodBookmarks(cached) then return false
     print "ROKU_LIVE_FLOW_OK"
     return true
+end function
+
+function testVodBookmarks(cached as Object) as Boolean
+    openHome()
+    finishLiveTestRequest({status:200,data:cached})
+    item = {id:"92345678-1234-1234-1234-123456789012",kind:"series",title:"Capítulo 2",seriesTitle:"Minha Série",season:1,episode:2}
+    media = {status:200,data:{type:"mp4",url:"/api/provider/items/"+item.id+"/media",resumeAt:95}}
+    playItem(item, true)
+    finishLiveTestRequest(media)
+    if m.video.content.PlayStart = 95 then return false
+    if validPlaybackTime(invalid) or validPlaybackTime("95") or validPlaybackTime(-1) then return false
+
+    ' An HTTP denial must not trigger another media request or a conversion.
+    m.video.errorInfo = {category:"http",errcode:403}
+    playbackFailure()
+    if m.video.visible or m.busy or m.converted then return false
+    m.video.errorInfo = invalid
+    playItem(item)
+    finishLiveTestRequest(media)
+    if m.video.content.PlayStart <> 95 then return false
+    m.video.state = "playing"
+    m.video.duration = 1800
+    m.video.position = 1790
+    m.nextEpisode = {id:"92345678-1234-1234-1234-123456789013",kind:"series",title:"Capítulo 3",seriesTitle:"Minha Série",season:1,episode:3}
+    providerVideoState()
+    updateUpNext()
+    if not m.countingNext or m.top.findNode("nextBar").width <> 147 then return false
+    m.video.position = 120
+    updateUpNext()
+    if m.nextHint.visible then return false
+    m.video.position = invalid
+    m.progressTimer.control = "stop"
+    m.progressWrites = []
+    m.progressTask = {result:{status:200},unobserveField:fakeUnobserve}
+    savePosition(false)
+    if m.progressWrites.Count() <> 0 then return false
+    m.video.position = 120
+    savePosition(false)
+    if m.progressWrites.Count() <> 1 then return false
+    m.progressPoint = m.progressWrites.Shift()
+    progressWritten()
+    if m.home.continueWatching.Count() <> 1 or m.home.continueWatching[0].id <> item.id or m.home.continueWatching[0].resumeAt <> 120 then return false
+
+    ' A finished Video may clear timing fields before notifying the scene.
+    m.progressTask = {result:{status:200},unobserveField:fakeUnobserve}
+    m.video.position = invalid
+    m.video.duration = 0
+    m.video.state = "finished"
+    m.autoNext = false
+    finishEpisode()
+    if m.nextEpisode <> invalid then return false
+    m.autoNext = true
+    if m.video.visible or m.busy or m.refreshProgressHome <> true then return false
+    if m.progressWrites.Count() <> 1 or not m.progressWrites[0].completed or m.progressWrites[0].duration <> 1800 then return false
+    m.progressPoint = m.progressWrites.Shift()
+    progressWritten()
+    if m.home.continueWatching.Count() <> 0 or not m.busy or m.operation <> "provider-home" then return false
+    finishLiveTestRequest({status:200,data:cached})
+    return not m.busy and not m.video.visible
 end function
 
 ' Only the test harness calls this: startRequest records the requested operation

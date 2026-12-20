@@ -8,15 +8,16 @@
         <field id="rowListHasFocus" type="boolean" onChange="updateCardFocus"/>
     </interface>
     <children>
-        <Rectangle id="outline" width="126" height="78" color="0x34264FFF"/>
-        <Rectangle translation="[2,2]" width="122" height="74" color="0x211A35FF"/>
-        <Rectangle translation="[3,3]" width="120" height="49" color="0x34264FFF"/>
-        <Label id="artFallback" translation="[8,7]" width="110" height="40" wrap="true"
-               color="0xE1C7FFFF" font="font:SmallBoldSystemFont"/>
-        <Poster id="cardArt" translation="[3,3]" width="120" height="49"
-                loadDisplayMode="scaleToFit" loadingBitmapUri="" failedBitmapUri="" />
-        <Rectangle id="progress" translation="[3,49]" width="0" height="3" color="0xB07BFFFF"/>
-        <Label id="cardTitle" translation="[6,53]" width="114" height="23"
-               color="0xF4EDFFFF" font="font:SmallSystemFont" />
+        <Rectangle id="outline" width="183" height="116" color="0x30293EFF"/>
+        <Rectangle translation="[3,3]" width="177" height="110" color="0x241D37FF"/>
+        <Poster id="cardArt" translation="[3,3]" width="177" height="110" loadWidth="216"
+                loadDisplayMode="scaleToZoom" loadingBitmapUri="" failedBitmapUri=""/>
+        <Poster id="cardShade" translation="[3,3]" width="177" height="110" loadDisplayMode="scaleToFill" uri="pkg:/card-shade.png"/>
+        <Label id="artFallback" translation="[12,13]" width="159" height="81" wrap="true" maxLines="3"
+               horizAlign="center" vertAlign="center" color="0xF1E9FFFF" font="font:SmallBoldSystemFont"/>
+        <Label id="cardTitle" translation="[10,75]" width="163" height="30" vertAlign="center"
+               color="0xFFFFFFFF" font="font:SmallBoldSystemFont"/>
+        <Rectangle id="track" translation="[3,108]" width="177" height="5" color="0x817B93FF" visible="false"/>
+        <Rectangle id="progress" translation="[3,108]" width="0" height="5" color="0xC782FFFF"/>
     </children>
 </component>

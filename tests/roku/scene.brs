@@ -13,7 +13,21 @@ function stepTest(phase as Integer) as Boolean
         if not m.heroActions.HasFocus() or m.nav.content.GetChildCount() <> 9 then return false
         if collectionKind("kids") <> "movies" or collectionKind("sports") <> "live" then return false
         if collectionKind("favorites") <> "" or collectionKind("watchlist") <> "" then return false
-        m.homePreferHero = false
+        if m.top.findNode("detailPane").visible then return false
+        if not onKeyEvent("right", true) or m.heroButton <> 1 then return false
+        if not onKeyEvent("OK", true) or not m.expanded or not m.detailActions.HasFocus() then return false
+        if not onKeyEvent("back", true) or m.expanded or not m.heroActions.HasFocus() then return false
+        if not onKeyEvent("down", true) or not m.homeList.HasFocus() then return false
+        if m.homePreferHero or not m.top.findNode("rowHint").visible then return false
+        if m.detailCommands[1] <> "restart" or m.detailCommands[2] <> "favorites" or m.detailCommands[3] <> "watchlist" then return false
+        if progressPercent(m.selected) <> 25 then return false
+        noCover = {title:"Sem capa",id:"32345678-1234-1234-1234-123456789012",kind:"movies"}
+        if homeSlides({continueWatching:[noCover],movies:[noCover]}).Count() <> 1 then return false
+        selectHomeItem([0,0], true)
+        if not m.expanded or not m.top.findNode("detailPane").visible then return false
+        if not libraryKey("back") or m.expanded or not m.homeList.HasFocus() then return false
+        if not libraryKey("up") or not m.heroActions.HasFocus() or m.heroButton <> 0 then return false
+        if not libraryKey("down") or m.homePreferHero then return false
         selectHomeItem([3,0], false)
         if m.top.findNode("detailTitle").text <> "Minha Série" then return false
         pageResult("provider-home", {status:503})
@@ -45,7 +59,17 @@ function stepTest(phase as Integer) as Boolean
         if m.homeRows[3].Count() <> 1 or m.retry <> "provider-home" then return false
         m.timer.control = "stop"
         m.retry = ""
-        if m.detailActions.content.GetChild(0).title <> "Reproduzir" then return false
+        if m.detailActions.content.GetChild(0).title <> "Continuar T1 E1" then return false
+        if m.detailCommands[1] <> "episodes" or m.detailCommands[2] <> "favorites" then return false
+        original = m.home.continueWatching
+        later = {id:"22345678-1234-1234-1234-123456789012",kind:"series",title:"Capítulo 2",seriesTitle:"Minha Série",season:2,episode:1,resumeAt:40,duration:1200}
+        m.home.continueWatching = [invalid, {id:"bad",kind:"series",seriesTitle:"Minha Série"}, later]
+        if resumeItem(m.selected).id <> later.id or watchLabel(m.selected) <> "Continuar T2 E1" then return false
+        if resumeItem(original[0]) <> invalid then return false
+        later.duration = 40
+        if resumeItem(m.selected) <> invalid or watchLabel(m.selected) <> "Reproduzir" then return false
+        m.home.continueWatching = original
+        print "ROKU_HOME_FOCUS_OK"
         chooseDetail(1)
     else if phase = 1
         if m.categoryValues.Count() <> 3 or m.catalogItems.Count() <> 2 then return false
@@ -206,6 +230,10 @@ function stepTest(phase as Integer) as Boolean
         chooseNavigation(8)
         if not m.settingsOpen or not m.settingsActions.HasFocus() then return false
         chooseSetting(2)
+        if m.autoNext then return false
+        chooseSetting(2)
+        if not m.autoNext then return false
+        chooseSetting(3)
     else if phase = 7
         if m.storeBuild and m.top.findNode("subscriptionContact").visible then return false
         if m.token <> "" or not m.menu.visible then return false

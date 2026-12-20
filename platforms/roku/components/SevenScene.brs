@@ -7,6 +7,8 @@ sub init()
     m.video = m.top.findNode("video")
     initVideoLoader()
     m.nextHint = m.top.findNode("nextHint")
+    m.upNextClock = m.top.findNode("upNextClock")
+    m.upNextClock.ObserveField("fire", "updateUpNext")
     m.nextHintTimer = m.top.findNode("nextHintTimer")
     m.nextHintTimer.ObserveField("fire", "hideNextHint")
     m.nextHeld = false
@@ -108,7 +110,7 @@ end sub
 
 sub poll()
     if m.retry <> ""
-        if m.busy or m.video.visible or m.top.dialog <> invalid
+        if m.busy or m.video.visible or m.top.dialog <> invalid or m.expanded
             m.timer.control = "start"
             return
         end if
