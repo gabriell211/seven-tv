@@ -15,27 +15,32 @@ sub posterFocused()
 end sub
 
 sub channelSelected()
-    if not m.busy then selectLibraryTitle(m.channelList.itemSelected,true)
+    if not m.busy and m.channelList.visible and m.channelList.HasFocus() then selectLibraryTitle(m.channelList.itemSelected,true)
 end sub
 
 sub posterSelected()
-    if not m.busy then selectLibraryTitle(m.grid.itemSelected,true)
+    if not m.busy and m.grid.visible and m.grid.HasFocus() then selectLibraryTitle(m.grid.itemSelected,true)
 end sub
 
 sub selectLibraryTitle(index as Integer, activate as Boolean)
     if index < 0 or index >= m.catalogItems.Count() then return
     cancelDetails()
     m.selectedIndex = index
+    if m.displayedCatalog <> invalid and not homeMode() then m.displayedCatalog.index = index
     m.selected = m.catalogItems[index]
     m.selectedId = m.selected.id
     m.top.findNode("detailTitle").text = m.selected.title
     m.top.findNode("detailCategory").text = itemMeta(m.selected)
     m.top.findNode("detailSynopsis").text = ""
-    if not homeMode() and not liveMode() then m.top.findNode("detailArt").uri = artworkPath(m.selected)
+    if not homeMode() and not liveMode()
+        m.top.findNode("pageInfo").text = m.pageLabel + "   ·   " + m.selected.title
+    end if
     renderDetailActions()
     if activate
-        if m.selected.kind = "live" or m.folderId <> ""
-            if liveMode() and m.selected.kind = "live" then queueLiveChannel(m.selected) else playItem(m.selected)
+        if liveMode() and m.selected.kind = "live"
+            queueLiveChannel(m.selected)
+        else if m.folderId <> ""
+            watchTitle(m.selected)
         else
             openDetails()
         end if
@@ -49,11 +54,9 @@ sub cancelDetails()
 end sub
 
 sub openDetails()
-    if m.selected = invalid then return
-    if homeMode()
-        layoutDetails(true)
-        m.top.findNode("detailArt").uri = artworkPath(m.selected)
-    end if
+    if m.selected = invalid or liveMode() then return
+    layoutDetails(true)
+    m.top.findNode("detailArt").uri = artworkPath(m.selected)
     m.detailActions.jumpToItem = 0
     m.detailActions.SetFocus(true)
     cancelDetails()
@@ -183,6 +186,13 @@ function libraryKey(key as String) as Boolean
         end if
         return true
     end if
+    if m.filterOpen
+        if key = "left" or key = "back" or key = "right"
+            closeCatalogFilter()
+            return true
+        end if
+        return false
+    end if
     if liveMode() and m.liveControls.HasFocus()
         if key = "left" or key = "back"
             m.channelList.SetFocus(true)
@@ -253,6 +263,22 @@ function libraryKey(key as String) as Boolean
             end if
             return true
         end if
+    else if m.catalogFilter.HasFocus()
+        if key = "down" or key = "back"
+            if m.catalogItems.Count() > 0 then focusCatalog() else m.nav.SetFocus(true)
+        else if key = "left"
+            m.nav.SetFocus(true)
+        else if key = "up"
+            m.headerSearch.SetFocus(true)
+        else
+            return false
+        end if
+        return true
+    else if key = "up" and m.catalogFilter.visible
+        if (m.grid.HasFocus() and m.grid.itemFocused < m.grid.numColumns) or (m.channelList.HasFocus() and m.channelList.itemFocused = 0)
+            m.catalogFilter.SetFocus(true)
+            return true
+        end if
     end if
     if key = "play" and m.selected <> invalid and (m.grid.HasFocus() or m.channelList.HasFocus() or m.detailActions.HasFocus())
         watchTitle(m.selected)
@@ -269,10 +295,14 @@ function libraryKey(key as String) as Boolean
         if m.channelList.HasFocus() and m.channelList.itemFocused >= m.catalogItems.Count() - 1 and m.pagingActions.visible
             m.pagingActions.SetFocus(true)
             return true
-        else if m.grid.HasFocus() and m.grid.itemFocused >= m.catalogItems.Count() - 4 and m.pagingActions.visible
+        else if m.grid.HasFocus() and m.grid.itemFocused + m.grid.numColumns >= m.catalogItems.Count() and m.pagingActions.visible
             m.pagingActions.SetFocus(true)
             return true
         end if
+    end if
+    if key = "up" and m.pagingActions.HasFocus() and m.pagingActions.itemFocused = 0
+        focusCatalog()
+        return true
     end if
     if key = "left"
         if m.liveControls.HasFocus() and liveMode()
@@ -280,9 +310,9 @@ function libraryKey(key as String) as Boolean
         else if m.detailActions.HasFocus()
             focusCatalog()
         else if m.pagingActions.HasFocus()
-            m.categories.SetFocus(true)
-        else if m.channelList.HasFocus() or (m.grid.HasFocus() and m.grid.itemFocused mod 4 = 0)
-            m.categories.SetFocus(true)
+            focusCatalog()
+        else if m.channelList.HasFocus() or (m.grid.HasFocus() and m.grid.itemFocused mod m.grid.numColumns = 0)
+            if m.categories.visible then m.categories.SetFocus(true) else m.nav.SetFocus(true)
         else if m.categories.HasFocus()
             m.nav.SetFocus(true)
         else
@@ -290,12 +320,12 @@ function libraryKey(key as String) as Boolean
         end if
     else if key = "right"
         if m.nav.HasFocus()
-            m.categories.SetFocus(true)
+            if m.categories.visible then m.categories.SetFocus(true) else focusCatalog()
         else if m.categories.HasFocus() or m.pagingActions.HasFocus()
             focusCatalog()
         else if m.channelList.HasFocus() and liveMode()
             if m.liveControls.visible then m.liveControls.SetFocus(true)
-        else if m.channelList.HasFocus() or (m.grid.HasFocus() and (m.grid.itemFocused mod 4 = 3 or m.grid.itemFocused = m.catalogItems.Count()-1))
+        else if m.channelList.HasFocus() or (m.grid.HasFocus() and ((m.grid.itemFocused + 1) mod m.grid.numColumns = 0 or m.grid.itemFocused = m.catalogItems.Count()-1))
             openDetails()
         else
             return false

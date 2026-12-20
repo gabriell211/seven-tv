@@ -5,6 +5,9 @@ sub playItem(item as Object, fromStart = false as Boolean, reconnect = false as 
         queueLiveChannel(item)
         return
     end if
+    dismissPlaybackAlert()
+    m.videoSource = invalid
+    m.triedVideoJar = reconnect
     stopLiveMonitoring()
     if not reconnect
         m.liveReconnects = 0
@@ -44,18 +47,17 @@ sub playbackResult(result as Object, compatibility as Boolean)
     if result.status <> 200 or not validPlayback(data, m.playingItem.id, compatibility) or mediaCookie(m.origin, m.token) = invalid
         showVideoLoader(false)
         if m.cancelPlay then return
-        if result.status = 404 or result.status = 410
-            loadPage()
-            return
-        end if
         message = playbackRequestNotice(result)
+        canRetry = result.status <> 403 and result.status <> 404 and result.status <> 410 and result.status <> 429
+        if type(data) = "roAssociativeArray" and data.code = "provider_denied" then canRetry = false
         print "Seven TV: início de reprodução recusado, HTTP "; safeErrorCode(result.status)
-        setNotice(message)
         m.resumeLiveFullscreen = false
         if m.liveInline then m.top.findNode("liveState").text = message
         focusCatalog()
+        showPlaybackAlert(message, canRetry)
         return
     end if
+    m.videoSource = data
     m.format = data.type
     if data.type = "hls"
         m.stopPath = data.stop
@@ -71,26 +73,11 @@ sub playbackResult(result as Object, compatibility as Boolean)
     m.nextEpisode = episodeAfter(m.playingItem, data.nextEpisode)
     content = playbackContent(data)
     if m.format = "mp4" and content.PlayStart <> invalid then m.previousPosition = content.PlayStart
-    session = mediaHttp()
-    m.videoAuthReady = session.confirmed
-    m.video.SetHttpAgent(session.agent)
-    m.video.content = content
-    m.video.visible = true
-    if m.liveInline then renderLiveControls()
-    if m.liveInline then renderLiveControls()
-    if m.liveInline and m.resumeLiveFullscreen
-        m.resumeLiveFullscreen = false
-        enterLiveFullscreen()
-    end if
-    showNextHint(false)
-    if m.liveInline and not m.liveFullscreen
-        m.channelList.SetFocus(true)
-    else
-        m.video.SetFocus(true)
-    end if
-    m.videoDeadline.control = "start"
-    setNotice("")
-    m.video.control = "play"
+    agent = CreateObject("roHttpAgent")
+    agent.SetCertificatesFile("common:/certs/ca-bundle.crt")
+    agent.EnableCookies()
+    m.videoAuthReady = content.HttpCookies <> invalid and content.HttpCookies.Count() = 1
+    startNativeVideo(content, agent)
 end sub
 
 sub hideNextHint()
@@ -140,6 +127,7 @@ sub providerVideoState()
     state = m.video.state
     if state <> "playing" then m.upNextClock.control = "stop"
     if state = "playing"
+        m.videoAuthReady = true
         if m.liveInline
             startLiveMonitoring()
             if m.liveStreamId = "" then m.top.findNode("liveState").text = "Em reprodução"
@@ -176,7 +164,15 @@ sub providerVideoState()
     else if state = "error"
         playbackFailure()
     else if state = "finished"
-        if m.liveInline then reconnectLive() else finishEpisode()
+        if not m.started
+            playbackFailure("ended")
+        else if m.liveInline
+            reconnectLive()
+        else
+            finishEpisode()
+        end if
+    else if state = "stopped" and m.started and m.video.visible
+        playbackFailure("ended")
     end if
 end sub
 
@@ -225,6 +221,7 @@ sub playbackFailure(reason = "player" as String)
     print "Seven TV: falha de vídeo, categoria "; failure.category; ", código "; failure.code
     ' Reopening the same forbidden media or starting a conversion cannot restore access.
     blocked = failure.category = "drm" or (failure.category = "http" and (failure.code = 401 or failure.code = 403 or failure.code = 429))
+    if not blocked and scheduleVideoRetry(failure) then return
     if m.liveInline and not blocked
         reconnectLive(false, failure.message)
         return
@@ -238,7 +235,7 @@ sub playbackFailure(reason = "player" as String)
         return
     end if
     endPlayback(false)
-    setNotice(failure.message)
+    showPlaybackAlert(failure.message, not blocked)
     if liveMode() then m.top.findNode("liveState").text = failure.message
 end sub
 
@@ -252,6 +249,10 @@ function playbackRequestNotice(result as Object) as String
     code = ""
     if type(result.data) = "roAssociativeArray" and GetInterface(result.data.code, "ifString") <> invalid then code = result.data.code
     if code = "provider_denied" then return "A fonte recusou este título."
+    if result.status = 404 or result.status = 410 then return "Este título saiu do catálogo. Escolha outro."
+    if code = "play_stream" then return "A fonte não enviou vídeo a tempo. Escolha outro título ou tente novamente."
+    if code = "play_unavailable" then return "A fonte de vídeo está indisponível."
+    if code = "play_range" then return "A fonte não aceitou esta posição do vídeo. Tente do início."
     if code = "play_busy" then return "Servidor ocupado. Tente mais tarde."
     if result.status = 429 then return "Aguarde antes de tentar novamente."
     if result.status = 503 then return "Servidor indisponível. Tente mais tarde."
@@ -266,11 +267,18 @@ function videoFailureNotice(reason as String, errorCode as Dynamic, info as Dyna
     if reason = "timeout"
         category = "timeout"
         code = 0
+    else if reason = "ended"
+        category = "ended"
     else if type(info) = "roAssociativeArray"
-        if info.category = "http" or info.category = "drm" or info.category = "mediaerror" or info.category = "mediaplayer"
-            category = info.category
+        kind = info.category
+        if kind = invalid then kind = info.category_name
+        if kind = "http" or kind = "drm" or kind = "mediaerror" or kind = "mediaplayer"
+            category = kind
             detail = safeErrorCode(info.errcode)
-            if category = "http" and (detail = 401 or detail = 403 or detail = 429 or detail = 503)
+            http = nativeHttpStatus(info)
+            if category = "http" and http > 0
+                code = http
+            else if category = "http" and (detail = 401 or detail = 403 or detail = 429 or detail = 503)
                 code = detail
             else if code = 0 or code = -1
                 code = detail
@@ -279,19 +287,32 @@ function videoFailureNotice(reason as String, errorCode as Dynamic, info as Dyna
     end if
     message = "Reprodução interrompida."
     if category = "timeout" then message = "Tempo limite de reprodução."
-    if category = "http" then message = "Falha HTTP (cód. " + code.ToStr() + ")."
+    if category = "ended" then message = "A transmissão terminou antes do esperado."
+    if category = "http"
+        message = "O player não conseguiu abrir o vídeo."
+        if code <> 0 then message = message + " Roku " + code.ToStr() + "."
+        if nativeHttpStatus(info) > 0 then message = "O servidor recusou a solicitação de vídeo (HTTP " + code.ToStr() + ")."
+    end if
     if category = "http" and code = 401 then message = "Sessão de reprodução recusada (401)."
     if category = "http" and code = 403 then message = "Acesso à reprodução recusado (403)."
     if category = "http" and code = 429 then message = "Limite de reproduções atingido (429)."
     if category = "http" and code = 503 then message = "Servidor indisponível (503)."
-    if not authReady and reason <> "timeout" and category <> "http" then message = "Sessão de mídia não confirmada."
+    if not authReady and category = "player" then message = "Sessão de mídia não confirmada."
     if category = "player" or category = "mediaerror" or category = "mediaplayer" or category = "drm"
         if authReady and code <> 0 then message = message + " Código " + code.ToStr() + "."
     end if
-    return {message: message + " Tente de novo.", category: category, code: code}
+    if category = "http" and code = 401
+        message = message + " Entre na conta novamente."
+    else if category <> "drm" and not (category = "http" and (code = 403 or code = 429))
+        message = message + " Tente de novo."
+    end if
+    return {message: message, category: category, code: code}
 end function
 
 sub detachVideo()
+    m.retryVideoTimer.control = "stop"
+    m.retrySource = invalid
+    m.videoSource = invalid
     m.upNextClock.control = "stop"
     hideNextHint()
     stopLiveMonitoring()
@@ -462,14 +483,18 @@ sub progressWritten()
     sendProgress()
 end sub
 
-function playbackContent(data as Object) as Object
+function playbackContent(data as Object, useMetadata = true as Boolean) as Object
     content = CreateObject("roSGNode", "ContentNode")
     content.url = m.origin + data.url
     content.streamFormat = data.type
     content.title = m.playingItem.title
     if GetInterface(data.title, "ifString") <> invalid and data.title <> "" then content.title = data.title
     content.HttpCertificatesFile = "common:/certs/ca-bundle.crt"
-    ' The dedicated roHttpAgent owns the cookie jar. HttpCookies would replace it.
+    content.live = m.playingItem.kind = "live"
+    if useMetadata
+        cookie = playbackCookie(data)
+        if cookie <> "" then content.HttpCookies = [cookie]
+    end if
     if data.type = "mp4" and m.playingItem.kind <> "live"
         content.url = content.url + "?attempt=" + m.attempt
         if m.retryAt <> invalid

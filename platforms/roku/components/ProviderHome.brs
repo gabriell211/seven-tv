@@ -165,16 +165,17 @@ sub paintHeroActions()
     buttons = ["watch", "info", "next"]
     for i = 0 to 2
         fill = m.top.findNode(buttons[i] + "Fill")
-        label = m.top.findNode(buttons[i] + "Label")
+        icon = m.top.findNode(buttons[i] + "Icon")
         fill.visible = i < 2 or m.homeSlides.Count() > 1
-        label.visible = fill.visible
-        fill.color = "0x39314CF5"
-        label.color = "0xF6F3FFFF"
-        if i = 0 then fill.color = "0x7437CAFF"
+        icon.visible = fill.visible
+        fill.blendColor = "0x393347F5"
+        icon.blendColor = "0xFFFFFFFF"
+        if i = 0 then fill.blendColor = "0x7032C5FF"
         if m.heroActions.HasFocus() and i = m.heroButton
-            fill.color = "0xFFFFFFFF"
-            label.color = "0x151020FF"
+            fill.blendColor = "0xFFFFFFFF"
+            icon.blendColor = "0x151020FF"
         end if
+        if i < 2 then m.top.findNode(buttons[i] + "Label").color = icon.blendColor
     end for
 end sub
 
@@ -240,6 +241,7 @@ function homeHasItems(rows as Object) as Boolean
 end function
 
 sub showHomeSurface()
+    m.displayedCatalog = invalid
     showLibraryChrome()
     showLiveSurface()
     m.top.findNode("settingsPanel").visible = false
@@ -248,14 +250,16 @@ sub showHomeSurface()
     m.top.findNode("categoryTitle").visible = false
     m.categories.visible = false
     m.top.findNode("catalogTitle").visible = false
+    m.top.findNode("catalogFilter").visible = false
     m.top.findNode("pageInfo").visible = false
     m.pagingActions.visible = false
-    m.top.findNode("catalogStatus").translation = [251, 675]
-    m.top.findNode("catalogStatus").width = 967
+    m.top.findNode("catalogStatus").translation = [117, 328]
+    m.top.findNode("catalogStatus").width = 828
     m.top.findNode("detailPane").visible = false
     m.channelList.visible = false
     m.grid.visible = false
-    m.top.findNode("sectionHint").text = "Início"
+    m.top.findNode("sectionHint").text = ""
+    syncNavigation()
 end sub
 
 sub clearHomeDetail()
@@ -342,7 +346,7 @@ sub renderHome()
     else if not homeHasItems(m.homeRows)
         setNotice("Nenhum título disponível nesta conta.")
     else if not m.mediaAgent.confirmed
-        setNotice("Capas: sessão não confirmada.")
+        setNotice("Não foi possível confirmar o acesso às capas.")
     else
         setNotice("")
     end if

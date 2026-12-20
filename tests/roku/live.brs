@@ -7,6 +7,7 @@ function stepTest(phase as Integer) as Boolean
     m.video.UnobserveField("state")
     m.video = {visible:false,state:"stopped",control:"stop",position:0,duration:0,errorCode:0,errorInfo:invalid,content:invalid,setHttpAgent:fakeVideoAgent,setFocus:fakeVideoFocus}
     cached = m.home
+    if not testCatalogRecovery(cached) then return false
     channels = [{id:"52345678-1234-1234-1234-123456789012",kind:"live",title:"Canal HLS"},{id:"62345678-1234-1234-1234-123456789012",kind:"live",title:"Canal MP4"}]
     catalog = {status:200,data:{items:channels,state:"ready",total:2,groups:[]}}
     stream = "/api/provider/streams/72345678-1234-1234-1234-123456789012"
@@ -16,6 +17,7 @@ function stepTest(phase as Integer) as Boolean
     chooseNavigation(1)
     finishLiveTestRequest(catalog)
     if not liveMode() or m.catalogItems.Count() <> 2 then return false
+    if not testRetryCancellation(channels[0], hls, stopped) then return false
     queueLiveChannel(channels[0])
     finishLiveTestRequest(hls)
     if not m.video.visible or not m.liveInline or m.format <> "hls" or m.stopPath <> stream+"/stop" then return false
@@ -63,6 +65,8 @@ function stepTest(phase as Integer) as Boolean
     finishLiveTestRequest(mp4)
     playbackFailure("player")
     if m.video.visible or m.pendingLive <> invalid or m.liveReconnects <> 1 or m.busy then return false
+    if not m.playbackAlert.visible or not onKeyEvent("back", true) then return false
+    if m.playbackAlert.visible or not m.channelList.HasFocus() then return false
 
     ' Search accepts the text only after the HLS stop completes.
     queueLiveChannel(channels[0])
@@ -121,13 +125,77 @@ function stepTest(phase as Integer) as Boolean
         finishLiveTestRequest(stopped)
     end if
     if m.video.visible or m.stopPath <> "" or m.pendingLive <> invalid or m.pendingLink <> invalid then return false
+    if not m.playbackAlert.visible or not onKeyEvent("back", true) then return false
+    if m.playbackAlert.visible or m.busy then return false
     m.pendingLive = channels[0]
     m.pendingLink = {home:true}
     completeLiveStop({status:503})
     if m.pendingLive <> invalid or m.pendingLink <> invalid or m.busy then return false
+    if not testEarlyFinish(cached, hls, stopped) then return false
     if not testVodBookmarks(cached) then return false
     print "ROKU_LIVE_FLOW_OK"
     return true
+end function
+
+function testCatalogRecovery(cached as Object) as Boolean
+    chooseNavigation(2)
+    finishLiveTestRequest({status:503})
+    if not homeMode() or m.currentNav <> 0 or not m.top.findNode("homePanel").visible then return false
+    chooseNavigation(2)
+    finishLiveTestRequest({status:200,data:{items:cached.movies,state:"ready",total:1,groups:["Aventura"]}})
+    if not m.grid.visible or not m.catalogFilter.visible or not m.grid.HasFocus() then return false
+    showCatalogFilter()
+    if m.grid.visible or not m.filterOpen or not m.categories.HasFocus() then return false
+    if not libraryKey("back") or m.filterOpen or not m.grid.visible then return false
+    chooseNavigation(1)
+    finishLiveTestRequest({status:503})
+    if m.currentNav <> 2 or m.kind <> "movies" or liveMode() then return false
+    if not m.grid.visible or not m.grid.HasFocus() or m.selected.id <> cached.movies[0].id then return false
+    return not m.busy
+end function
+
+function testRetryCancellation(channel as Object, hls as Object, stopped as Object) as Boolean
+    queueLiveChannel(channel)
+    finishLiveTestRequest(hls)
+    m.video.state = "error"
+    m.video.errorInfo = {category:"http",errcode:2}
+    m.video.errorCode = 2
+    videoState()
+    if m.busy or m.video.visible or not m.videoLoader.visible or not m.triedVideoJar then return false
+    if m.retrySource = invalid or m.retrySource.url <> hls.data.url or m.stopPath <> hls.data.stop then return false
+    if scheduleVideoRetry({category:"http",code:2}) then return false
+    if not onKeyEvent("back", true) or m.retrySource <> invalid or m.videoLoader.visible then return false
+    if not m.busy or m.operation <> "provider-stop" or m.task.stopPath <> hls.data.stop then return false
+    finishLiveTestRequest(stopped)
+    ' A timer fire queued before Back must not restart the closed stream.
+    retryVideoSource()
+    m.video.state = "stopped"
+    m.video.errorCode = 0
+    m.video.errorInfo = invalid
+    return not m.busy and not m.video.visible and not m.playbackAlert.visible and m.stopPath = ""
+end function
+
+function testEarlyFinish(cached as Object, hls as Object, stopped as Object) as Boolean
+    openHome()
+    finishLiveTestRequest({status:200,data:cached})
+    title = cached.movies[0]
+    playItem(title)
+    finishLiveTestRequest(hls)
+    m.video.state = "finished"
+    videoState()
+    if m.started or m.video.visible or m.videoLoader.visible or m.retrySource <> invalid then return false
+    if not m.busy or m.operation <> "provider-stop" or m.task.stopPath <> hls.data.stop then return false
+    if not m.playbackAlert.visible or m.retryTitle = invalid or m.retryTitle.id <> title.id then return false
+    if Instr(1,m.top.findNode("alertBody").text,"terminou") = 0 then return false
+    if not onKeyEvent("OK", true) or not m.playbackAlert.visible or m.operation <> "provider-stop" then return false
+    finishLiveTestRequest(stopped)
+    if not onKeyEvent("OK", true) or m.playbackAlert.visible or m.operation <> "provider-play" then return false
+    if not m.busy or m.playingItem.id <> title.id then return false
+    finishLiveTestRequest({status:404})
+    if not m.playbackAlert.visible or m.retryTitle <> invalid or m.busy then return false
+    if not onKeyEvent("OK", true) or m.playbackAlert.visible or m.busy then return false
+    m.video.state = "stopped"
+    return not m.video.visible and not m.videoLoader.visible
 end function
 
 function testVodBookmarks(cached as Object) as Boolean
@@ -141,9 +209,11 @@ function testVodBookmarks(cached as Object) as Boolean
     if validPlaybackTime(invalid) or validPlaybackTime("95") or validPlaybackTime(-1) then return false
 
     ' An HTTP denial must not trigger another media request or a conversion.
-    m.video.errorInfo = {category:"http",errcode:403}
+    m.video.errorInfo = {category:"http",errcode:2,httpStatusCode:403}
     playbackFailure()
-    if m.video.visible or m.busy or m.converted then return false
+    if m.video.visible or m.busy or m.converted or m.retrySource <> invalid or m.retryTitle <> invalid then return false
+    if not m.playbackAlert.visible or not onKeyEvent("play", true) then return false
+    if m.playbackAlert.visible or m.busy then return false
     m.video.errorInfo = invalid
     playItem(item)
     finishLiveTestRequest(media)

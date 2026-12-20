@@ -1,5 +1,10 @@
 sub providerInit(prompt = true as Boolean)
     stopLiveMonitoring()
+    dismissPlaybackAlert()
+    m.retryVideoTimer.control = "stop"
+    m.retrySource = invalid
+    m.videoSource = invalid
+    m.top.findNode("catalogFilter").visible = false
     hideNextHint()
     m.upNextClock.control = "stop"
     cancelDetails()
@@ -48,6 +53,7 @@ sub providerInit(prompt = true as Boolean)
     m.attempt = ""
     m.parentPage = invalid
     m.home = invalid
+    m.displayedCatalog = invalid
     m.homeRows = []
     m.homeRowKeys = []
     m.homeSlides = []
@@ -76,6 +82,7 @@ sub providerInit(prompt = true as Boolean)
     m.saveEnabled = false
     m.top.findNode("entryArt").visible = true
     m.top.findNode("library").visible = false
+    m.currentNav = 0
     m.nav.jumpToItem = 0
     m.headerSearch.visible = false
     m.settingsOpen = false

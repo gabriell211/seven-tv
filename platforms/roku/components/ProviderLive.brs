@@ -31,15 +31,12 @@ sub showLiveSurface()
     active = liveMode()
     m.top.findNode("livePreview").visible = active
     m.livePanel.visible = active and not m.liveFullscreen
-    m.channelList.translation = [458, 195]
-    m.channelList.itemSize = [468, 42]
-    m.channelList.numRows = 8
-    m.top.findNode("catalogTitle").width = 470
-    m.top.findNode("catalogStatus").width = 470
     for each id in ["detailArt", "detailTitle", "detailCategory", "detailSynopsis", "detailActions"]
         m.top.findNode(id).visible = not active
     end for
     if active
+        m.channelList.translation = [458, 195]
+        m.channelList.numRows = 8
         m.channelList.itemSize = [275, 42]
         m.top.findNode("catalogTitle").width = 278
         m.top.findNode("catalogStatus").width = 278
@@ -151,6 +148,8 @@ end sub
 sub expireLiveSession()
     stopLiveMonitoring()
     m.videoDeadline.control = "stop"
+    m.retryVideoTimer.control = "stop"
+    m.retrySource = invalid
     m.progressTimer.control = "stop"
     hideNextHint()
     clearLiveTransitions()
@@ -174,7 +173,7 @@ sub reconnectLive(manual = false as Boolean, failure = "" as String)
         endPlayback(false)
         message = "A transmissão foi interrompida. Escolha o canal para tentar novamente."
         if failure <> "" then message = failure
-        setNotice(message)
+        showPlaybackAlert(message)
         m.top.findNode("liveState").text = message
         return
     end if

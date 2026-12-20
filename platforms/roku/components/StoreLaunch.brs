@@ -42,11 +42,13 @@ sub receiveLaunch()
     launchData = m.top.launchRequest
     if launchData = invalid then return
     if not launchData.DoesExist("contentId") and not launchData.DoesExist("mediaType") then return
+    dismissPlaybackAlert()
     clearLiveTransitions()
     m.pendingLink = parseLaunch(launchData)
     if m.pendingLink = invalid
         m.pendingLink = {home:true}
     end if
+    if m.retrySource <> invalid then cancelVideoRetry()
     if m.busy and (m.operation = "provider-play" or m.operation = "provider-compat" or m.playFirst) then m.cancelPlay = true
     dispatchLaunch()
 end sub

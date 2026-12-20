@@ -6,6 +6,10 @@ sub init()
     m.status = m.top.findNode("status")
     m.video = m.top.findNode("video")
     initVideoLoader()
+    m.playbackAlert = m.top.findNode("playbackAlert")
+    m.retryVideoTimer = m.top.findNode("retryVideoTimer")
+    m.retryVideoTimer.ObserveField("fire", "retryVideoSource")
+    m.retrySource = invalid
     m.nextHint = m.top.findNode("nextHint")
     m.upNextClock = m.top.findNode("upNextClock")
     m.upNextClock.ObserveField("fire", "updateUpNext")
@@ -110,7 +114,7 @@ end sub
 
 sub poll()
     if m.retry <> ""
-        if m.busy or m.video.visible or m.top.dialog <> invalid or m.expanded
+        if m.busy or m.video.visible or m.top.dialog <> invalid or m.expanded or m.playbackAlert.visible or m.retrySource <> invalid
             m.timer.control = "start"
             return
         end if
@@ -327,7 +331,8 @@ end sub
 
 sub videoState()
     if not m.video.visible then return
-    showVideoLoader(m.video.state = "buffering")
+    if m.video.state = "buffering" then showVideoLoader(true)
+    if m.video.state = "playing" or m.video.state = "paused" then showVideoLoader(false)
     if m.provider
         providerVideoState()
     else if m.video.state = "finished" or m.video.state = "error"
@@ -351,6 +356,11 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
     if key = "down" and not press then m.nextHeld = false
     if not press then return false
     if key = "down" and m.nextHeld then return true
+    if m.provider and m.playbackAlert.visible then return playbackAlertKey(key)
+    if m.provider and m.retrySource <> invalid
+        if key = "back" then cancelVideoRetry()
+        return true
+    end if
     if m.video.visible
         if m.provider and m.liveInline
             if m.liveFullscreen

@@ -9,6 +9,7 @@ if not origin:
     raise ValueError('Set SEVEN_TV_SITE_URL to the HTTPS origin for the Roku package')
 source = root/'platforms'/'roku'
 files = [Path('manifest'), Path('config.json'), Path('icon.png'), Path('subscription-qr.png'), Path('loader.png'), Path('hero-shade.png'), Path('card-shade.png')]
+files.extend(p.relative_to(source) for p in sorted((source/'ui').glob('*.png')))
 for folder in ('components', 'source'):
     for item in sorted((source/folder).iterdir()):
         if item.is_file() and item.suffix in ('.brs', '.xml'):

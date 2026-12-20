@@ -14,20 +14,27 @@ with ZipFile(root / 'dist/seven-tv-roku-store-test.zip') as app:
     assert 'source/main.brs' in app.namelist()
     assert json.loads(app.read('config.json'))['store'] is True
     manifest = dict(row.split('=',1) for row in app.read('manifest').decode().splitlines())
-    assert manifest['major_version'] == '0' and manifest['minor_version'] == '5' and manifest['build_version'] == '6'
+    assert manifest['major_version'] == '0' and manifest['minor_version'] == '5' and manifest['build_version'] == '7'
     assert 'components/ProviderHome.brs' in app.namelist()
     assert 'components/HomeCard.xml' in app.namelist()
     assert b'itemComponentName="HomeCard"' in app.read('components/SevenScene.xml')
     assert 'components/ProviderLive.brs' in app.namelist()
+    assert 'components/PlaybackSupport.brs' in app.namelist()
+    for name in ('cinema-shade', 'action', 'card-frame', 'card-mask', 'card-focus'):
+        assert app.read(f'ui/{name}.png').startswith(b'\x89PNG\r\n\x1a\n')
     assert 'components/Presentation.brs' in app.namelist()
     for filename in ('hero-shade.png', 'card-shade.png', 'icon.png'):
         assert app.read(filename).startswith(b'\x89PNG\r\n\x1a\n')
     assert 'loader.png' in app.namelist() and 'icon.png' in app.namelist()
     scene = ET.fromstring(app.read('components/SevenScene.xml'))
     nodes = {node.get('id'): node.tag for node in scene.iter() if node.get('id')}
+    for index in range(9):
+        assert nodes.get(f'navIcon{index}') == 'Poster'
+    assert scene.find(".//*[@id='posterGrid']").get('numColumns') == '6'
     for name, tag in [('nav', 'LabelList'), ('homeHero', 'Group'), ('homeList', 'RowList'),
                       ('settingsPanel', 'Group'), ('channelList', 'LabelList'), ('video', 'Video'),
                       ('livePanel', 'Group'), ('liveNow', 'Label'), ('liveNext', 'Label'),
+                      ('catalogFilter', 'LabelList'), ('playbackAlert', 'Group'), ('retryVideoTimer', 'Timer'),
                       ('detailPane', 'Group'), ('heroActions', 'Group'), ('heroDelay', 'Timer'),
                       ('heroFade', 'Animation'), ('nextEpisodeName', 'Label'), ('upNextClock', 'Timer')]:
         assert nodes.get(name) == tag, name

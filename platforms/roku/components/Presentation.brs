@@ -76,48 +76,42 @@ end function
 
 sub layoutDetails(expanded as Boolean)
     pane = m.top.findNode("detailPane")
+    m.expanded = expanded
+    pane.visible = expanded
+    if not expanded then return
     art = m.top.findNode("detailArt")
     title = m.top.findNode("detailTitle")
     meta = m.top.findNode("detailCategory")
     synopsis = m.top.findNode("detailSynopsis")
-    m.expanded = expanded
-    if expanded
-        pane.translation = [250, 94]
-        m.top.findNode("detailBackdrop").width = 970
-        art.translation = [596, 31]
-        art.width = 344
-        art.height = 504
-        title.translation = [32, 28]
-        title.width = 530
-        title.height = 84
-        title.font = "font:LargeBoldSystemFont"
-        meta.translation = [32, 120]
-        meta.width = 532
-        synopsis.translation = [32, 166]
-        synopsis.width = 532
-        synopsis.height = 140
-        m.detailActions.translation = [32, 322]
-        m.detailActions.itemSize = [504, 50]
-        m.top.findNode("homePanel").visible = false
-        pane.visible = true
-    else
-        pane.translation = [942, 104]
-        m.top.findNode("detailBackdrop").width = 296
-        art.translation = [12, 16]
-        art.width = 272
-        art.height = 157
-        title.translation = [16, 180]
-        title.width = 264
-        title.height = 62
-        title.font = "font:SmallBoldSystemFont"
-        meta.translation = [16, 246]
-        meta.width = 264
-        synopsis.translation = [16, 284]
-        synopsis.width = 264
-        synopsis.height = 98
-        m.detailActions.translation = [16, 391]
-        m.detailActions.itemSize = [264, 40]
-        pane.visible = not homeMode() and not liveMode()
+    pane.translation = [250, 94]
+    m.top.findNode("detailBackdrop").width = 970
+    art.translation = [596, 31]
+    art.width = 344
+    art.height = 504
+    title.translation = [32, 28]
+    title.width = 530
+    title.height = 84
+    title.font = "font:LargeBoldSystemFont"
+    meta.translation = [32, 120]
+    meta.width = 532
+    synopsis.translation = [32, 166]
+    synopsis.width = 532
+    synopsis.height = 140
+    m.detailActions.translation = [32, 322]
+    m.detailActions.itemSize = [504, 50]
+    m.top.findNode("homePanel").visible = false
+    if not homeMode()
+        m.grid.visible = false
+        m.channelList.visible = false
+        m.categories.visible = false
+        m.catalogFilter.visible = false
+        m.pagingActions.visible = false
+        for each id in ["categoryPanel","categoryTitle","catalogTitle","pageInfo"]
+            m.top.findNode(id).visible = false
+        end for
+        m.top.findNode("catalogStatus").translation = [251, 666]
+        m.top.findNode("catalogStatus").width = 962
+        m.top.findNode("sectionHint").text = "Voltar ao catálogo"
     end if
 end sub
 
@@ -125,8 +119,19 @@ sub closeHomeDetails()
     if not m.expanded then return
     cancelDetails()
     layoutDetails(false)
-    m.top.findNode("homePanel").visible = true
-    if m.homePreferHero then m.heroActions.SetFocus(true) else m.homeList.SetFocus(true)
+    if homeMode()
+        m.top.findNode("homePanel").visible = true
+        if m.homePreferHero then m.heroActions.SetFocus(true) else m.homeList.SetFocus(true)
+    else
+        layoutCatalog()
+        if m.catalogAsList
+            m.channelList.jumpToItem = m.selectedIndex
+            m.channelList.SetFocus(true)
+        else
+            m.grid.jumpToItem = m.selectedIndex
+            m.grid.SetFocus(true)
+        end if
+    end if
 end sub
 
 sub watchTitle(item as Object)

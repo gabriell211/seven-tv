@@ -23,7 +23,7 @@ sub updateCard()
     m.fallback.text = entry.title
     m.progress.width = 0
     if GetInterface(entry.shortDescriptionLine2, "ifString") <> invalid
-        m.progress.width = Int(177 * Val(entry.shortDescriptionLine2) / 100)
+        m.progress.width = Int(205 * Val(entry.shortDescriptionLine2) / 100)
     end if
     m.track.visible = m.progress.width > 0
     m.art.loadDisplayMode = "scaleToZoom"
@@ -43,6 +43,5 @@ end sub
 
 sub updateCardFocus()
     focused = m.top.rowListHasFocus and m.top.rowFocusPercent >= 0.9 and m.top.focusPercent >= 0.9
-    m.outline.color = "0x30293EFF"
-    if focused then m.outline.color = "0xFFFFFFFF"
+    m.outline.visible = focused
 end sub
