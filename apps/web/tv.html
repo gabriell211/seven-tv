@@ -100,6 +100,16 @@
                 <p id="settings-library">
                   Favoritos, Minha Lista e o progresso de vídeos MP4 ficam salvos na sua conta.
                 </p>
+                <div id="roku-link" hidden>
+                  <button id="roku-connect" type="button" aria-controls="roku-result">
+                    Conectar Roku
+                  </button>
+                  <div id="roku-result" role="status" aria-atomic="true">
+                    <p id="roku-message" hidden></p>
+                    <h2 id="roku-code" hidden></h2>
+                  </div>
+                  <p id="roku-countdown" role="timer" hidden></p>
+                </div>
                 <button id="settings-logout" type="button" class="quiet">Sair da conta</button>
               </article>
             </div>
@@ -464,5 +474,6 @@
     <script src="tv-session.js"></script>
     <script src="tv.js"></script>
     <script src="tv-navigation.js"></script>
+    <script src="roku-link.js"></script>
   </body>
 </html>

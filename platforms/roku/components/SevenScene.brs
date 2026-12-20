@@ -72,7 +72,10 @@ sub startRequest(operation as String)
     m.task.secret = m.secret
     m.task.token = m.token
     if m.provider
-        if operation = "provider-login"
+        if operation = "provider-link"
+            m.task.secret = m.rokucode
+            m.rokucode = ""
+        else if operation = "provider-login"
             m.task.username = m.username
             m.task.password = m.password
             m.task.sourceId = m.sourceId
@@ -152,6 +155,7 @@ sub requestFinished()
         if mode = "provider"
             m.provider = true
             m.sources = loginOptions(result.data.providerSources)
+            m.canLinkRoku = result.data.providerRokuLink = true
             providerInit(false)
             m.menu.visible = false
             m.top.findNode("subscriptionContact").visible = false

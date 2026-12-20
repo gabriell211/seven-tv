@@ -54,6 +54,10 @@ sub initLibrary()
 end sub
 
 sub syncNavigation()
+    if not m.top.findNode("library").visible
+        m.top.findNode("searchIcon").visible = false
+        return
+    end if
     expanded = m.nav.HasFocus() or not m.top.findNode("homePanel").visible
     m.top.findNode("navBackdrop").visible = expanded
     home = m.top.findNode("homePanel")

@@ -54,7 +54,7 @@ def build_store(files, origin):
         contact.remove(node)
     payload[scene] = ET.tostring(xml, encoding='utf-8', xml_declaration=True)
     manifest = dict(line.split('=', 1) for line in payload['manifest'].decode().splitlines() if line)
-    manifest.update(major_version='0', minor_version='5', build_version='7',
+    manifest.update(major_version='0', minor_version='5', build_version='8',
                     rsg_version='1.3', supports_input_launch='1', splash_color='#0C0B17',
                     sg_component_libs_required='roku_analytics')
     for key, (filename, width, height) in ART.items():

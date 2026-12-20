@@ -24,6 +24,7 @@ const {paymentCredentials}=require('./payments/infinitepay.cjs');
 const {createOrderStatus}=require('./payments/order-status.cjs');
 const {createWorkerStore}=require('./sigma/worker-store.cjs');
 const {createProviderRuntime}=require('./provider/runtime.cjs');
+const {createRokuLinkHandler}=require('./provider/roku-link.cjs');
 const origin=process.env.SEVEN_TV_SITE_URL;
 if(!origin||!process.env.DATABASE_URL)throw Error('Configure site origin and database');
 const pool=new Pool({connectionString:process.env.DATABASE_URL,max:10,connectionTimeoutMillis:5000,statement_timeout:10000});
@@ -31,17 +32,19 @@ const payments=process.env.INFINITEPAY_API_KEY_FILE?createPaymentService({orders
 // New paid checkouts require an explicit gate and a recently verified worker.
 const workerHealth=createWorkerStore(pool);
 let handler,provider;
+const rokuLink=createRokuLinkHandler({pool,origin});
 const handlerOptions=({origin,accounts:createAccounts(pool),sessions:createSessions(pool),payments,orderStatus:createOrderStatus(pool),admin:createAdminReadModel(pool),catalog:createCatalog(pool),playback:createPlaybackStore(pool),tracks:createTrackStore(pool),live:createLiveStore(pool),library:createLibraryStore(pool),parental:createParental(pool),profiles:createProfiles(pool),devices:createDevices(pool),pairing:createPairing(pool),checkoutReady:()=>process.env.SEVEN_TV_CHECKOUT_ENABLED==='true'?workerHealth.ready():false,logger:message=>console.error(message)});
 const web=path.resolve(__dirname,'../apps/web');
-const allowed=new Set(['index.html','acesso.html','tv.html','tv.js','tv-library.js','vod-buffer.js','vod-progress.js','home.js','seven-logo.svg','water.svg','video-loader.css','tv.css','hls.min.js','assinar.html','assinatura.html','order-status.js','pagamento-retorno.html','app.js','catalog.js','style.css','access.js','tv-session.js','access.css','subscription.js','subscription.css','subscription-qr.svg','admin.html','admin.css','admin.js','biblioteca.html','library.js','player.html','player.js','player.css','live.html','live.js','series.html','series.js','parental.html','parental.js','profiles.html','profiles.js','devices.html','devices.js','tv-navigation.js','ativar.html','ativar.js']);
+const allowed=new Set(['index.html','acesso.html','tv.html','tv.js','roku-link.js','tv-library.js','vod-buffer.js','vod-progress.js','home.js','seven-logo.svg','water.svg','video-loader.css','tv.css','hls.min.js','assinar.html','assinatura.html','order-status.js','pagamento-retorno.html','app.js','catalog.js','style.css','access.js','tv-session.js','access.css','subscription.js','subscription.css','subscription-qr.svg','admin.html','admin.css','admin.js','biblioteca.html','library.js','player.html','player.js','player.css','live.html','live.js','series.html','series.js','parental.html','parental.js','profiles.html','profiles.js','devices.html','devices.js','tv-navigation.js','ativar.html','ativar.js']);
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 const server=http.createServer(async(req,res)=>{
   let pathname;try{pathname=new URL(req.url,origin).pathname}catch{res.writeHead(400);return res.end()}
   if(pathname.startsWith('/api/provider/')){
+    if(provider&&pathname.startsWith('/api/provider/roku/'))return rokuLink(req,res,pathname);
     if(provider)return provider.handle(req,res);
     res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({error:'Acesso por servidor indisponível.'}));
   }
-  if(pathname==='/api/auth/readiness'&&req.method==='GET'&&provider){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({loginEnabled:true,providerLoginEnabled:true,providerSources:provider.choices}))}
+  if(pathname==='/api/auth/readiness'&&req.method==='GET'&&provider){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({loginEnabled:true,providerLoginEnabled:true,providerRokuLink:true,providerSources:provider.choices}))}
   if(pathname.startsWith('/api/'))return handler(req,res);
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);return res.end()}
   const filename=pathname==='/'?'acesso.html':pathname==='/pagamento-retorno'?'pagamento-retorno.html':pathname.slice(1);

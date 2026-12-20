@@ -58,5 +58,18 @@ sub Main()
     candidate.seriesTitle = "Sul"
     candidate.season = 1
     expect(episodeAfter(current,candidate) = invalid, "no loop")
+    expect(normalizeRokuCode("01234 56789") = "0123456789", "site code spacing")
+    expect(normalizeRokuCode("0123456789") = "0123456789", "keep leading zero")
+    expect(normalizeRokuCode("not-valid!") = "" and normalizeRokuCode(invalid) = "", "reject invalid code")
+    expect(normalizeRokuCode("12345-123456") = "" and normalizeRokuCode("012345678") = "", "wrong code length")
+    expect(Instr(1,providerLoginNotice({status:503},false,true),"código") > 0,"offer site during outage")
+    expect(Instr(1,providerLoginNotice({status:503},false,false),"código") = 0,"older server")
+    expect(Instr(1,providerLoginNotice({status:200},false,true),"sessão") > 0,"missing session")
+    expect(Instr(1,providerLoginNotice({status:429},false,true),"minuto") > 0,"throttle")
+    rawCookie = "__Host-seven_tv_provider=" + token
+    expect(providerCookieFromHeaders([{"Set-Cookie":" name=other"},{"set-cookie":"  "+rawCookie+"; Path=/; Secure"}]) = token,"header spacing")
+    expect(providerCookieFromHeaders([{"Set-Cookie":"x"+rawCookie}]) = "","other cookie")
+    expect(providerCookieFromHeaders([invalid,{"set-cookie":rawCookie+"0"}]) = "","cookie length")
+    expect(providerCookieFromHeaders(invalid) = "" and not validProviderSessionToken(invalid),"no token")
     print "ROKU_PROTOCOL_OK"
 end sub

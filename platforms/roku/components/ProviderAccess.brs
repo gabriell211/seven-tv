@@ -48,6 +48,7 @@ sub providerInit(prompt = true as Boolean)
     m.retry = ""
     m.token = ""
     m.sourceId = ""
+    m.rokucode = ""
     m.season = ""
     m.folderId = ""
     m.attempt = ""
@@ -118,6 +119,7 @@ sub providerInit(prompt = true as Boolean)
     m.top.findNode("subscriptionContact").visible = prompt and not m.storeBuild
     m.heading.text = "Entrar no Seven TV"
     m.description.text = "Selecione a fonte da sua assinatura para continuar."
+    if m.canLinkRoku = true then m.description.text = "No site, abra Configurações e escolha Conectar Roku. Ou entre pela sua fonte de assinatura."
     m.status.text = ""
     if prompt
         providerLoginMenu()
@@ -135,14 +137,21 @@ sub providerAction(content as Object, title as String, action as String)
     m.items.Push({action: action})
 end sub
 
-sub providerLoginMenu()
+sub providerLoginMenu(preferCode = false as Boolean)
     content = CreateObject("roSGNode", "ContentNode")
     m.items = []
+    index = 0
     for each source in m.sources
+        if m.sourceId = source.id then index = m.items.Count()
         providerAction(content, source.label, source.id)
     end for
+    if m.canLinkRoku = true
+        if preferCode then index = m.items.Count()
+        providerAction(content, "Entrar com código do site", "$link")
+    end if
     m.menu.visible = true
     m.menu.content = content
+    m.menu.jumpToItem = index
     m.menu.SetFocus(true)
 end sub
 
@@ -151,7 +160,11 @@ sub providerKeyboard(role as String)
     dialog = CreateObject("roSGNode", "StandardKeyboardDialog")
     dialog.title = "Usuário"
     dialog.buttons = ["Continuar", "Cancelar"]
-    if role = "password"
+    if role = "link"
+        dialog.title = "Digite os 10 números de Conectar Roku"
+        dialog.buttons = ["Conectar", "Cancelar"]
+        dialog.textEditBox.secureMode = true
+    else if role = "password"
         dialog.title = "Senha"
         dialog.textEditBox.secureMode = true
     else if role = "search"
@@ -177,6 +190,10 @@ sub providerKeyboardDone()
         m.password = ""
         return
     end if
+    if m.keyboardRole = "link"
+        submitRokuCode(value)
+        return
+    end if
     if m.keyboardRole <> "search" and value = ""
         m.username = ""
         m.password = ""
@@ -195,6 +212,18 @@ sub providerKeyboardDone()
     end if
 end sub
 
+sub submitRokuCode(value as Dynamic)
+    if m.canLinkRoku <> true or m.busy then return
+    m.rokucode = normalizeRokuCode(value)
+    if m.rokucode = ""
+        m.status.text = "O código deve ter 10 números."
+        providerLoginMenu(true)
+        return
+    end if
+    m.status.text = "Conectando esta Roku..."
+    startRequest("provider-link")
+end sub
+
 sub providerSelect()
     index = m.menu.itemSelected
     if index < 0 or index >= m.items.Count() then return
@@ -202,6 +231,11 @@ sub providerSelect()
         m.timer.control = "stop"
         m.retry = ""
         startRequest("provider-logout")
+        return
+    end if
+    if m.items[index].action = "$link"
+        m.status.text = ""
+        providerKeyboard("link")
         return
     end if
     m.sourceId = m.items[index].action
@@ -240,7 +274,8 @@ sub signedIn(token as String)
 end sub
 
 sub providerResult(result as Object, operation as String)
-    if operation = "provider-logout" or (result.status = 401 and operation <> "provider-login")
+    authenticating = operation = "provider-login" or operation = "provider-link"
+    if operation = "provider-logout" or (result.status = 401 and not authenticating)
         if operation = "provider-logout" then m.pendingLink = invalid
         providerInit()
         return
@@ -254,14 +289,13 @@ sub providerResult(result as Object, operation as String)
             showRecovery("Aguardando conexão. Sua sessão continua salva.")
             retryLater("provider-session")
         end if
-    else if operation = "provider-login"
-        if result.status = 200 and result.data <> invalid and result.data.ok = true and result.token <> ""
+    else if authenticating
+        if result.status = 200 and type(result.data) = "roAssociativeArray" and result.data.ok = true and validProviderSessionToken(result.token)
             signedIn(result.token)
         else
-            m.status.text = "Confira a fonte, o usuário e a senha."
-            if result.status = 429 then m.status.text = "Aguarde um minuto antes de entrar novamente."
-            if result.status <= 0 or result.status >= 500 then m.status.text = "Fonte indisponível. Tente entrar novamente."
-            providerLoginMenu()
+            linking = operation = "provider-link"
+            m.status.text = providerLoginNotice(result, linking, m.canLinkRoku = true)
+            providerLoginMenu(linking or result.status >= 500 or result.status = 429)
         end if
     else if operation = "provider-home" or operation = "provider-catalog" or operation = "provider-episodes" or operation = "provider-state"
         pageResult(operation, result)

@@ -1,8 +1,16 @@
 # Seven TV para a Roku Streaming Store no Brasil
 
-A distribuição pública por assinatura está em preparação. A versão 0.5.7 é um pacote de teste para instalação local. Não a envie à certificação. O canal de desenvolvimento 0.4.8 conserva a opção de pareamento e o material de contato anterior.
+A distribuição pública por assinatura está em preparação. A versão 0.5.8 é um pacote de teste para instalação local. Não a envie à certificação. O canal de desenvolvimento 0.4.9 conserva a opção de pareamento e o material de contato anterior.
 
 O canal usa BrightScript e SceneGraph para navegação e reprodução no Roku OS. O ZIP inclui as telas nativas e os elementos visuais. A API HTTPS fornece dados, sessão e mídia. A instalação local usa o navegador de outro dispositivo conectado à mesma rede da Roku em modo de desenvolvedor. Mantenha o arquivo ZIP compactado.
+
+## Entrar pela conta aberta no site
+
+No site, abra Configurações, procure Sua conta e selecione Conectar Roku. Na TV, use Entrar com código do site e digite os dez números, inclusive zeros à esquerda. O código vale por até três minutos, serve uma única vez e é substituído quando outro é gerado. Mantenha o site conectado até terminar. O código deve ser digitado apenas na própria TV.
+
+A Roku recebe uma sessão própria com o mesmo vencimento da sessão de origem. O vínculo usa a biblioteca da conta existente e não consulta a fonte de assinatura novamente. Depois do vínculo, saia pela própria TV para encerrar essa sessão. Se o servidor não anunciar suporte a essa opção, a TV mantém a entrada por fonte, usuário e senha. Um reinício do serviço invalida códigos ainda pendentes.
+
+## Catálogo e reprodução
 
 A tela Início mostra a arte em destaque e até quatro fileiras com cinco cartões visíveis por vez. O menu lateral se recolhe quando o foco volta ao destaque ou aos cartões. Avançar e Retroceder mudam o destaque. As setas também permitem selecionar Mais detalhes e o próximo destaque. Ao descer, a faixa superior acompanha o cartão em foco. O app aguarda 140 ms antes de solicitar a capa durante a rolagem. Cartões sem imagem conservam o título. OK abre os detalhes, Play inicia o conteúdo e Voltar recupera a seleção. A tela conserva o catálogo da sessão em falhas temporárias.
 
