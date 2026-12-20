@@ -139,6 +139,7 @@
                 <Poster id="loaderFrames" uri="pkg:/loader.png" width="768" height="576"/>
             </Group>
         </Group>
+        <Poster id="errorArt" width="1280" height="720" visible="false" loadDisplayMode="scaleToFit"/>
         <Group id="nextHint" visible="false" translation="[767,59]">
             <Rectangle width="446" height="94" color="0x161224F5"/>
             <Rectangle width="5" height="94" color="0xBC82FFFF"/>

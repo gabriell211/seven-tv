@@ -26,6 +26,8 @@ with ZipFile(root / 'dist/seven-tv-roku-store-test.zip') as app:
     for filename in ('hero-shade.png', 'card-shade.png', 'icon.png'):
         assert app.read(filename).startswith(b'\x89PNG\r\n\x1a\n')
     assert 'loader.png' in app.namelist() and 'icon.png' in app.namelist()
+    for kind in ('network', 'channel', 'movie', 'episode'):
+        assert app.read(f'images/error-{kind}.jpg').startswith(b'\xff\xd8\xff')
     scene = ET.fromstring(app.read('components/SevenScene.xml'))
     nodes = {node.get('id'): node.tag for node in scene.iter() if node.get('id')}
     for index in range(9):

@@ -189,12 +189,14 @@ end sub
 
 sub pageResult(operation as String, result as Object)
     data = result.data
+    if result.status = 200 then hideErrorArt()
     if result.status <> 200 or type(data) <> "roAssociativeArray"
         if operation = "provider-state"
             retryLater(operation)
             return
         end if
         m.playFirst = false
+        if result.status <= 0 then showErrorArt("network", operation)
         if result.status = 422 and m.cursor <> ""
             resetPaging()
             loadPage()

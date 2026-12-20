@@ -137,7 +137,11 @@ final class Cinema implements Player.Listener {
         }
     }
 
-    @Override public void onPlayerError(PlaybackException error) { finish("error"); }
+    @Override public void onPlayerError(PlaybackException error) {
+        int code = error.errorCode;
+        finish(code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ? "network" : "error");
+    }
 
     void finish(String type) {
         if (closed) return;

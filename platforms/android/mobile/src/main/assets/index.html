@@ -20,7 +20,7 @@
     <section id="boot" class="center">
       <div class="video-loader" role="status" aria-label="Conectando"></div>
       <div id="offline" hidden>
-        <img src="seven-logo.svg" alt="Seven TV" width="54" />
+        <img src="seven-logo.svg" alt="Seven TV" width="54" /><img class="error-art" id="offline-art" src="error-network.jpg" alt="Rede indisponível" hidden />
         <h1>Sem conexão</h1>
         <p>Confira sua internet e tente abrir o Seven TV novamente.</p>
         <button class="primary" id="retry">Tentar novamente</button>
@@ -111,6 +111,7 @@
       <button class="icon close" data-icon="back" aria-label="Voltar"></button>
       <div class="video-loader" role="status" aria-label="Preparando vídeo"></div>
       <div id="failure" hidden>
+        <img id="failure-art" class="error-art" alt="" hidden />
         <h2>Não foi possível reproduzir</h2>
         <p></p>
         <button class="primary">Tentar novamente</button>

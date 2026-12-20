@@ -114,10 +114,11 @@ public final class MobileActivity extends Activity {
                         || url.equals(SITE + "/api/auth/readiness"))) return null;
                 if (url.startsWith(ROOT) && request.getMethod().equals("GET")) {
                     String name = url.substring(ROOT.length());
-                    if (name.matches("[a-z0-9-]+\\.(js|css|svg)") || name.equals("index.html")) {
+                    if (name.matches("[a-z0-9-]+\\.(js|css|svg)") || name.matches("error-(network|channel|movie|episode)\\.jpg") || name.equals("index.html")) {
                         String mime = name.endsWith(".js") ? "application/javascript"
                             : name.endsWith(".css") ? "text/css"
-                            : name.endsWith(".svg") ? "image/svg+xml" : "text/html";
+                            : name.endsWith(".svg") ? "image/svg+xml"
+                            : name.endsWith(".jpg") ? "image/jpeg" : "text/html";
                         try {
                             return new WebResourceResponse(mime, "UTF-8", 200, "OK",
                                 Collections.singletonMap("Cache-Control", "no-store"), getAssets().open(name));

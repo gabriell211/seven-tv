@@ -10,6 +10,7 @@ if not origin:
 source = root/'platforms'/'roku'
 files = [Path('manifest'), Path('config.json'), Path('icon.png'), Path('subscription-qr.png'), Path('loader.png'), Path('hero-shade.png'), Path('card-shade.png')]
 files.extend(p.relative_to(source) for p in sorted((source/'ui').glob('*.png')))
+files.extend(Path('images') / ('error-' + name + '.jpg') for name in ('network', 'channel', 'movie', 'episode'))
 for folder in ('components', 'source'):
     for item in sorted((source/folder).iterdir()):
         if item.is_file() and item.suffix in ('.brs', '.xml'):

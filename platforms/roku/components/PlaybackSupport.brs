@@ -86,6 +86,7 @@ function nativeHttpStatus(info as Dynamic) as Integer
 end function
 
 sub dismissPlaybackAlert()
+    hideErrorArt()
     m.playbackAlert.visible = false
     m.top.findNode("catalogStatus").visible = true
     m.retryTitle = invalid

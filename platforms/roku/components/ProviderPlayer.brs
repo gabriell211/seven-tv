@@ -6,6 +6,7 @@ sub playItem(item as Object, fromStart = false as Boolean, reconnect = false as 
         return
     end if
     dismissPlaybackAlert()
+    hideErrorArt()
     m.videoSource = invalid
     m.triedVideoJar = reconnect
     stopLiveMonitoring()
@@ -55,6 +56,13 @@ sub playbackResult(result as Object, compatibility as Boolean)
         if m.liveInline then m.top.findNode("liveState").text = message
         focusCatalog()
         showPlaybackAlert(message, canRetry)
+        restricted = result.status = 401 or result.status = 403 or result.status = 404 or result.status = 410 or result.status = 429
+        if type(data) = "roAssociativeArray"
+            if data.code = "provider_denied" or data.code = "play_busy" then restricted = true
+        end if
+        if not restricted
+            if result.status <= 0 then showErrorArt("network") else showErrorArt(m.playingItem.kind)
+        end if
         return
     end if
     m.videoSource = data
@@ -127,6 +135,7 @@ sub providerVideoState()
     state = m.video.state
     if state <> "playing" then m.upNextClock.control = "stop"
     if state = "playing"
+        hideErrorArt()
         m.videoAuthReady = true
         if m.liveInline
             startLiveMonitoring()
@@ -236,6 +245,7 @@ sub playbackFailure(reason = "player" as String)
     end if
     endPlayback(false)
     showPlaybackAlert(failure.message, not blocked)
+    if not blocked then showErrorArt(m.playingItem.kind)
     if liveMode() then m.top.findNode("liveState").text = failure.message
 end sub
 

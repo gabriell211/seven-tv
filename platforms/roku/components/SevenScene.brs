@@ -5,6 +5,8 @@ sub init()
     m.description = m.top.findNode("description")
     m.status = m.top.findNode("status")
     m.video = m.top.findNode("video")
+    m.errorArt = m.top.findNode("errorArt")
+    m.errorRetry = ""
     initVideoLoader()
     m.playbackAlert = m.top.findNode("playbackAlert")
     m.retryVideoTimer = m.top.findNode("retryVideoTimer")
@@ -50,6 +52,29 @@ sub init()
     m.menu.visible = false
     m.top.SetFocus(true)
     startRequest("readiness")
+end sub
+
+sub showErrorArt(kind as String, retry = "" as String)
+    m.errorRetry = retry
+    if kind = "network" then m.errorArt.uri = "pkg:/images/error-network.jpg"
+    if kind = "live" then m.errorArt.uri = "pkg:/images/error-channel.jpg"
+    if kind = "movies" then m.errorArt.uri = "pkg:/images/error-movie.jpg"
+    if kind = "series" then m.errorArt.uri = "pkg:/images/error-episode.jpg"
+    if m.liveInline = true and kind = "live" and not m.liveFullscreen
+        m.errorArt.translation = [750, 195]
+        m.errorArt.width = 475
+        m.errorArt.height = 267
+    else
+        m.errorArt.translation = [0, 0]
+        m.errorArt.width = 1280
+        m.errorArt.height = 720
+    end if
+    m.errorArt.visible = true
+end sub
+
+sub hideErrorArt()
+    m.errorArt.visible = false
+    m.errorRetry = ""
 end sub
 
 sub showActions()
@@ -145,12 +170,14 @@ sub requestFinished()
     m.task = invalid
     if operation = "readiness"
         mode = readyMode(result)
+        if result.status <= 0 then showErrorArt("network", "readiness")
         if mode = "retry" or (m.storeBuild and mode <> "provider")
             m.status.text = "Sem conexão. Vamos tentar novamente."
             retryLater("readiness")
             return
         end if
         m.ready = true
+        hideErrorArt()
         m.status.text = ""
         if mode = "provider"
             m.provider = true
@@ -219,6 +246,8 @@ sub requestFinished()
         end if
         m.timer.control = "start"
     else if operation = "catalog"
+        if result.status <= 0 then showErrorArt("network", "catalog")
+        if result.status = 200 then hideErrorArt()
         if result.status = 200 and result.data <> invalid
             showCatalog(result.data)
         else
@@ -281,6 +310,8 @@ sub selectItem()
         content.url = m.origin + "/api/playback/" + entry.id + "/media"
         content.streamFormat = "mp4"
     end if
+    m.legacyKind = entry.kind
+    hideErrorArt()
     content.title = entry.title
     content.HttpCertificatesFile = "common:/certs/ca-bundle.crt"
     content.HttpCookies = ["dom=" + Mid(m.origin, 9) + ";path=/;name=__Host-seven_tv;val=" + m.token + ";"]
@@ -340,7 +371,9 @@ sub videoState()
     if m.provider
         providerVideoState()
     else if m.video.state = "finished" or m.video.state = "error"
+        state = m.video.state
         stopVideo()
+        if state = "error" then showErrorArt(m.legacyKind)
     end if
 end sub
 
@@ -358,6 +391,19 @@ end sub
 
 function onKeyEvent(key as String, press as Boolean) as Boolean
     if key = "down" and not press then m.nextHeld = false
+    if m.errorArt.visible and press and not m.playbackAlert.visible
+        if key = "back"
+            hideErrorArt()
+            if m.provider then focusCatalog() else m.menu.SetFocus(true)
+            return true
+        end if
+        if LCase(key) = "ok" and m.errorRetry <> ""
+            action = m.errorRetry
+            hideErrorArt()
+            if not m.busy then startRequest(action)
+            return true
+        end if
+    end if
     if not press then return false
     if key = "down" and m.nextHeld then return true
     if m.provider and m.playbackAlert.visible then return playbackAlertKey(key)

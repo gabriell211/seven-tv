@@ -59,6 +59,7 @@
     'vod-list',
     'video-stage',
     'video-loader',
+    'playback-error-art',
     'live-controls',
     'live-stop',
     'live-mute',
@@ -780,6 +781,7 @@
       playbackRequest = null;
     }
     showVideoLoader(false);
+    showPlaybackArt(null);
     if (playProgress) lastSave = playProgress.close();
     playProgress = null;
     playingItem = null;
@@ -876,6 +878,34 @@
     if (Object.prototype.hasOwnProperty.call(messages, error.message)) return messages[error.message];
     return 'Não foi possível iniciar este conteúdo. Confira sua conexão ou tente novamente.';
   }
+  var errorArt = {
+    network: '/error-network.jpg',
+    live: '/error-channel.jpg',
+    movies: '/error-movie.jpg',
+    series: '/error-episode.jpg',
+  };
+  function showPlaybackArt(kind) {
+    var art = nodes['playback-error-art'];
+    art.hidden = !kind || !errorArt[kind];
+    nodes['player-status'].hidden = !art.hidden;
+    if (!art.hidden) {
+      art.src = errorArt[kind];
+      art.alt = kind === 'network' ? 'Rede indisponível' :
+        kind === 'live' ? 'Canal indisponível' :
+        kind === 'series' ? 'Episódio indisponível' : 'Filme indisponível';
+    } else {
+      art.removeAttribute('src');
+      art.alt = '';
+    }
+  }
+  function artForPlaybackError(error) {
+    if (error && ['session', 'origin', 'play_rate_limit', 'play_busy', 'provider_denied',
+        'play_destination', 'play_redirect', 'play_range', 'unavailable'].indexOf(error.message) !== -1)
+      return null;
+    if (error && (error.name === 'TypeError' || error.name === 'AbortError' || !navigator.onLine))
+      return 'network';
+    return playingItem && playingItem.kind;
+  }
   function liveFailure(message) {
     if (!liveActive() || nodes['player-panel'].hidden) return;
     focusOnLiveStart = false;
@@ -887,6 +917,7 @@
     if (!nodes.video.hidden) releaseMedia();
     showVideoLoader(false);
     nodes['player-status'].textContent = message;
+    showPlaybackArt(playingItem.kind);
     retryPlayback = retryCurrentItem(false);
     syncLiveControls();
     showLiveControls();
@@ -907,6 +938,7 @@
     if (retryPlayback) return;
     retryPlayback = retryCurrentItem(fromStart);
     showVideoLoader(false);
+    showPlaybackArt(playingItem.kind);
     syncVodControls();
     nodes['vod-toggle'].focus();
   }
@@ -955,6 +987,7 @@
     lastFocus = button;
     playingItem = item;
     nodes['player-panel'].hidden = false;
+    showPlaybackArt(null);
     showVideoLoader(true);
     nodes['preview-placeholder'].hidden = true;
     nodes['player-panel'].scrollTop = 0;
@@ -1112,6 +1145,7 @@
                 vodFailure(fromStart);
               }
               var text = playbackFailure || messages[state.phase] || '';
+              if (state.phase === 'playing') showPlaybackArt(null);
               if (nodes['player-status'].textContent !== text) nodes['player-status'].textContent = text;
             },
             reload: function (position, reason) {
@@ -1229,6 +1263,7 @@
         nodes['player-status'].textContent = playbackError(error);
         if (liveActive()) liveFailure(nodes['player-status'].textContent);
         if (vodActive()) vodFailure(fromStart);
+        showPlaybackArt(artForPlaybackError(error));
       });
   }
   function updateSavedButtons(favorite, listed) {

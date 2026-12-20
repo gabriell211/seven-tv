@@ -52,3 +52,50 @@ test('reopening a channel waits for the previous play and its HLS cleanup', asyn
   assert.equal(player.close(), true);
   assert.deepEqual(calls, [play, media.stop, play, media.stop]);
 });
+
+test('terminal failures select the matching artwork while access errors keep their message', async () => {
+  async function failure(kind, error) {
+    const art = { hidden: true }, heading = {}, detail = {}, retry = {};
+    const overlay = {
+      hidden: true,
+      querySelector(selector) {
+        return selector === '.video-loader' ? { hidden: true } : { focus() {}, hidden: false };
+      },
+    };
+    const panel = {
+      hidden: true,
+      querySelector(selector) {
+        return selector === '#failure-art' ? art :
+          selector === 'h2' ? heading : selector === 'p' ? detail : retry;
+      },
+    };
+    const app = { inert: false };
+    const document = {
+      body: { classList: { add() {}, remove() {} } },
+      querySelector(selector) {
+        return selector === '#opening' ? overlay :
+          selector === '#failure' ? panel : app;
+      },
+    };
+    const createPlayback = vm.runInNewContext(source + '\ncreatePlayback', {
+      document, crypto, navigator: { onLine: true },
+    });
+    const player = createPlayback({ send() {}, onOpen() {}, refresh() {}, notify() {},
+      async api() { throw error; } });
+    await player.play({ id: 'aaaaaaaa-aaaa-4aaa-aaaa-000000000010', kind, title: 'Teste' });
+    return { art, heading, detail };
+  }
+  for (const [kind, file] of [
+    ['live', 'channel'], ['movies', 'movie'], ['series', 'episode'],
+  ]) {
+    const result = await failure(kind, { status: 503 });
+    assert.equal(result.art.src, 'error-' + file + '.jpg');
+    assert.equal(result.art.hidden, false);
+  }
+  const offline = await failure('movies', { name: 'AbortError' });
+  assert.equal(offline.art.src, 'error-network.jpg');
+  const denied = await failure('movies', { code: 'provider_denied', status: 403 });
+  assert.equal(denied.art.hidden, true);
+  assert.match(denied.detail.textContent, /fonte selecionada/);
+});
+
