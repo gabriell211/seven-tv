@@ -7,7 +7,7 @@ on:
       - 'apps/web/**'
       - 'scripts/prepare_*.py'
   push:
-    branches: [main]
+    branches: [main, fix/roku-home-artwork]
     paths:
       - '.github/workflows/distribution.yml'
       - 'platforms/**'
@@ -122,7 +122,7 @@ jobs:
           path: release/*
           if-no-files-found: error
   publish:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.event_name == 'push' && github.ref == 'refs/heads/fix/roku-home-artwork' && contains(github.event.head_commit.message, '[publish-rc]'))
     needs: [android-tv, android-mobile, roku-tv, lg-tv, samsung-tv]
     runs-on: ubuntu-latest
     permissions:
@@ -146,6 +146,6 @@ jobs:
           cat > RELEASE-NOTES.md <<'NOTES'
           Pacotes de teste para Android TV/Google TV/Fire TV (APK debug), Android celular (APK preview com assinatura de teste), LG webOS (IPK Developer Mode), Roku (ZIP sideload) e Samsung Tizen (código-fonte para assinatura WGT).
 
-          O identificador deste release é do conjunto de testes. As versões internas permanecem as indicadas nos nomes dos pacotes. Roku requer homologação em aparelho físico. A arte de rede está incluída nos launchers de LG e Samsung; as telas de canal, filme e episódio nessas TVs vêm do site hospedado e exigem a implantação correspondente.
+          O identificador deste release é do conjunto de testes. As versões internas permanecem as indicadas nos nomes dos pacotes. A Roku ainda não foi homologada em aparelho físico e pode apresentar falhas de reprodução; este pacote é para testes. A arte de rede está incluída nos launchers de LG e Samsung; as telas de canal, filme e episódio nessas TVs vêm do site hospedado e exigem a implantação correspondente.
           NOTES
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Seven TV $RELEASE_VERSION — pacotes de teste" --prerelease --notes-file RELEASE-NOTES.md *.apk *.ipk *.zip SHA256SUMS.txt
