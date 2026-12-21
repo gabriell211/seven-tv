@@ -74,6 +74,8 @@ function createPlayback({ send, api, refresh, notify, onOpen }) {
     release(current.media);
     current = null;
     overlay.hidden = true;
+    failure.hidden = true;
+    failure.querySelector('#failure-art').hidden = true;
     document.body.classList.remove('playing');
     document.querySelector('#app').inert = false;
     const atClose = sequence;
@@ -90,12 +92,26 @@ function createPlayback({ send, api, refresh, notify, onOpen }) {
     wave.hidden = true;
     failure.hidden = false;
     const code = error?.code;
+    const restricted = code === 'provider_denied' || code === 'play_busy' ||
+      [401, 403, 429].includes(error?.status);
+    const network = !restricted && (error instanceof TypeError || error?.name === 'AbortError' ||
+      error?.network === true || !navigator.onLine);
+    const kind = network ? 'network' : session.item.kind === 'live' ? 'channel' :
+      session.item.kind === 'series' ? 'episode' : 'movie';
+    const art = failure.querySelector('#failure-art');
+    art.hidden = restricted;
+    if (!restricted) {
+      art.src = 'error-' + kind + '.jpg';
+      art.alt = kind === 'network' ? 'Rede indisponível' : kind === 'channel' ?
+        'Canal indisponível' : kind === 'episode' ? 'Episódio indisponível' : 'Filme indisponível';
+    }
+    failure.querySelector('h2').hidden = !restricted;
     failure.querySelector('p').textContent =
       code === 'provider_denied'
         ? 'Este título está indisponível na fonte selecionada.'
         : code === 'play_busy' || error?.status === 429
           ? 'A transmissão está ocupada. Aguarde um instante.'
-          : 'Confira sua conexão ou escolha outro título.';
+          : restricted ? 'Entre novamente ou tente mais tarde.' : '';
     failure.querySelector('button').onclick = () => play(session.item, session.fromStart);
   }
 
@@ -118,6 +134,7 @@ function createPlayback({ send, api, refresh, notify, onOpen }) {
     document.body.classList.add('playing');
     overlay.hidden = wave.hidden = false;
     failure.hidden = true;
+    failure.querySelector('#failure-art').hidden = true;
     overlay.querySelector('.close').focus({ preventScroll: true });
     // Reopening a title can reuse its HLS job. Finish stale requests and stops first.
     pendingPlay = pendingPlay.then(() => start(session, retryAttempt));
@@ -162,9 +179,9 @@ function createPlayback({ send, api, refresh, notify, onOpen }) {
     if (!session || token !== session.token || !session.media) return;
     write(session, position, duration, type === 'ended');
     if (type === 'progress') return;
-    if (type === 'error') {
-      if (session.fallback && !position && !session.last) return play(session.item, true, session.attempt);
-      return fail(session);
+    if (type === 'error' || type === 'network') {
+      if (type === 'error' && session.fallback && !position && !session.last) return play(session.item, true, session.attempt);
+      return fail(session, type === 'network' ? { network: true } : null);
     }
     if ((type === 'next' || type === 'ended') && session.next) return play(session.next);
     close();

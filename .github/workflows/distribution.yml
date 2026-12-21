@@ -4,21 +4,23 @@ on:
     paths:
       - '.github/workflows/distribution.yml'
       - 'platforms/**'
+      - 'apps/web/**'
       - 'scripts/prepare_*.py'
-      - 'apps/web/subscription-qr.svg'
   push:
     branches: [main]
     paths:
       - '.github/workflows/distribution.yml'
       - 'platforms/**'
+      - 'apps/web/**'
       - 'scripts/prepare_*.py'
-      - 'apps/web/subscription-qr.svg'
   workflow_dispatch:
 permissions:
   contents: read
 env:
   SEVEN_TV_SITE_URL: https://79.176.23.46
-  VERSION: '0.3.0'
+  RELEASE_VERSION: '0.4.9-rc.3'
+  TV_APP_VERSION: '0.3.0'
+  MOBILE_APP_VERSION: '1.0.0'
 jobs:
   android-tv:
     runs-on: ubuntu-latest
@@ -37,10 +39,36 @@ jobs:
       - run: gradle -p platforms/android :app:assembleDebug -PsevenTvOrigin="$SEVEN_TV_SITE_URL"
       - run: |
           mkdir -p release
-          cp platforms/android/app/build/outputs/apk/debug/app-debug.apk "release/Seven-TV-Android-TV-$VERSION.apk"
+          cp platforms/android/app/build/outputs/apk/debug/app-debug.apk "release/Seven-TV-Android-TV-$TV_APP_VERSION.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: Android-TV
+          path: release/*
+          if-no-files-found: error
+  android-mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+      - run: gradle -p platforms/android :mobile:testPreviewUnitTest :mobile:lintPreview :mobile:assemblePreview -PsevenMobileOrigin="$SEVEN_TV_SITE_URL"
+      - name: Verify and package mobile APK
+        run: |
+          apk=platforms/android/mobile/build/outputs/apk/preview/mobile-preview.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          mkdir -p release
+          cp "$apk" "release/Seven-TV-Android-Mobile-$MOBILE_APP_VERSION-preview.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-Mobile
           path: release/*
           if-no-files-found: error
   roku-tv:
@@ -74,7 +102,7 @@ jobs:
       - run: |
           ares-package dist/webos --outdir dist
           mkdir -p release
-          cp dist/*.ipk "release/Seven-TV-LG-TV-webOS-$VERSION.ipk"
+          cp dist/*.ipk "release/Seven-TV-LG-TV-webOS-$TV_APP_VERSION.ipk"
       - uses: actions/upload-artifact@v4
         with:
           name: LG-TV-webOS
@@ -87,7 +115,7 @@ jobs:
       - run: |
           python3 scripts/prepare_tv.py
           mkdir -p release
-          (cd dist/tizen && zip -qr "../../release/Seven-TV-Samsung-TV-Tizen-$VERSION-source.zip" .)
+          (cd dist/tizen && zip -qr "../../release/Seven-TV-Samsung-TV-Tizen-$TV_APP_VERSION-source.zip" .)
       - uses: actions/upload-artifact@v4
         with:
           name: Samsung-TV-Tizen
@@ -95,7 +123,7 @@ jobs:
           if-no-files-found: error
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [android-tv, roku-tv, lg-tv, samsung-tv]
+    needs: [android-tv, android-mobile, roku-tv, lg-tv, samsung-tv]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -110,14 +138,14 @@ jobs:
         run: |
           cd release
           sha256sum *.apk *.ipk *.zip > SHA256SUMS.txt
-          tag="v$VERSION"
+          tag="v$RELEASE_VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Version already exists; refusing to overwrite immutable release."
-            # A platform-only build stays available in Actions until the next bundle.
-            if [ "$GITHUB_EVENT_NAME" = push ] && [ -f Seven-TV-Roku-TV-*-dev.zip ] && [ ! -f "Seven-TV-Roku-TV-$VERSION-dev.zip" ]; then
-              echo "Standalone Roku build is available in the Roku-TV artifact." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            exit 1
+            echo "Release $tag already exists; keeping it immutable. New builds remain in Actions artifacts." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Seven TV $VERSION — Smart TVs" --prerelease --notes "Pacotes de teste: Android TV/Google TV/Fire TV (APK debug), LG webOS (IPK Developer Mode), Roku (ZIP sideload), Samsung Tizen (código para assinatura WGT). Origem HTTPS de produção. Roku mantém interface SceneGraph própria; homologação física e certificação das lojas pendentes." *
+          cat > RELEASE-NOTES.md <<'NOTES'
+          Pacotes de teste para Android TV/Google TV/Fire TV (APK debug), Android celular (APK preview com assinatura de teste), LG webOS (IPK Developer Mode), Roku (ZIP sideload) e Samsung Tizen (código-fonte para assinatura WGT).
+
+          O Android celular amplia as quatro imagens de indisponibilidade no modo retrato e o botão de nova tentativa, sem cortar o texto. O identificador deste release é do conjunto de testes. As versões internas permanecem as indicadas nos nomes dos pacotes. A Roku ainda não foi homologada em aparelho físico e pode apresentar falhas de reprodução; este pacote é para testes. A arte de rede está incluída nos launchers de LG e Samsung; as telas de canal, filme e episódio nessas TVs vêm do site hospedado e exigem a implantação correspondente.
+          NOTES
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Seven TV $RELEASE_VERSION — pacotes de teste" --prerelease --notes-file RELEASE-NOTES.md *.apk *.ipk *.zip SHA256SUMS.txt

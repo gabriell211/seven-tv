@@ -903,6 +903,20 @@ body.playing {
   align-items: center;
   background: var(--bg);
 }
+#offline .error-art,
+#failure .error-art {
+  display: block;
+  width: min(100%, 900px);
+  max-height: 68vh;
+  object-fit: contain;
+  aspect-ratio: 16 / 9;
+  margin: 0 auto 16px;
+}
+#failure {
+  text-align: center;
+  width: 100%;
+  padding: 16px;
+}
 #opening .close {
   position: absolute;
   left: 12px;
@@ -921,6 +935,31 @@ body.playing {
   width: max-content;
   max-width: 90%;
   z-index: 10;
+}
+@media (max-width: 659px) and (orientation: portrait) {
+  #boot,
+  #opening {
+    padding-inline: 12px;
+  }
+  #offline,
+  #failure {
+    width: 100%;
+    padding-inline: 0;
+  }
+  #offline .error-art,
+  #failure .error-art {
+    width: 100%;
+    height: auto;
+    max-height: 54vh;
+    max-height: 54dvh;
+    aspect-ratio: auto;
+  }
+  #offline .primary,
+  #failure .primary {
+    width: min(100%, 320px);
+    min-height: 52px;
+    font-size: 16px;
+  }
 }
 @media (min-width: 660px) {
   .hero {
@@ -982,3 +1021,4 @@ body.playing {
     scroll-behavior: auto !important;
   }
 }
+

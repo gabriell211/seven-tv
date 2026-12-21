@@ -23,6 +23,28 @@ function loginOptions(sources as Dynamic) as Object
     return choices
 end function
 
+function normalizeRokuCode(value as Dynamic) as String
+    if GetInterface(value, "ifString") = invalid then return ""
+    digits = value.Trim()
+    if not CreateObject("roRegex", "^[0-9]{5}[ -]?[0-9]{5}$", "").IsMatch(digits) then return ""
+    return Left(digits, 5) + Right(digits, 5)
+end function
+
+function providerLoginNotice(result as Object, linking as Boolean, canLink as Boolean) as String
+    if result.status = 429 then return "Muitas tentativas. Aguarde um minuto."
+    if result.status = 200 then return "A TV não recebeu uma sessão válida. Tente novamente."
+    if result.status <= 0 then return "Sem resposta do Seven TV. Verifique a conexão."
+    if result.status = 403 then return "O Seven TV recusou a conexão (403)."
+    if linking
+        if result.status = 401 or result.status = 422 then return "Código inválido, usado ou expirado. Gere outro no site."
+        return "Não foi possível conectar a TV. Tente novamente mais tarde."
+    end if
+    if result.status = 401 or result.status = 400 then return "Confira a fonte, o usuário e a senha."
+    if type(result.data) = "roAssociativeArray" and result.data.code = "provider_busy" then return "Seven TV ocupado. Aguarde um minuto."
+    if canLink then return "A fonte não respondeu. Use o código do site ou tente mais tarde."
+    return "Fonte indisponível. Tente novamente mais tarde."
+end function
+
 function loginBody(username as String, password as String, source as String) as String
     body = {username: username, password: password}
     if source <> ""

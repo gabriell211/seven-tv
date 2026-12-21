@@ -34,6 +34,7 @@ def prepare(destination, platform, origin):
     # Explicit output files only; do not copy the old demo or local API pages.
     shutil.copytree(root/'platforms'/platform, dest, dirs_exist_ok=True)
     png_icon(dest/'icon.png')
+    shutil.copyfile(root/'apps'/'web'/'error-network.jpg', dest/'error-network.jpg')
     target = origin + '/acesso.html' if origin else ''
     message = 'Abrindo Seven TV...' if target else 'Endereço oficial ainda não configurado nesta versão.'
     dest.joinpath('index.html').write_text(
@@ -41,10 +42,24 @@ def prepare(destination, platform, origin):
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>Seven TV</title></head><body style="background:#15101e;color:white;font:24px sans-serif">'
         '<h1>Seven TV</h1><p>' + html.escape(message) + '</p>'
+        '<img id="offline-art" src="error-network.jpg" alt="Rede indisponível" '
+        'style="display:none;width:100%;max-height:75vh;object-fit:contain">'
+        '<button id="retry" style="display:none;font:inherit">Tentar novamente</button>'
         + ('<a href="' + html.escape(target, quote=True) + '">Abrir Seven TV</a><script src="launch.js"></script>' if target else '')
         + '</body></html>', encoding='utf-8')
     dest.joinpath('launch.js').write_text(
-        'location.replace(' + json.dumps(target) + ');\n' if target else '', encoding='utf-8')
+        ('(function(){var target=' + json.dumps(target) + ',origin=' + json.dumps(origin) + ';'
+         'var art=document.getElementById("offline-art"),retry=document.getElementById("retry"),timer;'
+         'function probe(){art.style.display="none";retry.style.display="none";'
+         'var image=new Image(),finished=false;'
+         'function fail(){if(finished)return;finished=true;clearTimeout(timer);'
+         'document.querySelector("h1").style.display="none";'
+         'document.querySelector("p").style.display="none";'
+         'art.style.display="block";retry.style.display="inline-block"}'
+         'image.onload=function(){if(finished)return;finished=true;clearTimeout(timer);location.replace(target)};'
+         'image.onerror=fail;timer=setTimeout(fail,10000);'
+         'image.src=origin+"/seven-logo.svg?check="+Date.now()}'
+         'retry.onclick=probe;probe()})()\n') if target else '', encoding='utf-8')
     if platform == 'tizen':
         config = dest.joinpath('config.xml')
         text = config.read_text(encoding='utf-8')

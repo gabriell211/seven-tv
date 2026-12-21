@@ -7,7 +7,7 @@ const { chromium } = require('playwright-core');
 const origin = 'https://tv.example.test';
 const assets = path.resolve(__dirname, '../../platforms/android/mobile/src/main/assets');
 const web = path.resolve(__dirname, '../../apps/web');
-const shared = new Set(['seven-logo.svg', 'video-loader.css', 'water.svg', 'tv-session.js', 'tv-library.js']);
+const shared = new Set(['seven-logo.svg', 'video-loader.css', 'water.svg', 'tv-session.js', 'tv-library.js', 'error-network.jpg', 'error-channel.jpg', 'error-movie.jpg', 'error-episode.jpg']);
 const stream = '/api/provider/streams/aaaaaaaa-aaaa-4aaa-aaaa-000000000010';
 const itemPath = (item) => '/api/provider/items/' + item.id;
 const card = (item) => '[data-id="' + item.id + '"]';
@@ -70,7 +70,7 @@ test('Android phone signs in, resumes one episode per series, advances and relea
     }
     const pathname = url.pathname;
     const json = (body, status = 200) => route.fulfill({ status, json: body });
-    if (/^\/mobile\/[\w.-]+\.(?:html|css|js|svg)$/.test(pathname)) {
+    if (/^\/mobile\/[\w.-]+\.(?:html|css|js|svg|jpg)$/.test(pathname)) {
       const name = path.basename(pathname);
       return route.fulfill({ path: path.join(shared.has(name) ? web : assets, name) });
     }

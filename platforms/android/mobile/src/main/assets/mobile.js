@@ -259,6 +259,7 @@
   }
   async function boot() {
     $('#offline').hidden = true;
+    $('#offline-art').hidden = true;
     $('#boot .video-loader').hidden = false;
     try {
       const config = await api('/api/auth/readiness');
@@ -271,7 +272,12 @@
         if (resumed.ok) return enter(resumed.json());
       }
       loginForm(config);
-    } catch {
+    } catch (error) {
+      const network = error instanceof TypeError || error?.name === 'AbortError' || !navigator.onLine;
+      $('#offline-art').hidden = !network;
+      $('#offline img[src="seven-logo.svg"]').hidden = network;
+      $('#offline h1').textContent = network ? 'Rede indisponível' : 'Serviço indisponível';
+      $('#offline p').textContent = network ? 'Verifique sua conexão e tente novamente.' : 'Tente novamente em instantes.';
       $('#offline').hidden = false;
       $('#boot .video-loader').hidden = true;
     }

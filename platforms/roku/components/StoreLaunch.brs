@@ -42,10 +42,13 @@ sub receiveLaunch()
     launchData = m.top.launchRequest
     if launchData = invalid then return
     if not launchData.DoesExist("contentId") and not launchData.DoesExist("mediaType") then return
+    dismissPlaybackAlert()
+    clearLiveTransitions()
     m.pendingLink = parseLaunch(launchData)
     if m.pendingLink = invalid
         m.pendingLink = {home:true}
     end if
+    if m.retrySource <> invalid then cancelVideoRetry()
     if m.busy and (m.operation = "provider-play" or m.operation = "provider-compat" or m.playFirst) then m.cancelPlay = true
     dispatchLaunch()
 end sub
@@ -53,12 +56,14 @@ end sub
 sub dispatchLaunch()
     if not m.storeBuild or m.busy or not m.provider or m.token = "" then return
     if not m.top.findNode("library").visible then return
+    if homeMode() and not m.homeReady then return
     if m.pendingLink <> invalid
         if m.top.dialog <> invalid
             m.top.dialog.UnobserveField("buttonSelected")
             m.top.dialog.close = true
             m.top.dialog = invalid
         end if
+        closeHomeDetails()
         if m.video.visible then endPlayback(false)
         ' A previous HLS session must release its slot before opening another.
         if m.busy then return

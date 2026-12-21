@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component name="HomeCard" extends="Group">
+    <script type="text/brightscript" uri="pkg:/components/HomeCard.brs"/>
+    <interface>
+        <field id="itemContent" type="node" onChange="updateCard"/>
+        <field id="focusPercent" type="float" onChange="updateCardFocus"/>
+        <field id="rowFocusPercent" type="float" onChange="updateCardFocus"/>
+        <field id="rowListHasFocus" type="boolean" onChange="updateCardFocus"/>
+    </interface>
+    <children>
+        <Poster width="213" height="126" uri="pkg:/ui/card-frame.png" blendColor="0x281F39FF"/>
+        <Poster id="cardArt" width="213" height="126" loadWidth="256"
+                loadDisplayMode="scaleToZoom" loadingBitmapUri="" failedBitmapUri=""/>
+        <Poster id="cardShade" width="213" height="126" loadDisplayMode="scaleToFill" uri="pkg:/card-shade.png"/>
+        <Label id="artFallback" translation="[14,13]" width="185" height="91" wrap="true" maxLines="3"
+               horizAlign="center" vertAlign="center" color="0xF1E9FFFF" font="font:SmallBoldSystemFont"/>
+        <Label id="cardTitle" translation="[12,83]" width="189" height="30" vertAlign="center"
+               color="0xFFFFFFFF" font="font:SmallBoldSystemFont"/>
+        <Rectangle id="track" translation="[4,116]" width="205" height="5" color="0x817B93FF" visible="false"/>
+        <Rectangle id="progress" translation="[4,116]" width="0" height="5" color="0xC782FFFF"/>
+        <Poster width="213" height="126" uri="pkg:/ui/card-mask.png"/>
+        <Poster id="outline" width="213" height="126" visible="false" uri="pkg:/ui/card-focus.png"/>
+    </children>
+</component>
