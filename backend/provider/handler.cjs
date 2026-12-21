@@ -85,6 +85,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
      if(item.kind!=='series'||!item.seriesTitle)return send(res,404,{error:'Série indisponível'});
      const season=url.searchParams.get('season')||'',cursor=url.searchParams.get('cursor')||'';
      if(!/^(?:|unknown|[0-9]{1,9})$/.test(season)||cursor.length>2000)return send(res,422,{error:'Filtro inválido'});
+     await service.ensureEpisodes?.(account,item);
      try{return send(res,200,await store.episodes(account,item.seriesTitle,{season,cursor}))}catch(e){if(e.message==='Invalid cursor')return send(res,422,{error:'Página inválida'});throw e}
     }
     if(parts[5]==='art'&&['GET','HEAD'].includes(req.method)){
@@ -112,6 +113,7 @@ function createProviderHandler({origin,service,store,network,hls,artwork,metadat
     playbackRequest=['play','media'].includes(parts[5]);if(playbackRequest)playbackStage=parts[5];
     if(parts[5]==='play'&&req.method==='POST'){
      sameOrigin(req);if(!playLimit(account.id)){logger('seven_tv_provider_playback_play_rate_limit');return send(res,429,{code:'play_rate_limit',error:'Aguarde antes de abrir outra transmissão.'},{'Retry-After':'60'})}
+     if(item.extension==='index')return send(res,404,{error:'Escolha um episódio para reproduzir.'});
      const mode=url.searchParams.get('mode');
      if(mode!==null){
       if(!['tv','check'].includes(mode)||!['movies','series'].includes(item.kind))return send(res,422,{error:'Modo inválido'});

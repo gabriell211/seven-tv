@@ -129,6 +129,27 @@ function createProviderStore(pool,vault){
     conn.release(broken);
    }
   },
+  async insertEpisodes(account,summary,entries){
+   if(summary.kind!=='series'||summary.extension!=='index'||!summary.seriesTitle||!account.generation)throw Error('Invalid series index');
+   const batch=[];
+   for await(const entry of entries){
+    if(entry.kind!=='series'||entry.seriesTitle!==summary.seriesTitle||!['mp4','ts','m3u8'].includes(entry.extension)||batch.length>=1000)
+     throw Error('Invalid series episode');
+    const id=vault.id(account.id+':item:'+entry.url);
+    batch.push({id,title:entry.title,kind:'series',category:entry.category,
+     search:normalize(entry.title+' '+entry.category),extension:entry.extension,
+     series_title:entry.seriesTitle,season:entry.season,episode:entry.episode,
+     url_cipher:vault.seal(entry.url,account.id+':'+id),
+     artwork_cipher:entry.artworkUrl?vault.seal(entry.artworkUrl,account.id+':'+id+':artwork'):null});
+   }
+   if(!batch.length)return 0;
+   const result=await pool.query(`INSERT INTO seven_tv_provider_items(account_id,generation,id,title,kind,category,search,extension,series_title,season,episode,url_cipher,artwork_cipher)
+     SELECT a.id,a.generation,x.id,x.title,x.kind,x.category,x.search,x.extension,x.series_title,x.season,x.episode,x.url_cipher,x.artwork_cipher
+     FROM seven_tv_provider_accounts a CROSS JOIN jsonb_to_recordset($3::jsonb) AS x(id uuid,title text,kind text,category text,search text,extension text,series_title text,season integer,episode integer,url_cipher text,artwork_cipher text)
+     WHERE a.id=$1 AND a.generation=$2 ON CONFLICT(account_id,generation,id) DO NOTHING`,[account.id,account.generation,JSON.stringify(batch)]);
+   if(result.rowCount)invalidateHome(account.id);
+   return result.rowCount;
+  },
   async list(account,{kind='',query='',category='',cursor='',series='',collection='',groupSeries=false}={}){
    const after=cursorFrom(cursor),params=[account.id,account.generation,kind,'%'+normalize(query).replace(/[\\%_]/g,'\\$&')+'%',category,after?.[0]??null,after?.[1]??null,series,collection];
    if(groupSeries&&!kind&&!series&&!collection&&query.trim()){
@@ -136,7 +157,7 @@ function createProviderStore(pool,vault){
     const {rows}=await pool.query(`WITH matches AS (
      SELECT min(id::text)::uuid AS id,kind,coalesce(series_title,title) AS title,
        min(category) AS category,max(series_title) AS "seriesTitle",
-       CASE WHEN kind='series' THEN count(*)::int END AS "episodeCount",
+       CASE WHEN kind='series' THEN count(*) FILTER (WHERE extension<>'index')::int END AS "episodeCount",
        CASE WHEN kind='series' THEN count(DISTINCT season)::int END AS "seasonCount",
        min(id::text) FILTER (WHERE artwork_cipher IS NOT NULL) AS "artworkId"
      FROM seven_tv_provider_items
@@ -151,7 +172,7 @@ function createProviderStore(pool,vault){
    if(kind==='series'&&!series){
     const {rows}=await pool.query(`WITH folders AS (
      SELECT min(id::text)::uuid AS id,coalesce(series_title,title) AS title,'series'::text AS kind,min(category) AS category,
-      max(extension) AS extension,max(series_title) AS "seriesTitle",count(*)::int AS "episodeCount",count(DISTINCT season)::int AS "seasonCount",min(id::text) FILTER(WHERE artwork_cipher IS NOT NULL) AS "artworkId"
+      max(extension) AS extension,max(series_title) AS "seriesTitle",count(*) FILTER (WHERE extension<>'index')::int AS "episodeCount",count(DISTINCT season)::int AS "seasonCount",min(id::text) FILTER(WHERE artwork_cipher IS NOT NULL) AS "artworkId"
      FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind=$3 AND search LIKE $4 AND ($5='' OR category=$5) AND ${collectionFilter('$8')}
       AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      GROUP BY coalesce(series_title,title)
@@ -171,12 +192,12 @@ function createProviderStore(pool,vault){
    const after=episodeCursorFrom(cursor);
    const [page,seasons]=await Promise.all([
     pool.query(`SELECT id,title,kind,category,series_title AS "seriesTitle",season,episode,CASE WHEN artwork_cipher IS NOT NULL THEN id END AS "artworkId"
-     FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND series_title=$3
+     FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND extension<>'index' AND series_title=$3
      AND ($4='' OR ($4='unknown' AND season IS NULL) OR season::text=$4)
      AND ($5::integer IS NULL OR (coalesce(season,2147483647),coalesce(episode,2147483647),title,id)>($5,$6::integer,$7::text,$8::uuid))
      AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      ORDER BY coalesce(season,2147483647),coalesce(episode,2147483647),title,id LIMIT 41`,[account.id,account.generation,seriesTitle,season,after?.[0]??null,after?.[1]??null,after?.[2]??null,after?.[3]??null]),
-    pool.query(`SELECT season,count(*)::int AS count FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND series_title=$3
+    pool.query(`SELECT season,count(*)::int AS count FROM seven_tv_provider_items WHERE account_id=$1 AND generation=$2 AND kind='series' AND extension<>'index' AND series_title=$3
      AND NOT EXISTS(SELECT 1 FROM seven_tv_provider_exclusions e WHERE e.account_id=$1 AND e.item_id=seven_tv_provider_items.id)
      GROUP BY season ORDER BY season NULLS LAST`,[account.id,account.generation,seriesTitle])
    ]);

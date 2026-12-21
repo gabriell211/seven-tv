@@ -158,7 +158,7 @@ function createProviderNetwork({
     return inspect(value, kind, redirect).url;
   }
   function inspect(value, kind, redirect, chain = {}) {
-    const { initial, previous, acceptsRedirect, rotated } = chain;
+    const { initial, previous, acceptsRedirect, rotated, trustedMediaOrigin } = chain;
     let u;
     try {
       u = new URL(value);
@@ -179,6 +179,9 @@ function createProviderNetwork({
       return rejectDestination(kind, 'url_policy', u, redirect);
     if (!portAllowed(u)) return rejectDestination(kind, 'port', u, redirect);
     if (isIP(host) && !publicAddress(host)) return rejectDestination(kind, 'nonpublic_ip', u, redirect);
+    if (trustedMediaOrigin && (kind !== 'media' || u.origin !== trustedMediaOrigin ||
+        !/^\/hls\/[A-Za-z0-9_-]{16,2048}$/.test(u.pathname) || u.search))
+      return rejectDestination(kind, 'segment_scope', u, redirect);
     if (kind === 'artwork' && u.port && !['80', '443'].includes(u.port))
       throw new ProviderError('destination');
     const rules =
@@ -206,6 +209,8 @@ function createProviderNetwork({
     }
     if (
       approved ||
+      (kind === 'media' && !redirect && trustedMediaOrigin === u.origin &&
+        isIP(host) && publicAddress(host) && /^\/hls\/[A-Za-z0-9_-]{16,2048}$/.test(u.pathname) && !u.search) ||
       (kind === 'media' && redirect && !(vod && vodRelays.length) && isIP(host) && publicAddress(host))
     )
       return { url: u, delegated: false };
@@ -267,14 +272,23 @@ function createProviderNetwork({
     }
     return false;
   }
-  async function open(value, { kind = 'media', range, method = 'GET', signal, live = false, acceptPlaylistHop } = {}) {
+  async function open(value, { kind = 'media', range, method = 'GET', signal, live = false, acceptPlaylistHop, trustedMediaOrigin } = {}) {
     if (
       !['GET', 'HEAD'].includes(method) ||
       (range !== undefined && !/^bytes=(?:\d{1,16}-\d{0,16}|-\d{1,16})$/.test(range))
     )
       throw new ProviderError('range');
+    if (trustedMediaOrigin !== undefined) {
+      let trusted;
+      try { trusted = new URL(trustedMediaOrigin); } catch { throw new ProviderError('destination'); }
+      const host = trusted.hostname.replace(/^\[|\]$/g, '');
+      if (kind !== 'media' || trusted.origin !== trustedMediaOrigin || !isIP(host) ||
+          !publicAddress(host) || !portAllowed(trusted) ||
+          !(trusted.protocol === 'https:' || (allowHttp && trusted.protocol === 'http:')))
+        throw new ProviderError('destination');
+    }
     let target = value;
-    let chain = {}, retried = false;
+    let chain = { trustedMediaOrigin }, retried = false;
     for (let hop = 0; hop <= 6; hop++) {
       const redirect = !!chain.previous;
       const { url: u, delegated, terminal, confirm } = inspect(target, kind, redirect, chain),
@@ -327,7 +341,7 @@ function createProviderNetwork({
             [502, 503, 504].includes(status) && response.headers['retry-after'] === undefined) {
           retried = true;
           target = value;
-          chain = {};
+          chain = { trustedMediaOrigin };
           try {
             await wait(500, undefined, { signal });
           } catch {
@@ -359,6 +373,7 @@ function createProviderNetwork({
         response.destroy();
         throw new ProviderError('stream');
       }
+      if (kind === 'media') Object.defineProperty(response, 'sevenTvFinalUrl', { value: u.href });
       return response;
     }
     throw new ProviderError('redirect');

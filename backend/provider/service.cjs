@@ -1,6 +1,7 @@
 'use strict';
 const { parseM3u, sameCredentials } = require('./m3u.cjs');
 const { ProviderError } = require('./network.cjs');
+const { digitalPrimaryUrl, digitalEntries, digitalEpisodes } = require('./digital.cjs');
 
 const { selectSource, storedSource } = require('./sources.cjs');
 
@@ -14,6 +15,7 @@ function validCredentials(username, password) {
   );
 }
 function primaryUrl(network, { username, password }) {
+  if (network.type === 'ssiptv') return digitalPrimaryUrl(network, { username, password });
   const source = new URL('/get.php', network.sourceOrigin);
   source.search = new URLSearchParams({ username, password, type: 'm3u_plus', output: 'mpegts' }).toString();
   return source.href;
@@ -29,11 +31,12 @@ function createProviderService({
   vault,
   sigma = null,
   maxImports = 2,
+  requireSource = false,
   logger = () => {},
   clock = Date.now,
 }) {
   const imports = new Map(),
-    refreshAfter = new Map();
+    refreshAfter = new Map(),episodeLoads=new Map(),episodeControllers=new Set();
   let closing = false,
     pending = 0;
   const accountIdFor = (credentials) => {
@@ -77,7 +80,7 @@ function createProviderService({
     const response = await selected.open(url, { kind: 'playlist', signal });
     try {
       const iterator = parseM3u(response, {
-        validateUrl: (value) => selected.validate(value, 'media'),
+        validateUrl: (value) => selected.validate(value, selected.type==='ssiptv'?'playlist':'media'),
         validateArtwork: (value) => selected.validate(value, 'artwork'),
       });
       const first = await iterator.next();
@@ -90,6 +93,14 @@ function createProviderService({
     }
   }
   async function importCatalog(accountId, credentials, primary, signal, knownUrls) {
+    const selected=storedSource(network,credentials);
+    if(selected.type==='ssiptv'){
+      try{
+        return await store.import(accountId,digitalEntries({network:selected,credentials,signal,primary}),{
+          credentialVersion:vault.version(JSON.stringify(credentials)),
+        });
+      }finally{primary.response.destroy()}
+    }
     // A reseller lookup is never proof of the subscriber's password.
     const supplement = sigma && credentials.source === undefined;
     const lookup = knownUrls ?? (supplement && resolve(accountId, credentials, primary.url));
@@ -130,14 +141,38 @@ function createProviderService({
     }
   }
   return {
+    async ensureEpisodes(account,item){
+      if(item.kind!=='series'||item.extension!=='index')return;
+      if(closing)throw new ProviderError('busy');
+      const key=account.id+':'+account.generation+':'+item.id;
+      const cached=episodeLoads.get(key);
+      if(cached&&cached.expires>clock())return cached.promise;
+      if(episodeLoads.size>=256)episodeLoads.delete(episodeLoads.keys().next().value);
+      const active=[...episodeLoads.values()].filter(entry=>entry.running).length;
+      if(active>=4)throw new ProviderError('busy');
+      const controller=new AbortController();episodeControllers.add(controller);
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(60000)]);
+      const entry={running:true,expires:clock()+600000,promise:null};
+      entry.promise=(async()=>{
+        const credentials=await store.credentials(account),selected=storedSource(network,credentials);
+        if(selected.type!=='ssiptv')throw new ProviderError('destination');
+        return store.insertEpisodes(account,item,digitalEpisodes({network:selected,credentials,signal,summary:{...item,digitalSummary:true}}));
+      })().catch(error=>{episodeLoads.delete(key);throw error}).finally(()=>{
+        entry.running=false;controller.abort();episodeControllers.delete(controller);
+      });
+      episodeLoads.set(key,entry);
+      return entry.promise;
+    },
     async login(username, password, source) {
       if (!validCredentials(username, password)) throw new ProviderError('credentials');
+      if (requireSource && source === undefined) throw new ProviderError('credentials');
       if (closing || pending + imports.size >= maxImports) throw new ProviderError('busy');
+      const selected = source === undefined ? network : selectSource(network, source);
       const credentials = source === undefined ? { username, password }
-        : { username, password, source, origin: selectSource(network, source).sourceOrigin };
+        : { username, password, source, origin: selected.sourceOrigin };
       const accountId = accountIdFor(credentials);
       const controller = new AbortController(),
-        signal = AbortSignal.any([controller.signal, AbortSignal.timeout(source === undefined ? 180000 : 360000)]);
+        signal = AbortSignal.any([controller.signal, AbortSignal.timeout(selected.type === 'ssiptv' ? 900000 : source === undefined ? 180000 : 360000)]);
       let primary,
         handedOff = false;
       pending++;
@@ -190,7 +225,8 @@ function createProviderService({
     async close() {
       closing = true;
       for (const entry of imports.values()) entry.controller.abort();
-      await Promise.allSettled([...imports.values()].map((entry) => entry.job));
+      for(const controller of episodeControllers)controller.abort();
+      await Promise.allSettled([...imports.values()].map((entry) => entry.job).concat([...episodeLoads.values()].map(entry=>entry.promise)));
     },
   };
 }

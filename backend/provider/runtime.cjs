@@ -28,7 +28,7 @@ async function createProviderRuntime(pool,{origin,env=process.env,logger=()=>{}}
  if(!env.SEVEN_TV_PROVIDER_HLS_DIR)throw Error('Provider HLS storage not configured');
  const maxVodBytes=Number(env.SEVEN_TV_PROVIDER_HLS_MAX_BYTES||6*1024**3);
  const sigma=configuredSigmaPlaylist({env,network:primary,pool,logger});
- const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger,maxImports,sigma});
+ const store=createProviderStore(pool,vault),service=createProviderService({network,store,vault,logger,maxImports,sigma,requireSource:env.SEVEN_TV_PROVIDER_REQUIRE_SOURCE==='true'});
  const hls=createProviderHls({network,liveAlternate:store.liveAlternate,maxJobs,directory:env.SEVEN_TV_PROVIDER_HLS_DIR,maxVodBytes}),artwork=createArtwork({network,directory:env.SEVEN_TV_PROVIDER_ARTWORK_DIR});
  await artwork.ready;
  const metadata=createMetadata({network,store});

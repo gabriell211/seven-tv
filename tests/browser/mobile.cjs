@@ -157,9 +157,8 @@ test('Android phone signs in, resumes one episode per series, advances and relea
   }
 
   await page.goto(origin + '/mobile/index.html');
-  await page.getByText('Principal', { exact: true }).waitFor();
+  await page.getByText('Infinity 222', { exact: true }).waitFor();
   await checkWidth();
-  await page.getByText('Infinity 222', { exact: true }).tap();
   await page.fill('#username', 'test-viewer');
   await page.fill('#password', 'test-only');
   await page.getByRole('button', { name: 'Entrar', exact: true }).tap();

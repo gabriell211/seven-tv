@@ -57,6 +57,13 @@ test('source choice isolates both identical logins, keeps old credential JSON an
   assert.equal(network.detectTransport('https://files.test/a'),true);
   assert.equal(network.detectTransport('https://video.test/a'),false);
 });
+test('explicit source mode rejects the retired default before an upstream request', async () => {
+  const { network, calls } = fixture();
+  const service = createProviderService({ network, vault:createVault(randomBytes(32)), requireSource:true });
+  await assert.rejects(service.login('u','p'), error => error.code === 'credentials');
+  assert.deepEqual(calls, []);
+  await service.close();
+});
 test('a URL, an unknown alias or a cross-source redirect never receives credentials', async () => {
   const { network, primary, calls } = fixture();
   for (const alias of ['https://evil.test', 'constructor', null, {}, ['second']])

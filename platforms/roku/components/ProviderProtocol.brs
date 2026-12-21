@@ -10,7 +10,7 @@ function validSourceId(value as Dynamic) as Boolean
 end function
 
 function loginOptions(sources as Dynamic) as Object
-    choices = [{id: "", label: "Principal"}]
+    choices = []
     if type(sources) <> "roArray" then return choices
     for each source in sources
         if type(source) = "roAssociativeArray" and validSourceId(source.id)

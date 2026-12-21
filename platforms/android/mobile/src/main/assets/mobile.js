@@ -233,12 +233,12 @@
     }
   }
   function loginForm(config) {
-    source = undefined;
     const sources = config.providerSources || [];
+    source = sources.length ? sources[0].id : undefined;
     $('#sources').hidden = !sources.length;
     choices(
       $('#sources'),
-      [[undefined, 'Principal'], ...sources.map((s) => [s.id, s.label])],
+      sources.map((s) => [s.id, s.label]),
       source,
       (key) => {
         source = key;

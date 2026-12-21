@@ -86,7 +86,7 @@ async function localServer(directory) {
       res.setHeader('Cache-Control', 'no-store');
       if (route === '/api/auth/readiness') {
         res.setHeader('Content-Type', 'application/json');
-        return res.end(JSON.stringify({ loginEnabled: true, providerLoginEnabled: true, providerSources: [{id: 'second', label: 'Alternativo'}] }));
+        return res.end(JSON.stringify({ loginEnabled: true, providerLoginEnabled: true, providerSources: [{id: 'infinity', label: 'Infinity'}, {id: 'second', label: 'Alternativo'}] }));
       }
       if (route.startsWith('/api/provider/')) {
         if (route === '/api/provider/me' && state.failMe) {
