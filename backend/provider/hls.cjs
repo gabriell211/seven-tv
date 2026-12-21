@@ -8,6 +8,7 @@ const {observeManifest}=require('./live-status.cjs');
 const {parseRange}=require('../playback/media.cjs');
 const {ProviderError}=require('./network.cjs');
 const {openVodInput}=require('./vod-input.cjs');
+const {openDigitalLive}=require('./digital-hls.cjs');
 const HEADERS={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'};
 const MIN_FREE_BYTES=1024*1024*1024;
 function ffmpegArgs(item,dir,input){
@@ -126,6 +127,8 @@ function createProviderHls({network,liveAlternate,maxJobs=4,directory=os.tmpdir(
       job.response=transport;
      }else if(convert&&item.extension==='mp4'){
       job.input=await openVodInput(network,item.url,job.controller.signal);
+     }else if(item.kind==='live'&&item.extension==='m3u8'&&network.sourceTypeForMedia?.(item.url)==='ssiptv'){
+      job.response=await openDigitalLive({network,url:item.url,signal:job.controller.signal});
      }else{
       job.response=await openMedia(account,item,job.controller.signal);
       if(job.response.statusCode!==200)throw new ProviderError();

@@ -57,6 +57,13 @@ test('source choice isolates both identical logins, keeps old credential JSON an
   assert.equal(network.detectTransport('https://files.test/a'),true);
   assert.equal(network.detectTransport('https://video.test/a'),false);
 });
+test('explicit source mode rejects the retired default before an upstream request', async () => {
+  const { network, calls } = fixture();
+  const service = createProviderService({ network, vault:createVault(randomBytes(32)), requireSource:true });
+  await assert.rejects(service.login('u','p'), error => error.code === 'credentials');
+  assert.deepEqual(calls, []);
+  await service.close();
+});
 test('a URL, an unknown alias or a cross-source redirect never receives credentials', async () => {
   const { network, primary, calls } = fixture();
   for (const alias of ['https://evil.test', 'constructor', null, {}, ['second']])
@@ -94,6 +101,9 @@ test('large exports recover embedded quotes and tvg-name without trusting anonym
   const result = await parse(blank+other+quoted);
   assert.deepEqual(result.map(i=>i.title), ['Outro','Com "aspas']);
   assert.equal(result[1].category,'Drama, TV');
+  const damaged = '#EXTINF:-1 type="playlist" tvg-id="Esse Amor é Para \'Você"" tvg-logo="https://images.test/1.jpg" description="",Esse Amor é Para \'Você"\nhttps://panel.test/ssiptv/get/u/p/list_episodes/3/\n';
+  const recovered = await parse(damaged);
+  assert.equal(recovered[0].title,"Esse Amor é Para 'Você\"");
   await assert.rejects(parse(blank));
   await assert.rejects(parse(blank+other, {maxEntries:1}), e=>e.code==='size');
   await assert.rejects(parse(blank+other, {validateUrl(){throw Error();}}), e=>e.code==='destination');

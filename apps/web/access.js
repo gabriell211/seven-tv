@@ -10,11 +10,11 @@
     enabled = false,
     provider = false;
   function configureSources(choices) {
-    selectedSource = undefined;
+    selectedSource = Array.isArray(choices) && choices.length ? choices[0].id : undefined;
     sources.textContent = '';
     sources.hidden = !provider || !Array.isArray(choices) || !choices.length;
     if (sources.hidden) return;
-    [{ label: 'Principal' }].concat(choices).forEach(function (choice) {
+    choices.forEach(function (choice) {
       var button = document.createElement('button');
       button.type = 'button';
       button.textContent = choice.label;

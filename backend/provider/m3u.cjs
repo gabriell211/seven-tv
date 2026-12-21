@@ -8,9 +8,10 @@ function metadata(line){
   if(line[i]===quote)quote='';else if(!quote&&(line[i]==='"'||line[i]==="'"))quote=line[i];
   else if(line[i]===','&&!quote){comma=i;break}
  }
- // Some exports leave literal quotes inside tvg-name. Recover the separator
- // only when the final group-title attribute is itself well formed.
- const end=/(?:^|\s)group-title\s*=\s*(?:"[^"]*"|'[^']*')\s*,/i.exec(line);
+ // Some exports leave literal quotes inside metadata. Recover the separator
+ // from a later well-formed attribute rather than splitting inside a title.
+ const endings=[...line.matchAll(/(?:^|\s)(?:group-title|description)\s*=\s*(?:"[^"]*"|'[^']*')\s*,/gi)];
+ const end=endings.at(-1);
  if(end&&(comma<0||comma>=end.index&&comma<end.index+end[0].length))comma=end.index+end[0].length-1;
  if(comma<0)return null;
  const attributes=line.slice(0,comma);
@@ -29,7 +30,7 @@ async function* lines(stream,maxBytes){
  }
  pending+=decoder.end();if(pending)yield pending;
 }
-async function* parseM3u(stream,{validateUrl,validateArtwork,maxBytes=128*1024*1024,maxEntries=500000}={}){
+async function* parseM3u(stream,{validateUrl,validateArtwork,maxBytes=128*1024*1024,maxEntries=500000,allowEmpty=false}={}){
  let header=false,pending=null,count=0,emitted=0;
  for await(let line of lines(stream,maxBytes)){
   line=line.replace(/^\uFEFF/,'').trim();if(!line)continue;
@@ -53,6 +54,6 @@ async function* parseM3u(stream,{validateUrl,validateArtwork,maxBytes=128*1024*1
   emitted++;
   yield {title:pending.title,category:pending.category||'Outros',kind,extension,url:u.href,artworkUrl,seriesTitle:episode?.[1]?.trim()||null,season:episode?Number(episode[2]):null,episode:episode?Number(episode[3]):null};pending=null;
  }
- if(!header||!emitted||pending)throw new ProviderError('invalid_playlist');
+ if(!header||(!emitted&&!allowEmpty)||pending)throw new ProviderError('invalid_playlist');
 }
 module.exports={parseM3u,metadata,sameCredentials,normalize};

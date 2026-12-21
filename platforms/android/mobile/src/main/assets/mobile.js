@@ -233,12 +233,12 @@
     }
   }
   function loginForm(config) {
-    source = undefined;
     const sources = config.providerSources || [];
+    source = sources.length ? sources[0].id : undefined;
     $('#sources').hidden = !sources.length;
     choices(
       $('#sources'),
-      [[undefined, 'Principal'], ...sources.map((s) => [s.id, s.label])],
+      sources.map((s) => [s.id, s.label]),
       source,
       (key) => {
         source = key;
@@ -694,7 +694,7 @@
       await Promise.all([session.clear(), api('/api/provider/logout', {}, 6000).catch(() => {})]);
       send({ op: 'clear' });
     });
-    $('#contents').append(heading, el('p', '', 'Seven TV para Android  ·  1.0.0'), exit);
+    $('#contents').append(heading, el('p', '', 'Seven TV para Android  ·  1.0.1'), exit);
   };
   function saveControls(item, container) {
     const initial = {};
