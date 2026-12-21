@@ -8,7 +8,7 @@ sub request()
     first = {id:id,kind:"series",title:"Capítulo 1",seriesTitle:"Minha Série",season:1,episode:1}
     second = {id:"22345678-1234-1234-1234-123456789012",kind:"series",title:"Capítulo 2",seriesTitle:"Minha Série",season:2,episode:1}
     if op = "readiness"
-        m.top.result = {status:200,data:{providerLoginEnabled:true,providerSources:[{id:"infinity222",label:"Infinity 222"}]}}
+        m.top.result = {status:200,data:{providerLoginEnabled:true,providerSources:[{id:"infinity222",label:"Infinity"},{id:"digital",label:"Digital"}]}}
     else if op = "provider-session"
         m.top.result = {status:200,token:String(64,"a"),data:{state:"ready"}}
     else if op = "provider-home"

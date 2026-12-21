@@ -108,13 +108,13 @@ function stepTest(phase as Integer) as Boolean
     else if phase = 7
         if m.storeBuild and m.top.findNode("subscriptionContact").visible then return false
         if m.token <> "" or not m.menu.visible then return false
-        if m.menu.content.GetChild(1).title <> "Infinity 222" then return false
+        if m.menu.content.GetChild(0).title <> "Infinity" or m.menu.content.GetChild(1).title <> "Digital" then return false
         providerResult({status:503}, "provider-session")
         if not m.menu.visible or m.retry <> "provider-session" then return false
         m.timer.control = "stop"
         m.retry = ""
         providerResult({status:401}, "provider-session")
-        if m.menu.content.GetChild(1).title <> "Infinity 222" then return false
+        if m.menu.content.GetChild(0).title <> "Infinity" or m.menu.content.GetChild(1).title <> "Digital" then return false
         pageResult("provider-home",{status:200,data:{state:"error",total:0}})
         if m.top.findNode("library").visible or not m.menu.visible then return false
     end if
