@@ -5,8 +5,16 @@ sub init()
     m.description = m.top.findNode("description")
     m.status = m.top.findNode("status")
     m.video = m.top.findNode("video")
+    m.errorArt = m.top.findNode("errorArt")
+    m.errorRetry = ""
     initVideoLoader()
+    m.playbackAlert = m.top.findNode("playbackAlert")
+    m.retryVideoTimer = m.top.findNode("retryVideoTimer")
+    m.retryVideoTimer.ObserveField("fire", "retryVideoSource")
+    m.retrySource = invalid
     m.nextHint = m.top.findNode("nextHint")
+    m.upNextClock = m.top.findNode("upNextClock")
+    m.upNextClock.ObserveField("fire", "updateUpNext")
     m.nextHintTimer = m.top.findNode("nextHintTimer")
     m.nextHintTimer.ObserveField("fire", "hideNextHint")
     m.nextHeld = false
@@ -46,6 +54,29 @@ sub init()
     startRequest("readiness")
 end sub
 
+sub showErrorArt(kind as String, retry = "" as String)
+    m.errorRetry = retry
+    if kind = "network" then m.errorArt.uri = "pkg:/images/error-network.jpg"
+    if kind = "live" then m.errorArt.uri = "pkg:/images/error-channel.jpg"
+    if kind = "movies" then m.errorArt.uri = "pkg:/images/error-movie.jpg"
+    if kind = "series" then m.errorArt.uri = "pkg:/images/error-episode.jpg"
+    if m.liveInline = true and kind = "live" and not m.liveFullscreen
+        m.errorArt.translation = [750, 195]
+        m.errorArt.width = 475
+        m.errorArt.height = 267
+    else
+        m.errorArt.translation = [0, 0]
+        m.errorArt.width = 1280
+        m.errorArt.height = 720
+    end if
+    m.errorArt.visible = true
+end sub
+
+sub hideErrorArt()
+    m.errorArt.visible = false
+    m.errorRetry = ""
+end sub
+
 sub showActions()
     content = CreateObject("roSGNode", "ContentNode")
     item = content.CreateChild("ContentNode")
@@ -66,7 +97,10 @@ sub startRequest(operation as String)
     m.task.secret = m.secret
     m.task.token = m.token
     if m.provider
-        if operation = "provider-login"
+        if operation = "provider-link"
+            m.task.secret = m.rokucode
+            m.rokucode = ""
+        else if operation = "provider-login"
             m.task.username = m.username
             m.task.password = m.password
             m.task.sourceId = m.sourceId
@@ -108,7 +142,7 @@ end sub
 
 sub poll()
     if m.retry <> ""
-        if m.busy or m.video.visible or m.top.dialog <> invalid
+        if m.busy or m.video.visible or m.top.dialog <> invalid or m.expanded or m.playbackAlert.visible or m.retrySource <> invalid
             m.timer.control = "start"
             return
         end if
@@ -136,16 +170,19 @@ sub requestFinished()
     m.task = invalid
     if operation = "readiness"
         mode = readyMode(result)
+        if result.status <= 0 then showErrorArt("network", "readiness")
         if mode = "retry" or (m.storeBuild and mode <> "provider")
             m.status.text = "Sem conexão. Vamos tentar novamente."
             retryLater("readiness")
             return
         end if
         m.ready = true
+        hideErrorArt()
         m.status.text = ""
         if mode = "provider"
             m.provider = true
             m.sources = loginOptions(result.data.providerSources)
+            m.canLinkRoku = result.data.providerRokuLink = true
             providerInit(false)
             m.menu.visible = false
             m.top.findNode("subscriptionContact").visible = false
@@ -160,7 +197,20 @@ sub requestFinished()
         return
     end if
     if m.provider
+        if m.sessionExpired
+            forgetProviderSession()
+            providerInit()
+            return
+        end if
         providerResult(result, operation)
+        ' Never dispatch a launch/search/result before releasing a queued HLS stop.
+        if not m.busy and m.queuedStopPath <> ""
+            m.stopPath = m.queuedStopPath
+            m.queuedStopPath = ""
+            releaseStream()
+            return
+        end if
+        if not m.busy and m.localStopPending then completeLiveStop({status: 200})
         dispatchLaunch()
         return
     end if
@@ -196,6 +246,8 @@ sub requestFinished()
         end if
         m.timer.control = "start"
     else if operation = "catalog"
+        if result.status <= 0 then showErrorArt("network", "catalog")
+        if result.status = 200 then hideErrorArt()
         if result.status = 200 and result.data <> invalid
             showCatalog(result.data)
         else
@@ -258,6 +310,8 @@ sub selectItem()
         content.url = m.origin + "/api/playback/" + entry.id + "/media"
         content.streamFormat = "mp4"
     end if
+    m.legacyKind = entry.kind
+    hideErrorArt()
     content.title = entry.title
     content.HttpCertificatesFile = "common:/certs/ca-bundle.crt"
     content.HttpCookies = ["dom=" + Mid(m.origin, 9) + ";path=/;name=__Host-seven_tv;val=" + m.token + ";"]
@@ -269,6 +323,8 @@ end sub
 
 sub initVideoLoader()
     m.videoLoader = m.top.findNode("videoLoader")
+    m.loaderShade = m.top.findNode("loaderShade")
+    m.loaderWindow = m.top.findNode("loaderWindow")
     m.loaderFrames = m.top.findNode("loaderFrames")
     m.loaderClock = m.top.findNode("loaderClock")
     m.loaderClock.ObserveField("fire", "advanceWater")
@@ -277,6 +333,19 @@ sub initVideoLoader()
 end sub
 
 sub showVideoLoader(visible as Boolean)
+    if visible
+        if m.liveInline and not m.liveFullscreen
+            m.videoLoader.translation = [750, 195]
+            m.loaderShade.width = 475
+            m.loaderShade.height = 267
+            m.loaderWindow.translation = [190, 85]
+        else
+            m.videoLoader.translation = [0, 0]
+            m.loaderShade.width = 1280
+            m.loaderShade.height = 720
+            m.loaderWindow.translation = [592, 312]
+        end if
+    end if
     if m.videoLoader.visible = visible then return
     m.videoLoader.visible = visible
     if visible
@@ -297,11 +366,14 @@ end sub
 
 sub videoState()
     if not m.video.visible then return
-    showVideoLoader(m.video.state = "buffering")
+    if m.video.state = "buffering" then showVideoLoader(true)
+    if m.video.state = "playing" or m.video.state = "paused" then showVideoLoader(false)
     if m.provider
         providerVideoState()
     else if m.video.state = "finished" or m.video.state = "error"
+        state = m.video.state
         stopVideo()
+        if state = "error" then showErrorArt(m.legacyKind)
     end if
 end sub
 
@@ -319,9 +391,41 @@ end sub
 
 function onKeyEvent(key as String, press as Boolean) as Boolean
     if key = "down" and not press then m.nextHeld = false
+    if m.errorArt.visible and press and not m.playbackAlert.visible
+        if key = "back"
+            hideErrorArt()
+            if m.provider then focusCatalog() else m.menu.SetFocus(true)
+            return true
+        end if
+        if LCase(key) = "ok" and m.errorRetry <> ""
+            action = m.errorRetry
+            hideErrorArt()
+            if not m.busy then startRequest(action)
+            return true
+        end if
+    end if
     if not press then return false
     if key = "down" and m.nextHeld then return true
+    if m.provider and m.playbackAlert.visible then return playbackAlertKey(key)
+    if m.provider and m.retrySource <> invalid
+        if key = "back" then cancelVideoRetry()
+        return true
+    end if
     if m.video.visible
+        if m.provider and m.liveInline
+            if m.liveFullscreen
+                if key = "back"
+                    leaveLiveFullscreen()
+                    return true
+                end if
+                return false
+            end if
+            if key = "play"
+                toggleLivePlayback()
+                return true
+            end if
+            return libraryKey(key)
+        end if
         if key = "down" and m.provider and m.nextEpisode <> invalid and not m.busy
             m.nextHeld = true
             advanceEpisode(false)

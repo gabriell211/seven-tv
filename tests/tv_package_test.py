@@ -28,6 +28,8 @@ class PackageTest(unittest.TestCase):
                 self.assertIn(origin+'/acesso.html', (dest/'launch.js').read_text(encoding='utf-8'))
                 self.assertFalse((dest/'catalog.js').exists())
                 self.assertTrue((dest/'icon.png').exists())
+                self.assertTrue((dest/'error-network.jpg').read_bytes().startswith(b'\xff\xd8\xff'))
+                self.assertIn('new Image()', (dest/'launch.js').read_text(encoding='utf-8'))
             manifest = json.loads((lg/'appinfo.json').read_text(encoding='utf-8'))
             self.assertEqual(manifest['main'], 'index.html')
             self.assertTrue(manifest['disableBackHistoryAPI'])

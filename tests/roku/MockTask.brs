@@ -8,12 +8,23 @@ sub request()
     first = {id:id,kind:"series",title:"Capítulo 1",seriesTitle:"Minha Série",season:1,episode:1}
     second = {id:"22345678-1234-1234-1234-123456789012",kind:"series",title:"Capítulo 2",seriesTitle:"Minha Série",season:2,episode:1}
     if op = "readiness"
-        m.top.result = {status:200,data:{providerLoginEnabled:true,providerSources:[{id:"infinity222",label:"Infinity 222"}]}}
+        m.top.result = {status:200,data:{providerLoginEnabled:true,providerRokuLink:true,providerSources:[{id:"infinity222",label:"Infinity 222"}]}}
     else if op = "provider-session"
         m.top.result = {status:200,token:String(64,"a"),data:{state:"ready"}}
+    else if op = "provider-link"
+        if m.top.secret <> "0123456789"
+            m.top.result = {status:401,data:{ok:false}}
+            return
+        end if
+        m.top.secret = ""
+        m.top.result = {status:200,token:String(64,"a"),data:{ok:true}}
     else if op = "provider-home"
-        series = [{title:"Minha Série",id:id,kind:"series",seriesTitle:"Minha Série",category:"Séries",episodeCount:2}]
-        m.top.result = {status:200,data:{state:"ready",total:2,channels:[],movies:[],series:series,continueWatching:[]}}
+        art = "/api/provider/items/" + id + "/art"
+        series = [{title:"Minha Série",id:id,kind:"series",seriesTitle:"Minha Série",category:"Séries",episodeCount:2,artwork:art}]
+        channels = [{title:"Canal",id:"32345678-1234-1234-1234-123456789012",kind:"live"}]
+        movies = [{title:"Filme",id:"42345678-1234-1234-1234-123456789012",kind:"movies",artwork:"https://outside.invalid/image.png"}]
+        progress = [{title:"Capítulo 1",id:id,kind:"series",seriesTitle:"Minha Série",season:1,episode:1,resumeAt:35,duration:140,artwork:art}]
+        m.top.result = {status:200,data:{state:"ready",total:4,channels:channels,movies:movies,series:series,continueWatching:progress}}
     else if op = "provider-episodes"
         items = [first, second]
         if m.top.season = "2" then items = [second]

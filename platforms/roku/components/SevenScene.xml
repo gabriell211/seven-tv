@@ -2,25 +2,30 @@
 <component name="SevenScene" extends="Scene">
     <script type="text/brightscript" uri="pkg:/components/SevenScene.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderProtocol.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderSession.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderAccess.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderLibrary.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderHome.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderDetails.brs"/>
     <script type="text/brightscript" uri="pkg:/components/ProviderPlayer.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/ProviderLive.brs"/>
     <script type="text/brightscript" uri="pkg:/components/StoreLaunch.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/Presentation.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/PlaybackSupport.brs"/>
     <interface>
         <field id="launchRequest" type="assocarray" alwaysNotify="true" onChange="receiveLaunch"/>
     </interface>
     <children>
-        <Rectangle width="1280" height="720" color="0x0C0B17FF"/>
-        <Rectangle width="1280" height="82" color="0x161326FF"/>
-        <Rectangle translation="[0,81]" width="1280" height="1" color="0x32294AFF"/>
-        <Poster translation="[48,18]" width="48" height="48" uri="pkg:/icon.png"/>
-        <Label translation="[106,20]" text="Seven TV" color="0xFAF8FFFF" width="280" height="44" font="font:MediumBoldSystemFont"/>
-        <Label id="sectionHint" translation="[600,21]" width="616" height="42" horizAlign="right" color="0xCDBDEAFF" font="font:SmallSystemFont"/>
-        <Label id="heading" translation="[76,154]" width="740" height="68" font="font:LargeBoldSystemFont"/>
+        <Rectangle width="1280" height="720" color="0x090910FF"/>
+        <Group id="entryArt" translation="[48,107]">
+            <Rectangle width="1178" height="554" color="0x1B152CFF"/>
+            <Poster translation="[779,122]" width="318" height="318" uri="pkg:/icon.png" opacity="0.76"/>
+            <Poster width="1178" height="554" uri="pkg:/hero-shade.png" loadDisplayMode="scaleToFill"/>
+        </Group>
+        <Label id="heading" text="Abrindo o Seven TV" translation="[76,154]" width="740" height="68" font="font:LargeBoldSystemFont"/>
         <Label id="description" translation="[76,230]" width="740" height="72" wrap="true" color="0xD3CBE7FF"/>
-        <LabelList id="menu" translation="[76,330]" itemSize="[690,49]" numRows="5" color="0xF8F5FFFF"/>
-        <Label id="status" translation="[76,596]" width="748" height="72" wrap="true" color="0xD3CBE7FF"/>
+        <LabelList vertFocusAnimationStyle="floatingFocus" focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x8054CAFF" id="menu" translation="[76,330]" itemSize="[690,49]" numRows="5" color="0xF8F5FFFF"/>
+        <Label id="status" translation="[76,582]" width="748" height="72" wrap="true" color="0xD3CBE7FF"/>
         <Group id="subscriptionContact" visible="false" translation="[875,165]">
             <Rectangle width="330" height="406" color="0x1C192FFF"/>
             <Rectangle width="330" height="4" color="0x9E62FFFF"/>
@@ -29,39 +34,128 @@
             <Label translation="[12,322]" width="306" height="65" horizAlign="center" wrap="true" font="font:SmallSystemFont" text="WhatsApp (48) 98433-9063"/>
         </Group>
         <Group id="library" visible="false">
-            <Rectangle translation="[42,104]" width="184" height="566" color="0x171429FF"/>
-            <Rectangle translation="[235,104]" width="204" height="566" color="0x141222FF"/>
-            <Rectangle translation="[942,104]" width="296" height="566" color="0x1B172DFF"/>
-            <Rectangle translation="[942,104]" width="296" height="4" color="0x9564FFFF"/>
-            <Label translation="[56,113]" width="158" height="34" text="MENU" color="0xC0A1FFFF" font="font:SmallBoldSystemFont"/>
-            <LabelList id="nav" translation="[51,158]" itemSize="[166,41]" numRows="12" font="font:SmallSystemFont" color="0xF4EDFFFF"/>
+            <Rectangle id="categoryPanel" translation="[235,104]" width="204" height="566" color="0x141222FF"/>
             <Label id="categoryTitle" translation="[247,113]" width="184" height="34" text="CATEGORIAS" color="0xC0A1FFFF" font="font:SmallBoldSystemFont"/>
-            <LabelList id="categories" translation="[245,158]" itemSize="[184,41]" numRows="12" font="font:SmallSystemFont"/>
+            <LabelList vertFocusAnimationStyle="floatingFocus" focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x8054CAFF" id="categories" translation="[245,158]" itemSize="[184,41]" numRows="12" font="font:SmallSystemFont"/>
             <Label id="catalogTitle" translation="[458,103]" width="470" height="42" font="font:MediumBoldSystemFont"/>
+            <LabelList vertFocusAnimationStyle="floatingFocus" focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x8054CAFF" id="channelList" translation="[458,195]" itemSize="[468,42]" numRows="8" visible="false" font="font:SmallSystemFont"/>
+            <PosterGrid id="posterGrid" vertFocusAnimationStyle="floatingFocus" translation="[255,183]" basePosterSize="[133,158]" itemSpacing="[30,15]" columnSpacings="[30,30,30,30,30]" numColumns="6" useAtlas="false"
+                        posterDisplayMode="scaleToZoom" caption1Font="font:SmallSystemFont" numRows="2" caption1NumLines="1" caption2NumLines="0" loadingBitmapUri="pkg:/icon.png" failedBitmapUri="pkg:/icon.png" visible="false"/>
+            <Group id="homePanel" visible="false">
+                <Poster id="heroFallback" translation="[749,52]" width="331" height="331" opacity="0.46" uri="pkg:/icon.png"/>
+                <Poster id="heroArt" translation="[400,0]" width="880" height="495" loadWidth="920"
+                        loadDisplayMode="scaleToZoom" loadingBitmapUri="" failedBitmapUri=""/>
+                <Poster width="1280" height="520" uri="pkg:/ui/cinema-shade.png" loadDisplayMode="scaleToFill"/>
+                <Group id="homeHero" translation="[117,87]">
+                    <Label id="heroTag" translation="[2,10]" width="526" height="29" color="0xD0A6FFFF" font="font:SmallBoldSystemFont"/>
+                    <Label id="heroTitle" translation="[0,41]" width="541" height="88" maxLines="2" vertAlign="center" wrap="true" font="font:LargeBoldSystemFont"/>
+                    <Label id="heroMeta" translation="[2,134]" width="555" height="31" color="0xE1DBEEFF" font="font:SmallSystemFont"/>
+                    <Group id="heroActions" focusable="true" translation="[0,185]">
+                        <Poster id="watchFill" width="226" height="51" uri="pkg:/ui/action.png"/>
+                        <Poster id="watchIcon" translation="[15,14]" width="23" height="23" uri="pkg:/ui/icon-play.png"/>
+                        <Label id="watchLabel" translation="[41,0]" width="178" height="51" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont"/>
+                        <Poster id="infoFill" translation="[238,0]" width="226" height="51" uri="pkg:/ui/action.png"/>
+                        <Poster id="infoIcon" translation="[253,13]" width="25" height="25" uri="pkg:/ui/icon-info.png"/>
+                        <Label id="infoLabel" translation="[278,0]" width="177" height="51" horizAlign="center" vertAlign="center" text="Mais detalhes" font="font:SmallBoldSystemFont"/>
+                        <Poster id="nextFill" translation="[476,0]" width="51" height="51" loadDisplayMode="scaleToFill" uri="pkg:/ui/action.png"/>
+                        <Poster id="nextIcon" translation="[489,13]" width="25" height="25" uri="pkg:/ui/icon-next.png"/>
+                    </Group>
+                    <Label id="rowHint" visible="false" translation="[1,184]" width="561" height="51" font="font:SmallBoldSystemFont" color="0xF7EEFFFF"/>
+                    <Group id="heroDots" translation="[907,226]"/>
+                </Group>
+                <RowList id="homeList" translation="[117,361]" itemSize="[1117,158]" itemSpacing="[0,7]"
+                         numRows="2" rowItemSize="[[213,126]]" rowItemSpacing="[[13,0]]" drawFocusFeedback="false"
+                         showRowLabel="[true]" rowLabelOffset="[[0,5]]" rowLabelFont="font:SmallBoldSystemFont"
+                         rowLabelColor="0xF5F1FFFF" vertFocusAnimationStyle="floatingFocus"
+                         rowFocusAnimationStyle="floatingFocus" itemComponentName="HomeCard"/>
+            </Group>
             <Label id="catalogStatus" translation="[458,148]" width="470" height="32" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
-            <LabelList id="channelList" translation="[458,195]" itemSize="[468,42]" numRows="10" visible="false" font="font:SmallSystemFont"/>
-            <PosterGrid id="posterGrid" translation="[463,198]" basePosterSize="[104,156]" itemSpacing="[12,20]" numColumns="4" numRows="2" caption1NumLines="1" caption2NumLines="0" visible="false"/>
-            <Poster id="detailArt" translation="[954,120]" width="272" height="157" loadDisplayMode="scaleToFit"/>
-            <Label id="detailTitle" translation="[958,284]" width="264" height="62" wrap="true" font="font:SmallBoldSystemFont"/>
-            <Label id="detailCategory" translation="[958,350]" width="264" height="32" color="0xC5A6FFFF" font="font:SmallSystemFont"/>
-            <Label id="detailSynopsis" translation="[958,388]" width="264" height="98" wrap="true" color="0xE3D9F2FF" font="font:SmallSystemFont"/>
-            <LabelList id="detailActions" translation="[958,495]" itemSize="[264,40]" numRows="4" font="font:SmallSystemFont"/>
-            <Label id="pageInfo" translation="[458,632]" width="470" height="31" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+            <Label id="pageInfo" translation="[458,547]" width="470" height="30" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+            <LabelList vertFocusAnimationStyle="floatingFocus" focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x8054CAFF" id="pagingActions" translation="[458,580]" itemSize="[230,32]" numRows="2" visible="false" font="font:SmallSystemFont"/>
+            <LabelList vertFocusAnimationStyle="floatingFocus" id="catalogFilter" translation="[812,101]" itemSize="[404,41]" numRows="1" visible="false"
+                       focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x8054CAFF" font="font:SmallBoldSystemFont"/>
+            <Group id="detailPane" translation="[942,104]">
+                <Rectangle id="detailBackdrop" width="296" height="566" color="0x191625FF"/>
+                <Poster id="detailArt" translation="[12,16]" width="272" height="157" loadWidth="380" loadDisplayMode="scaleToFit" loadingBitmapUri="pkg:/icon.png" failedBitmapUri="pkg:/icon.png"/>
+                <Label id="detailTitle" translation="[16,180]" width="264" height="62" wrap="true" font="font:SmallBoldSystemFont"/>
+                <Label id="detailCategory" translation="[16,246]" width="264" height="32" color="0xC5A6FFFF" font="font:SmallSystemFont"/>
+                <Label id="detailSynopsis" translation="[16,284]" width="264" height="98" wrap="true" color="0xE3D9F2FF" font="font:SmallSystemFont"/>
+                <LabelList vertFocusAnimationStyle="floatingFocus" focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x8054CAFF" id="detailActions" translation="[16,391]" itemSize="[264,40]" numRows="4" font="font:SmallSystemFont"/>
+            </Group>
+            <Group id="settingsPanel" visible="false" translation="[235,104]">
+                <Rectangle width="1003" height="566" color="0x141222FF"/>
+                <Label translation="[32,25]" width="920" height="54" text="Configurações" font="font:MediumBoldSystemFont"/>
+                <Label translation="[32,95]" width="920" height="38" text="Visualização e conta" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+                <LabelList vertFocusAnimationStyle="floatingFocus" focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x8054CAFF" id="settingsActions" translation="[32,152]" itemSize="[820,49]" numRows="5" font="font:SmallSystemFont"/>
+                <Label translation="[32,408]" width="900" height="100" wrap="true" text="Favoritos, Minha lista e o progresso de vídeos MP4 ficam salvos na sua conta. Voltar fecha o vídeo e retorna ao catálogo." color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+            </Group>
+            <Group id="livePreview" visible="false" translation="[750,195]">
+                <Rectangle width="475" height="267" color="0x080613FF"/>
+                <Label translation="[40,102]" width="395" height="64" horizAlign="center" wrap="true"
+                       text="Selecione um canal para assistir" font="font:SmallSystemFont"/>
+            </Group>
+            <Rectangle id="navBackdrop" translation="[0,93]" width="230" height="627" color="0x090910FF"/>
+            <Rectangle id="navMark" translation="[25,127]" width="4" height="30" color="0xBC86FFFF"/>
+            <Poster id="navIcon0" translation="[37,129]" width="24" height="24" uri="pkg:/ui/icon-home.png"/>
+            <Poster id="navIcon1" translation="[37,183]" width="24" height="24" uri="pkg:/ui/icon-live.png"/>
+            <Poster id="navIcon2" translation="[37,237]" width="24" height="24" uri="pkg:/ui/icon-movies.png"/>
+            <Poster id="navIcon3" translation="[37,291]" width="24" height="24" uri="pkg:/ui/icon-series.png"/>
+            <Poster id="navIcon4" translation="[37,345]" width="24" height="24" uri="pkg:/ui/icon-kids.png"/>
+            <Poster id="navIcon5" translation="[37,399]" width="24" height="24" uri="pkg:/ui/icon-sports.png"/>
+            <Poster id="navIcon6" translation="[37,453]" width="24" height="24" uri="pkg:/ui/icon-favorites.png"/>
+            <Poster id="navIcon7" translation="[37,507]" width="24" height="24" uri="pkg:/ui/icon-watchlist.png"/>
+            <Poster id="navIcon8" translation="[37,561]" width="24" height="24" uri="pkg:/ui/icon-settings.png"/>
+            <LabelList vertFocusAnimationStyle="floatingFocus" focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x322442FF" id="nav" translation="[82,115]" itemSize="[147,54]" numRows="9" font="font:SmallSystemFont" color="0xDED9EBFF"/>
         </Group>
+        <Poster translation="[45,24]" width="46" height="46" uri="pkg:/icon.png"/>
+        <Label translation="[106,24]" vertAlign="center" text="Seven TV" color="0xFAF8FFFF" width="265" height="44" font="font:MediumBoldSystemFont"/>
+        <Label id="sectionHint" vertAlign="center" translation="[394,25]" width="590" height="42" horizAlign="right" color="0xC8BEDBFF" font="font:SmallSystemFont"/>
+        <Poster id="searchIcon" visible="false" translation="[1002,33]" width="26" height="26" uri="pkg:/ui/icon-search.png"/>
+        <LabelList vertFocusAnimationStyle="floatingFocus" focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x8054CAFF" id="headerSearch" visible="false" translation="[1051,25]" itemSize="[167,42]" numRows="1" textHorizAlign="center" font="font:SmallBoldSystemFont"/>
+        <Timer id="heroDelay" duration="0.14" repeat="false"/>
+        <Animation id="heroFade" duration="0.24" easeFunction="linear">
+            <FloatFieldInterpolator key="[0.0,1.0]" keyValue="[0.2,1.0]" fieldToInterp="heroArt.opacity"/>
+        </Animation>
         <Timer id="pollTimer" duration="5" repeat="false"/>
         <Timer id="videoDeadline" duration="25" repeat="false"/>
-        <Timer id="progressTimer" duration="20" repeat="true"/>
+        <Timer id="progressTimer" duration="10" repeat="true"/>
         <Video id="video" width="1280" height="720" visible="false"/>
+        <Group id="livePanel" visible="false" translation="[750,475]">
+            <Rectangle width="475" height="190" color="0x1B172DFF"/>
+            <Rectangle width="475" height="3" color="0x9564FFFF"/>
+            <Label id="liveTitle" translation="[12,9]" width="452" height="30" font="font:SmallBoldSystemFont"/>
+            <Label id="liveState" translation="[12,40]" width="452" height="26" color="0xB7A2DAFF" font="font:SmallSystemFont"/>
+            <Label id="liveHelp" translation="[12,130]" width="452" height="50" color="0xCFBCFFFF" text="OK para assistir. Pressione OK novamente para ver em tela cheia." wrap="true" font="font:SmallSystemFont"/>
+            <Label id="liveNow" translation="[12,69]" width="452" height="30" color="0xE3D9F2FF" font="font:SmallSystemFont"/>
+            <Label id="liveNext" translation="[12,99]" width="452" height="30" color="0xC6BBD9FF" font="font:SmallSystemFont"/>
+            <LabelList vertFocusAnimationStyle="floatingFocus" focusBitmapBlendColor="0xF5F1FFFF" focusedColor="0x151020FF" focusFootprintBlendColor="0x8054CAFF" id="liveControls" translation="[12,132]" itemSize="[452,27]" numRows="2"
+                       font="font:SmallSystemFont"/>
+        </Group>
+        <Timer id="liveStatusTimer" duration="5" repeat="true"/>
+        <Timer id="liveGuideTimer" duration="60" repeat="true"/>
         <Group id="videoLoader" visible="false">
-            <Rectangle width="1280" height="720" color="0x080613B0"/>
-            <Group translation="[592,312]" clippingRect="[0,0,96,96]">
+            <Rectangle id="loaderShade" width="1280" height="720" color="0x080613B0"/>
+            <Group id="loaderWindow" translation="[592,312]" clippingRect="[0,0,96,96]">
                 <Poster id="loaderFrames" uri="pkg:/loader.png" width="768" height="576"/>
             </Group>
         </Group>
-        <Group id="nextHint" visible="false" translation="[909,64]">
-            <Rectangle width="295" height="54" color="0x53249BED"/>
-            <Label width="295" height="54" horizAlign="center" vertAlign="center" text="↓  Próximo episódio" color="0xFFFFFFFF" font="font:SmallBoldSystemFont"/>
+        <Poster id="errorArt" width="1280" height="720" visible="false" loadDisplayMode="scaleToFit"/>
+        <Group id="nextHint" visible="false" translation="[767,59]">
+            <Rectangle width="446" height="94" color="0x161224F5"/>
+            <Rectangle width="5" height="94" color="0xBC82FFFF"/>
+            <Label id="nextLabelTime" translation="[22,9]" width="405" height="31" color="0xD8BCFFFF" font="font:SmallBoldSystemFont"/>
+            <Label id="nextEpisodeName" translation="[22,44]" width="405" height="36" font="font:SmallBoldSystemFont"/>
+            <Rectangle id="nextBar" translation="[5,90]" width="0" height="4" color="0xBC82FFFF"/>
         </Group>
+        <Timer id="upNextClock" duration="1" repeat="true"/>
+        <Group id="playbackAlert" focusable="true" translation="[252,502]" visible="false">
+            <Rectangle width="966" height="145" color="0x191526FC"/>
+            <Rectangle width="5" height="145" color="0xC593FFFF"/>
+            <Label id="alertTitle" translation="[27,12]" width="906" height="34" font="font:SmallBoldSystemFont"/>
+            <Label id="alertBody" translation="[27,50]" width="906" height="54" wrap="true" font="font:SmallSystemFont" color="0xECE7F7FF"/>
+            <Label id="alertHelp" translation="[27,105]" width="906" height="30" font="font:SmallBoldSystemFont" color="0xDDC3FFFF"/>
+        </Group>
+        <Timer id="retryVideoTimer" duration="0.35" repeat="false"/>
         <Timer id="nextHintTimer" duration="5" repeat="false"/>
         <Timer id="loaderClock" duration="0.05833" repeat="true"/>
     </children>

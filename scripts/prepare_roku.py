@@ -1,6 +1,6 @@
 from pathlib import Path
 import json, os, shutil, zipfile, re, struct, zlib
-from prepare_tv import canonical_origin, png_icon
+from prepare_tv import canonical_origin
 
 root = Path(__file__).resolve().parents[1]
 origin = canonical_origin(os.environ.get('SEVEN_TV_SITE_URL', ''))
@@ -8,16 +8,17 @@ dest = root/'dist'/'roku'
 if not origin:
     raise ValueError('Set SEVEN_TV_SITE_URL to the HTTPS origin for the Roku package')
 source = root/'platforms'/'roku'
-files = [Path('manifest'), Path('config.json'), Path('icon.png'), Path('subscription-qr.png'), Path('loader.png')]
+files = [Path('manifest'), Path('config.json'), Path('icon.png'), Path('subscription-qr.png'), Path('loader.png'), Path('hero-shade.png'), Path('card-shade.png')]
+files.extend(p.relative_to(source) for p in sorted((source/'ui').glob('*.png')))
+files.extend(Path('images') / ('error-' + name + '.jpg') for name in ('network', 'channel', 'movie', 'episode'))
 for folder in ('components', 'source'):
     for item in sorted((source/folder).iterdir()):
         if item.is_file() and item.suffix in ('.brs', '.xml'):
             files.append(item.relative_to(source))
 for path in files:
-    if path in (Path('manifest'), Path('loader.png')) or path.suffix in ('.brs', '.xml'):
+    if path.name not in ('config.json', 'subscription-qr.png'):
         (dest/path).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(source/path, dest/path)
-png_icon(dest/'icon.png')
 (dest/'config.json').write_text(json.dumps({'origin': origin}), encoding='utf-8')
 # Rasterize the locally generated subscription QR without external dependencies.
 svg = (root/'apps'/'web'/'subscription-qr.svg').read_text(encoding='utf-8')

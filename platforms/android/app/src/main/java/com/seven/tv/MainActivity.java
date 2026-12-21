@@ -21,6 +21,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 public final class MainActivity extends Activity {
@@ -59,7 +60,8 @@ public final class MainActivity extends Activity {
             web = null;
         }
     }
-    private void showError(String message) {
+    private void showError(String message) { showError(message, false); }
+    private void showError(String message, boolean network) {
         error = true;
         if (web != null) web.stopLoading();
         LinearLayout layout = new LinearLayout(this);
@@ -75,8 +77,17 @@ public final class MainActivity extends Activity {
         detail.setText(message);
         detail.setTextColor(Color.WHITE);
         detail.setGravity(Gravity.CENTER);
-        layout.addView(title);
-        layout.addView(detail);
+        if (network) {
+            ImageView artwork = new ImageView(this);
+            artwork.setImageResource(R.drawable.error_network);
+            artwork.setContentDescription("Rede indisponível. Verifique sua conexão e tente novamente.");
+            artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            layout.addView(artwork, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            layout.addView(title);
+            layout.addView(detail);
+        }
         Button retry = new Button(this);
         retry.setText("Tentar novamente");
         retry.setEnabled(origin != null);
@@ -126,7 +137,7 @@ public final class MainActivity extends Activity {
                 showError("Não foi possível estabelecer uma conexão segura.");
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError failure) {
-                if (request.isForMainFrame()) showError("Servidor indisponível. Verifique sua conexão.");
+                if (request.isForMainFrame()) showError("Servidor indisponível. Verifique sua conexão.", true);
             }
         });
         setContentView(web);

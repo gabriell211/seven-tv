@@ -34,7 +34,7 @@ android {
 
 def shared = tasks.register('sharedWebAssets', Sync) {
     from('../../../apps/web') {
-        include 'seven-logo.svg', 'water.svg', 'video-loader.css', 'tv-session.js', 'tv-library.js'
+        include 'seven-logo.svg', 'water.svg', 'video-loader.css', 'tv-session.js', 'tv-library.js', 'error-*.jpg'
     }
     into layout.buildDirectory.dir('sharedWeb')
 }

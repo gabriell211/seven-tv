@@ -6,6 +6,7 @@ sub request()
     origin = m.top.origin
     op = m.top.operation
     provider = Left(op, 9) = "provider-"
+    authenticating = op = "provider-login" or op = "provider-link"
     if not validProviderSessionOrigin(origin)
         m.top.result = {status: 400}
         return
@@ -22,7 +23,7 @@ sub request()
         if token = "" then token = readProviderSession(origin)
         forgetProviderSession()
     end if
-    if provider and op <> "provider-login" and not validProviderSessionToken(token)
+    if provider and not authenticating and not validProviderSessionToken(token)
         m.top.result = {status: 401}
         return
     end if
@@ -49,6 +50,16 @@ sub request()
     else if op = "catalog"
         route = "/api/catalog"
         getRequest = true
+    else if op = "provider-link"
+        digits = normalizeRokuCode(m.top.secret)
+        m.top.secret = ""
+        if digits = ""
+            m.top.result = {status:422}
+            return
+        end if
+        route = "/api/provider/roku/claim"
+        body = FormatJson({code:digits})
+        digits = ""
     else if op = "provider-login"
         route = "/api/provider/login"
         body = loginBody(m.top.username, m.top.password, m.top.sourceId)
@@ -101,6 +112,13 @@ sub request()
             return
         end if
         route = m.top.stopPath
+    else if op = "provider-stream-status"
+        if not validItemId(m.top.selectedId)
+            m.top.result = {status: 400}
+            return
+        end if
+        route = "/api/provider/streams/" + m.top.selectedId + "/status"
+        getRequest = true
     else if op = "provider-logout"
         route = "/api/provider/logout"
     else
@@ -108,7 +126,8 @@ sub request()
         return
     end if
     transfer.SetUrl(origin + route)
-    if provider and op <> "provider-login"
+    if authenticating then transfer.AddHeader("X-Seven-TV-Login", "1")
+    if provider and not authenticating
         transfer.AddHeader("Cookie", "__Host-seven_tv_provider=" + token)
     else if op = "catalog"
         transfer.AddHeader("Cookie", "__Host-seven_tv=" + m.top.token)
@@ -138,26 +157,17 @@ sub request()
         return
     end if
     status = event.GetResponseCode()
-    if status = 401 and provider and op <> "provider-login" and op <> "provider-progress" and op <> "provider-info" and op <> "provider-guide"
+    if status = 401 and provider and not authenticating and op <> "provider-progress" and op <> "provider-info" and op <> "provider-guide"
         forgetProviderSession()
     end if
     if op <> "provider-session" or status <> 200 then token = ""
-    if op = "provider-login" and status = 200
-        cookiePattern = CreateObject("roRegex", "^__Host-seven_tv_provider=([a-f0-9]{64})(;|$)", "")
-        headers = event.GetResponseHeadersArray()
-        if headers = invalid then headers = []
-        for each header in headers
-            for each name in header
-                if LCase(name) = "set-cookie"
-                    matched = cookiePattern.Match(header[name])
-                    if matched.Count() > 1 then token = matched[1]
-                end if
-            end for
-        end for
+    if authenticating and status = 200
+        token = providerCookieFromHeaders(event.GetResponseHeadersArray())
+        if token = "" then token = providerCookieFromHeaders([event.GetResponseHeaders()])
     end if
     data = ParseJson(event.GetString())
     if type(data) <> "roAssociativeArray" then data = invalid
-    if op = "provider-login" and data <> invalid and data.ok = true and validProviderSessionToken(token)
+    if authenticating and status = 200 and data <> invalid and data.ok = true and validProviderSessionToken(token)
         if not persistProviderSession(origin, token) then forgetProviderSession()
     end if
     m.top.result = {status: status, data: data, token: token}
