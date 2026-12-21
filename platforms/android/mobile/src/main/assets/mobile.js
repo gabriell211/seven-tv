@@ -694,7 +694,7 @@
       await Promise.all([session.clear(), api('/api/provider/logout', {}, 6000).catch(() => {})]);
       send({ op: 'clear' });
     });
-    $('#contents').append(heading, el('p', '', 'Seven TV para Android  ·  1.0.0'), exit);
+    $('#contents').append(heading, el('p', '', 'Seven TV para Android  ·  1.0.1'), exit);
   };
   function saveControls(item, container) {
     const initial = {};

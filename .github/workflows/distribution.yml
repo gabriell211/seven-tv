@@ -18,9 +18,9 @@ permissions:
   contents: read
 env:
   SEVEN_TV_SITE_URL: https://79.176.23.46
-  RELEASE_VERSION: '0.4.9-rc.3'
-  TV_APP_VERSION: '0.3.0'
-  MOBILE_APP_VERSION: '1.0.0'
+  RELEASE_VERSION: '0.5.0-rc.1'
+  TV_APP_VERSION: '0.3.1'
+  MOBILE_APP_VERSION: '1.0.1'
 jobs:
   android-tv:
     runs-on: ubuntu-latest
