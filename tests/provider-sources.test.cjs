@@ -101,6 +101,9 @@ test('large exports recover embedded quotes and tvg-name without trusting anonym
   const result = await parse(blank+other+quoted);
   assert.deepEqual(result.map(i=>i.title), ['Outro','Com "aspas']);
   assert.equal(result[1].category,'Drama, TV');
+  const damaged = '#EXTINF:-1 type="playlist" tvg-id="Esse Amor é Para \'Você"" tvg-logo="https://images.test/1.jpg" description="",Esse Amor é Para \'Você"\nhttps://panel.test/ssiptv/get/u/p/list_episodes/3/\n';
+  const recovered = await parse(damaged);
+  assert.equal(recovered[0].title,"Esse Amor é Para 'Você\"");
   await assert.rejects(parse(blank));
   await assert.rejects(parse(blank+other, {maxEntries:1}), e=>e.code==='size');
   await assert.rejects(parse(blank+other, {validateUrl(){throw Error();}}), e=>e.code==='destination');

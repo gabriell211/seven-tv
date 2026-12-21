@@ -37,8 +37,8 @@ function createDigitalCatalog({network,credentials,signal,maxBytes=DEFAULT_MAX_B
    yield chunk;
   }
  };
- const parse=(response,entryKind='media')=>parseM3u(Readable.from(count(response)),{
-  maxBytes, maxEntries,
+ const parse=(response,entryKind='media',allowEmpty=false)=>parseM3u(Readable.from(count(response)),{
+  maxBytes, maxEntries, allowEmpty,
   validateUrl:value=>network.validate(value,entryKind),
   validateArtwork:value=>network.validate(value,'artwork'),
  });
@@ -48,9 +48,9 @@ function createDigitalCatalog({network,credentials,signal,maxBytes=DEFAULT_MAX_B
    yield entry;
   }
  };
- const list=async function*(url,entryKind='media'){
+ const list=async function*(url,entryKind='media',allowEmpty=false){
   const response=await network.open(url,{kind:'playlist',signal});
-  try{yield* bounded(parse(response,entryKind))}finally{response.destroy()}
+  try{yield* bounded(parse(response,entryKind,allowEmpty))}finally{response.destroy()}
  };
  return {list,parse,bounded};
 }
@@ -98,7 +98,7 @@ async function* digitalEntries({network,credentials,signal,primary,maxBytes,maxE
   for(const category of selected){
    if(seen.has(category.url))continue;
    seen.add(category.url);
-   for await(const item of catalog.list(category.url,section==='series'?'playlist':'media')){
+   for await(const item of catalog.list(category.url,section==='series'?'playlist':'media',true)){
     if(section==='series'){
      const url=indexPath(network,credentials,item.url,'list_episodes');
      yield {...item,kind:'series',extension:'index',url,seriesTitle:item.title,

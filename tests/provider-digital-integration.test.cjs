@@ -18,8 +18,9 @@ test('Digital login imports nested channels, movies and series instead of three 
  const data=new Map([
   [base+'download_m3u','#EXTM3U\n#EXTINF:-1,CANAIS\n'+base+'list_lives/\n#EXTINF:-1,FILMES\n'+base+'movie_categories/\n#EXTINF:-1,SÉRIES\n'+base+'serie_categories/\n'],
   [base+'list_lives/','#EXTM3U\n#EXTINF:-1,Channel\nhttps://media.example/live/viewer/secret/1.m3u8\n'],
-  [base+'movie_categories/','#EXTM3U\n#EXTINF:-1,Drama\n'+base+'list_movies/2/\n'],
+  [base+'movie_categories/','#EXTM3U\n#EXTINF:-1,Drama\n'+base+'list_movies/2/\n#EXTINF:-1,Empty\n'+base+'list_movies/4/\n'],
   [base+'list_movies/2/','#EXTM3U\n#EXTINF:-1,Movie\nhttps://media.example/movie/viewer/secret/2.mp4\n'],
+  [base+'list_movies/4/','#EXTM3U size="Medium"#EXTINF:-1,Não tem nenhum conteúdo no momento.'],
   [base+'serie_categories/','#EXTM3U\n#EXTINF:-1,Drama\n'+base+'list_series/3/\n'],
   [base+'list_series/3/','#EXTM3U\n#EXTINF:-1,Show\n'+base+'list_episodes/9/\n'],
  ]);
